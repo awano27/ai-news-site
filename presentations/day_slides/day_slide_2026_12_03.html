@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DeepSeek、最先端級モデルの重み公開に条件｜安全の余裕を示せなければ公開しない｜VisionHub</title>
+<meta name="description" content="DeepSeekは、最先端級のモデルは安全の余裕を社内文書で示せない限り重みを公開しない、という方針を自社サイトで示しました。4つのリスク分野、3段階、フィルターを外した試験を図解し、オープンの旗手が扉を閉じるのは安全か戦略かを論点にします。">
+<meta name="theme-color" content="#122d27">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6ee;color:#182e28;font:16px/1.75 "Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif}a{color:#1c5547;text-underline-offset:4px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #b94925;outline-offset:4px}.wrap{width:min(1120px,calc(100% - 64px));margin:auto}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #b7c3b7;padding:16px 0}header a{font-weight:850;text-decoration:none;font-size:21px;letter-spacing:-.05em}header time,.kicker,.eyebrow,.label{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.09em}header time{color:#45665a;text-align:right}.hero{padding:32px 0 22px}.eyebrow{color:#446359;margin:0 0 12px}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(29px,4.6vw,55px);line-height:1.25;letter-spacing:-.045em;font-weight:850}h1 span{color:#a63b23}.lead{margin-top:12px;max-width:52em;color:#38534b;font-size:17px}.comparison{background:#122d27;color:#fffdf3;border-radius:18px;padding:24px clamp(17px,3vw,32px)}.comparison h2,.demo h2{font-size:clamp(20px,2.5vw,30px);line-height:1.35}.comparison .kicker{color:#b6dfca;margin-bottom:5px}.bars{display:grid;gap:10px;margin:15px 0 12px}.row{display:grid;grid-template-columns:11.5rem minmax(0,1fr) 6.2rem;gap:14px;align-items:center}.name{line-height:1.35;font-weight:700}.name small{display:block;color:#bcd5c9;font-size:12px;font-weight:400;margin-top:3px}.track{height:27px;border-radius:4px;background:#2c473e;overflow:hidden}.bar{width:calc(var(--v)*1%);height:100%;background:#87b3a1;border-radius:4px}.down .bar{background:#f6a27d}.up .bar{background:#a7e4ad}.score{font:800 clamp(25px,3.5vw,42px)/1 system-ui,sans-serif;letter-spacing:-.045em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.down .score{color:#ffb392}.up .score{color:#b5ecba}.axis{margin:0 6.2rem 0 11.5rem;padding:0 14px;display:flex;justify-content:space-between;color:#c4d5cc;font-size:12px}.comparison figcaption{font-size:13px;color:#d3e4da;line-height:1.65;margin-top:12px}.comparison a{color:#def6e3}
+.demo{margin:18px 0;padding:20px clamp(16px,2.5vw,26px);border:1px solid #c0cbbf;background:#fffdf8;border-radius:16px}.demo .kicker{color:#426256;margin-bottom:4px}.demo .caption{margin:6px 0 12px;color:#456259;font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:8px}.actions button{border:1px solid #496b5d;background:#edf2e7;color:#193b30;border-radius:8px;padding:6px 12px;font-size:14px}.actions button:disabled{opacity:.5;cursor:not-allowed}.actions button:first-child{background:#1a5545;color:#fff}.cases{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.case{min-width:0;background:#f5f5ed;border:1px solid #d5ddd0;border-radius:10px;padding:11px 13px}.case h3{font-size:15px}.case p{font-size:14px}.case output{display:block;font-size:14px;font-weight:700;margin-top:4px}.case output[data-result=fail]{color:#9a331e}.case output[data-result=pass]{color:#155f36}.takeaway{background:#e3eee2;border-left:4px solid #2b6c55;padding:10px 14px;margin-top:12px;font-size:15px}.source{font-size:13px;line-height:1.65;margin:0 0 13px;color:#456259}footer{border-top:1px solid #b7c3b7;border-bottom:0;justify-content:flex-start;font-size:13px}
+@media(max-width:620px){.wrap{width:calc(100% - 28px)}header{padding:12px 0}.hero{padding:23px 0 17px}h1{font-size:clamp(23px,6.6vw,32px);text-wrap:balance}.lead{font-size:15px}.comparison{padding:16px}.row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.name{font-size:14px}.name small{font-size:11px}.score{grid-column:2;grid-row:1}.track{grid-column:1/-1;grid-row:2;height:13px}.axis{padding:0;margin:0}.cases{grid-template-columns:1fr}.demo{margin:13px 0}.comparison figcaption{font-size:12px}}@media print{body{background:white}.wrap{width:100%}header,footer{padding:5px 0}.hero{padding:8px 0}.comparison,.demo{break-inside:avoid;print-color-adjust:exact}.demo{margin:12px 0}.actions{display:none}}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0 12px}.cell{min-width:0;background:#1d3a32;border:1px solid #33594c;border-radius:10px;padding:10px 13px}.cell .label{display:block;color:#b6dfca}.cell b{display:block;font:800 clamp(22px,2.9vw,34px)/1.2 system-ui,sans-serif;letter-spacing:-.03em;color:#fffdf3;margin:2px 0}.cell small{display:block;color:#c9dbd1;font-size:12.5px;line-height:1.55}.cell.hot b{color:#ffb392}.cell.ok b{color:#b5ecba}.reply{background:#f5f5ed;border:1px solid #d5ddd0;border-radius:10px;padding:12px 14px;margin-top:12px;font-size:15px}.reply .who{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#426256;margin-bottom:4px}.nowrap{white-space:nowrap}.actions button[aria-pressed=true]{background:#1a5545;color:#fff}.actions button[aria-pressed=false]{background:#edf2e7;color:#193b30}.row.range .bar{background:repeating-linear-gradient(90deg,#87b3a1 0 66.7%,#cfe6db 66.7% 100%)}.wide .row{grid-template-columns:11.5rem minmax(0,1fr) 8.8rem}.wide .axis{margin:0 8.8rem 0 11.5rem}@media(max-width:620px){.wide .row{grid-template-columns:minmax(0,1fr) auto}.wide .axis{margin:0}.board{grid-template-columns:1fr 1fr}.cell b{font-size:21px}}.onepage img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #c0cbbf}.onepage{margin:0 0 18px}.onepage figcaption{font-size:13px;color:#456259;margin-top:6px}.case h3 .tag{font:700 11px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:#2b6c55;border-radius:4px;padding:1px 6px;margin-right:6px}.case.desk h3 .tag{background:#b94925}h1>span.nowrap{color:inherit}
+</style>
+<!-- SEO_META_INJECTED v1 -->
+<link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_03.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="AI Intelligence Hub" />
+<meta property="og:title" content="DeepSeek、最先端級モデルの重み公開に条件｜安全の余裕を示せなければ公開しない｜VisionHub" />
+<meta property="og:description" content="VisionHub 2026.12.03 THU · DAILY AI INSIGHTS ONE-PAGE BRIEF ・ オープンウェイト × 安全基準 DeepSeek、 重みの公開に 「赤線」を引いた。 最先端級は、 安全の余裕がなければ 出さない…" />
+<meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_03.html" />
+<meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1203/cover.jpg" />
+<meta property="og:locale" content="ja_JP" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="DeepSeek、最先端級モデルの重み公開に条件｜安全の余裕を示せなければ公開しない｜VisionHub" />
+<meta name="twitter:description" content="VisionHub 2026.12.03 THU · DAILY AI INSIGHTS ONE-PAGE BRIEF ・ オープンウェイト × 安全基準 DeepSeek、 重みの公開に 「赤線」を引いた。 最先端級は、 安全の余裕がなければ 出さない…" />
+<meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1203/cover.jpg" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<!-- JSONLD_INJECTED v1 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "DeepSeek、最先端級モデルの重み公開に条件｜安全の余裕を示せなければ公開しない｜VisionHub",
+  "datePublished": "2026-12-03T07:00:00+09:00",
+  "dateModified": "2026-12-03T07:00:00+09:00",
+  "author": {
+    "@type": "Person",
+    "name": "awano27",
+    "url": "https://visionhub.jp/about.html"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "AI Intelligence Hub",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://visionhub.jp/assets/og-image.png"
+    }
+  },
+  "image": "https://visionhub.jp/presentations/day_slides/images/1203/cover.jpg",
+  "mainEntityOfPage": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_03.html",
+  "url": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_03.html",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "articleSection": "AI News"
+}
+</script>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body><div class="wrap">
+<header><a href="https://visionhub.jp/">VisionHub</a><time datetime="2026-12-03">2026.12.03 THU · DAILY AI INSIGHTS</time></header>
+<main id="top">
+<section class="hero" aria-labelledby="headline">
+<p class="eyebrow">ONE-PAGE BRIEF ・ オープンウェイト × 安全基準</p>
+<h1 id="headline"><span class="nowrap">DeepSeek、</span><span class="nowrap">重みの公開に</span><span class="nowrap">「赤線」を引いた。</span><br><span><span class="nowrap">最先端級は、</span><span class="nowrap">安全の余裕がなければ</span><span class="nowrap">出さない。</span></span></h1>
+<p class="lead">Reutersによると、DeepSeekは12月3日、最も高性能なモデルの公開ダウンロードを見送る条件を、自社サイトの文書で示しました。リスクを3段階に分け、4つの分野のどれかで世界の最先端に並ぶモデルは、安全の余裕を社内文書で示せなければ公開しません。オープンウェイトの路線は続けるとしています。</p>
+</section>
+<figure class="onepage" aria-labelledby="one-title"><p class="kicker">01 · ONE-BOARD SUMMARY</p><h2 id="one-title" style="font-size:clamp(20px,2.5vw,30px);line-height:1.35;margin-bottom:8px">1枚で見る DeepSeekの「公開の条件」</h2><a href="images/1203/cover.jpg"><img src="images/1203/cover.jpg" alt="DeepSeekの重み公開の条件を、4つのリスク分野、3段階、フィルターを外した試験、公開の判断の流れで1枚にまとめた図解" width="2400" height="1260" loading="eager"></a><figcaption>Reutersが伝えた文書の内容と、報道（Quartz・ORIENS）が伝えた段階の定義をまとめています。報道由来の項目は図中に明記しました。画像を押すと拡大できます。</figcaption></figure>
+<figure class="comparison" aria-labelledby="chart-title">
+<p class="kicker">02 · 文書の中身（Reuters）</p>
+<h2 id="chart-title">どんなモデルなら、重みを出さないのか</h2>
+<div class="board"><div class="cell hot"><span class="label">最上位の条件</span><b>安全の余裕</b><small>最先端に並ぶ・超えるなら、赤線の評価で余裕を社内文書に残せない限り公開しない</small></div><div class="cell "><span class="label">リスク分野</span><b>4つ</b><small>サイバー攻撃／化学・生物／人への有害な操作／AIが人の制御を外れる</small></div><div class="cell "><span class="label">段階</span><b>3段階</b><small>強くなるほど安全の要件が厳しくなる</small></div><div class="cell hot"><span class="label">試験の方法</span><b><span class="nowrap">フィルター</span><span class="nowrap">なし</span></b><small>ダウンロード向けは、オンラインサービスの追加フィルターを外して試す</small></div><div class="cell ok"><span class="label">基本の立場</span><b><span class="nowrap">オープンは</span><span class="nowrap">続ける</span></b><small>「公開するかではなく、経路と条件の問題」</small></div><div class="cell "><span class="label">公表</span><b>12/3</b><small>自社サイトに文書を掲載（Reutersは北京12/3発）</small></div></div>
+<figcaption>報道（Quartz・ORIENS）によると、3段階は「最強のオープンモデル未満」「それ以上・最先端未満」「最先端以上」で、中段以上の公開には社内の倫理委員会の承認が要ります。重みは現在MITライセンスで公開、方針は少なくとも年1回見直すとされます。Reutersは、10月の独立試験でDeepSeekのモデルが停止用ソフトを無効にできたとも伝えています。<a href="https://www.investing.com/news/economy-news/chinas-deepseek-sets-limits-on-opensource-models-as-global-ai-safety-fears-mount-5064966">Reutersを読む</a></figcaption>
+</figure>
+<section class="demo" aria-labelledby="demo-title">
+<p class="kicker">03 · 盛り上がる論点</p>
+<h2 id="demo-title">オープンの旗手が扉を閉じるのは、安全か、戦略か？</h2>
+<p class="caption">項目を押すと、Reutersが伝えた文書の内容と、デスクの見方を分けて表示します。</p>
+<div class="actions"><button type="button" data-k="rule" aria-pressed="true">公開の条件</button><button type="button" data-k="safety" aria-pressed="false">安全の理由</button><button type="button" data-k="strategy" aria-pressed="false">戦略の見方</button></div>
+<div class="cases">
+<div class="case"><h3><span class="tag">報道</span>文書に書かれていること（Reuters）</h3><p id="fact" aria-live="polite">サイバー攻撃・化学生物・有害な操作・制御喪失の4分野のどれかで、世界の最先端に並ぶか超えるモデルは、「赤線」リスクの評価で安全の余裕を社内文書で示せなければ、公開ダウンロードしない。（Reuters）</p></div>
+<div class="case desk"><h3><span class="tag">所感</span>デスクの見方</h3><p id="desk" aria-live="polite">裏返すと「最先端の重みは、原則として出さない」とも読めます。何を最先端と見なすかを決めるのはDeepSeek自身です。</p></div>
+</div>
+<p class="takeaway"><strong>デスクの見方｜論点：</strong>オープンの旗手が扉を閉じるのは、安全のためか、戦略か。 <strong>PM・エンジニア：</strong>DeepSeekの重みを自社で動かしているなら、次の最上位モデルはAPIだけになる可能性も計画に入れておく。</p>
+</section>
+<p class="source">出典：<a href="https://www.investing.com/news/economy-news/chinas-deepseek-sets-limits-on-opensource-models-as-global-ai-safety-fears-mount-5064966">Reuters「China’s DeepSeek sets limits on open-source models…」（Investing.com掲載、12/3）</a> ／ <a href="https://static.deepseek.com/chat/transparency/a683d4a380e91fbd5582f08ac33b1afc314e51b3d335c5bdf1827cf536498e18.pdf">DeepSeek「システム性リスク管理政策の要約」PDF</a>（12/6 11時 JST時点で取得できず、本文は未確認） ／ <a href="https://qz.com/deepseek-open-source-limits-safety-policy-120326">Quartz（12/3）</a> ／ <a href="https://ai-oriens.com/en/news/deepseek-transparency-pages/">ORIENS（12/3）</a>。「デスクの見方」は編集部の所感で、DeepSeekの記載ではありません。</p>
+</main>
+<footer><a href="#top">先頭に戻る</a> ・ <a href="https://visionhub.jp/presentations/day_slides_index.html">日次スライド一覧</a></footer>
+</div>
+<script>
+(() => {
+  const data = {"rule": {"fact": "サイバー攻撃・化学生物・有害な操作・制御喪失の4分野のどれかで、世界の最先端に並ぶか超えるモデルは、「赤線」リスクの評価で安全の余裕を社内文書で示せなければ、公開ダウンロードしない。（Reuters）", "desk": "裏返すと「最先端の重みは、原則として出さない」とも読めます。何を最先端と見なすかを決めるのはDeepSeek自身です。"}, "safety": {"fact": "ダウンロード向けのモデルは、オンラインサービスで使う追加の安全フィルターを外して試験する。会社の手を離れて動かしたときのリスクを測るため。（Reuters）", "desk": "重みを配るなら、フィルターを外して試すのは筋が通った手順です。他社のオープン方針と比べる物差しにもなります。"}, "strategy": {"fact": "「問題は公開するかどうかではなく、どの経路で、どんな条件で出すかだ」とDeepSeekは書いた。国内のAlibaba・Tencent・Moonshot AIも、悪用を抑える措置を最近開示している。（Reuters）", "desk": "最強モデルはAPIで提供し、一段下を公開する。そういう線引きにもなり得ます。安全と商売のどちらが主な理由かは、次のモデルの出し方で分かります。"}};
+  const btns = document.querySelectorAll("[data-k]");
+  const pick = k => { btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+    for (const [id, v] of Object.entries(data[k])) document.getElementById(id).textContent = v; };
+  btns.forEach(b => b.addEventListener("click", () => pick(b.dataset.k)));
+})();
+</script>
+<!-- slide-nav:start -->
+<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_02.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="../daily_reports/auto_daily_report_2026_12_03.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のレポート</a><a href="../../daily-news/archive/2026-12-03.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のニュース</a><a href="day_slide_2026_12_04.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">翌日 →</a></nav>
+<!-- slide-nav:end -->
+</body>
+</html>
