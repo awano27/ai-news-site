@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anthropic、AIの学習のでき具合を測る「損失」を公開。「損失だけではAIの速度制限にならない」とOpenAIに応答｜VisionHub</title>
+<meta name="description" content="AnthropicのKaplan氏は、自社の事前学習の損失曲線を公開しました。OpenAIが提案した「損失でAIの進み方に上限を置く」案に対し、強化学習の伸びが映らないなど3つの弱点を挙げています。o3とGPT-4.5の数値、1e26 FLOPs未満で学んだClaudeを図解し、AIの速度制限を何で測るかを論点にします。">
+<meta name="theme-color" content="#122d27">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6ee;color:#182e28;font:16px/1.75 "Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif}a{color:#1c5547;text-underline-offset:4px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #b94925;outline-offset:4px}.wrap{width:min(1120px,calc(100% - 64px));margin:auto}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #b7c3b7;padding:16px 0}header a{font-weight:850;text-decoration:none;font-size:21px;letter-spacing:-.05em}header time,.kicker,.eyebrow,.label{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.09em}header time{color:#45665a;text-align:right}.hero{padding:32px 0 22px}.eyebrow{color:#446359;margin:0 0 12px}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(29px,4.6vw,55px);line-height:1.25;letter-spacing:-.045em;font-weight:850}h1 span{color:#a63b23}.lead{margin-top:12px;max-width:52em;color:#38534b;font-size:17px}.comparison{background:#122d27;color:#fffdf3;border-radius:18px;padding:24px clamp(17px,3vw,32px)}.comparison h2,.demo h2{font-size:clamp(20px,2.5vw,30px);line-height:1.35}.comparison .kicker{color:#b6dfca;margin-bottom:5px}.bars{display:grid;gap:10px;margin:15px 0 12px}.row{display:grid;grid-template-columns:11.5rem minmax(0,1fr) 6.2rem;gap:14px;align-items:center}.name{line-height:1.35;font-weight:700}.name small{display:block;color:#bcd5c9;font-size:12px;font-weight:400;margin-top:3px}.track{height:27px;border-radius:4px;background:#2c473e;overflow:hidden}.bar{width:calc(var(--v)*1%);height:100%;background:#87b3a1;border-radius:4px}.down .bar{background:#f6a27d}.up .bar{background:#a7e4ad}.score{font:800 clamp(25px,3.5vw,42px)/1 system-ui,sans-serif;letter-spacing:-.045em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.down .score{color:#ffb392}.up .score{color:#b5ecba}.axis{margin:0 6.2rem 0 11.5rem;padding:0 14px;display:flex;justify-content:space-between;color:#c4d5cc;font-size:12px}.comparison figcaption{font-size:13px;color:#d3e4da;line-height:1.65;margin-top:12px}.comparison a{color:#def6e3}
+.demo{margin:18px 0;padding:20px clamp(16px,2.5vw,26px);border:1px solid #c0cbbf;background:#fffdf8;border-radius:16px}.demo .kicker{color:#426256;margin-bottom:4px}.demo .caption{margin:6px 0 12px;color:#456259;font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:8px}.actions button{border:1px solid #496b5d;background:#edf2e7;color:#193b30;border-radius:8px;padding:6px 12px;font-size:14px}.actions button:disabled{opacity:.5;cursor:not-allowed}.actions button:first-child{background:#1a5545;color:#fff}.cases{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.case{min-width:0;background:#f5f5ed;border:1px solid #d5ddd0;border-radius:10px;padding:11px 13px}.case h3{font-size:15px}.case p{font-size:14px}.case output{display:block;font-size:14px;font-weight:700;margin-top:4px}.case output[data-result=fail]{color:#9a331e}.case output[data-result=pass]{color:#155f36}.takeaway{background:#e3eee2;border-left:4px solid #2b6c55;padding:10px 14px;margin-top:12px;font-size:15px}.source{font-size:13px;line-height:1.65;margin:0 0 13px;color:#456259}footer{border-top:1px solid #b7c3b7;border-bottom:0;justify-content:flex-start;font-size:13px}
+@media(max-width:620px){.wrap{width:calc(100% - 28px)}header{padding:12px 0}.hero{padding:23px 0 17px}h1{font-size:clamp(23px,6.6vw,32px);text-wrap:balance}.lead{font-size:15px}.comparison{padding:16px}.row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.name{font-size:14px}.name small{font-size:11px}.score{grid-column:2;grid-row:1}.track{grid-column:1/-1;grid-row:2;height:13px}.axis{padding:0;margin:0}.cases{grid-template-columns:1fr}.demo{margin:13px 0}.comparison figcaption{font-size:12px}}@media print{body{background:white}.wrap{width:100%}header,footer{padding:5px 0}.hero{padding:8px 0}.comparison,.demo{break-inside:avoid;print-color-adjust:exact}.demo{margin:12px 0}.actions{display:none}}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0 12px}.cell{min-width:0;background:#1d3a32;border:1px solid #33594c;border-radius:10px;padding:10px 13px}.cell .label{display:block;color:#b6dfca}.cell b{display:block;font:800 clamp(22px,2.9vw,34px)/1.2 system-ui,sans-serif;letter-spacing:-.03em;color:#fffdf3;margin:2px 0}.cell small{display:block;color:#c9dbd1;font-size:12.5px;line-height:1.55}.cell.hot b{color:#ffb392}.cell.ok b{color:#b5ecba}.reply{background:#f5f5ed;border:1px solid #d5ddd0;border-radius:10px;padding:12px 14px;margin-top:12px;font-size:15px}.reply .who{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#426256;margin-bottom:4px}.nowrap{white-space:nowrap}.actions button[aria-pressed=true]{background:#1a5545;color:#fff}.actions button[aria-pressed=false]{background:#edf2e7;color:#193b30}.row.range .bar{background:repeating-linear-gradient(90deg,#87b3a1 0 66.7%,#cfe6db 66.7% 100%)}.wide .row{grid-template-columns:11.5rem minmax(0,1fr) 8.8rem}.wide .axis{margin:0 8.8rem 0 11.5rem}@media(max-width:620px){.wide .row{grid-template-columns:minmax(0,1fr) auto}.wide .axis{margin:0}.board{grid-template-columns:1fr 1fr}.cell b{font-size:21px}}.onepage img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #c0cbbf}.onepage{margin:0 0 18px}.onepage figcaption{font-size:13px;color:#456259;margin-top:6px}.case h3 .tag{font:700 11px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:#2b6c55;border-radius:4px;padding:1px 6px;margin-right:6px}.case.desk h3 .tag{background:#b94925}h1>span.nowrap{color:inherit}.hero .lead{word-break:keep-all;line-break:strict}
+</style>
+<!-- SEO_META_INJECTED v1 -->
+<link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_05.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="AI Intelligence Hub" />
+<meta property="og:title" content="Anthropic、AIの学習のでき具合を測る「損失」を公開。「損失だけではAIの速度制限にならない」とOpenAIに応答｜VisionHub" />
+<meta property="og:description" content="VisionHub 2026.12.05 SAT · DAILY AI INSIGHTS ONE-PAGE BRIEF ・ AIの速度制限 × 物差し Anthropic、 AIの学習のでき具合を測る 「損失」を公開…" />
+<meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_05.html" />
+<meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1205/cover.jpg" />
+<meta property="og:locale" content="ja_JP" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Anthropic、AIの学習のでき具合を測る「損失」を公開。「損失だけではAIの速度制限にならない」とOpenAIに応答｜VisionHub" />
+<meta name="twitter:description" content="VisionHub 2026.12.05 SAT · DAILY AI INSIGHTS ONE-PAGE BRIEF ・ AIの速度制限 × 物差し Anthropic、 AIの学習のでき具合を測る 「損失」を公開…" />
+<meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1205/cover.jpg" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<!-- JSONLD_INJECTED v1 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Anthropic、AIの学習のでき具合を測る「損失」を公開。「損失だけではAIの速度制限にならない」とOpenAIに応答｜VisionHub",
+  "datePublished": "2026-12-05T07:00:00+09:00",
+  "dateModified": "2026-12-05T07:00:00+09:00",
+  "author": {
+    "@type": "Person",
+    "name": "awano27",
+    "url": "https://visionhub.jp/about.html"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "AI Intelligence Hub",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://visionhub.jp/assets/og-image.png"
+    }
+  },
+  "image": "https://visionhub.jp/presentations/day_slides/images/1205/cover.jpg",
+  "mainEntityOfPage": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_05.html",
+  "url": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_05.html",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "articleSection": "AI News"
+}
+</script>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body><div class="wrap">
+<header><a href="https://visionhub.jp/">VisionHub</a><time datetime="2026-12-05">2026.12.05 SAT · DAILY AI INSIGHTS</time></header>
+<main id="top">
+<section class="hero" aria-labelledby="headline">
+<p class="eyebrow">ONE-PAGE BRIEF ・ AIの速度制限 × 物差し</p>
+<h1 id="headline"><span class="nowrap">Anthropic、</span><span class="nowrap">AIの学習のでき具合を測る</span><span class="nowrap">「損失」を公開。</span><br><span><span class="nowrap">「損失だけでは</span><span class="nowrap">AIの速度制限に</span><span class="nowrap">ならない」と</span><span class="nowrap">OpenAIに応答</span></span></h1>
+<p class="lead">Anthropicの<wbr>共同創業者で<wbr>最高科学責任者の<wbr>Jared Kaplan氏は<wbr>日本時間12月5日4:21、<wbr>自社の<wbr>事前学習の<wbr>損失曲線を<wbr>公開しました。<wbr>損失とは、<wbr>学習したばかりの<wbr>AIが<wbr>文章を<wbr>どれだけ<wbr>うまく<wbr>予測できるかを<wbr>示す数値です。<wbr>OpenAIの<wbr>Pachocki氏が<wbr>先月、<wbr>損失を<wbr>もとに<wbr>各社が<wbr>「共通の上限」を<wbr>持つ案を<wbr>出した<wbr>ことへの<wbr>応答です。<wbr>Kaplan氏は<wbr>損失を<wbr>「優れた研究の道具」と<wbr>しつつ、<wbr>上限の<wbr>基準に<wbr>するには<wbr>弱点が<wbr>3つあると<wbr>書きました。</p>
+</section>
+<figure class="onepage" aria-labelledby="one-title"><p class="kicker">01 · ONE-BOARD SUMMARY</p><h2 id="one-title" style="font-size:clamp(20px,2.5vw,30px);line-height:1.35;margin-bottom:8px">1枚で見る「損失でAIを止められるか」</h2><a href="images/1205/cover.jpg"><img src="images/1205/cover.jpg" alt="Anthropicが公開した事前学習の損失、OpenAIモデルの損失と総合能力の数値、損失の3つの弱点、Kaplan氏の提案を1枚にまとめた図解" width="2400" height="1260" loading="eager"></a><figcaption>Anthropicの記事に書かれた事実と数値だけをまとめています。AECIはAnthropic社内版の総合能力指標です。画像を押すと拡大できます。</figcaption></figure>
+<figure class="comparison" aria-labelledby="chart-title">
+<p class="kicker">02 · 記事の中身</p>
+<h2 id="chart-title">損失が同じでも、能力は伸びる</h2>
+<div class="board"><div class="cell hot"><span class="label">公開したもの</span><b>損失曲線</b><small>Anthropicの事前学習の損失の推移。OpenAIの曲線と並べて掲載（単位は各社別）</small></div><div class="cell "><span class="label">AECIの差</span><b><span class="nowrap">約10</span><span class="nowrap">ポイント</span></b><small>両社の公開中の最良モデルは、総合能力でこの範囲に収まってきた</small></div><div class="cell hot"><span class="label">o3 と GPT-4.5</span><b><span class="nowrap">0.902／</span><span class="nowrap">0.876</span></b><small>損失はGPT-4.5の方が低い。AECIはo3が149、GPT-4.5が137</small></div><div class="cell "><span class="label">Sonnet 3.5〜3.7</span><b><span class="nowrap">130→</span><span class="nowrap">140</span></b><small>損失はほぼ同じ。AECIは130・133・140</small></div><div class="cell ok"><span class="label">学習の計算量</span><b><span class="nowrap">1e26 FLOPs</span><span class="nowrap">未満</span></b><small>今年出したClaudeの多くがこの範囲で学習</small></div><div class="cell "><span class="label">損失の弱点</span><b>3つ</b><small>強化学習が映らない／見かけを悪くできる／上限が強化学習へ押しやる</small></div></div>
+<figcaption>損失は各社が自社のデータで測るため、Anthropicと OpenAIの高さは比べられません。AECIはEpoch Capabilities Index（ECI）のAnthropic社内版で、Claudeは社内の最良設定、OpenAIは公開設定で測っています。METRは、OpenAIの損失が2026年初めから「約4〜10倍」速く下がっていると推定しています（記事の引用）。<a href="https://www.anthropic.com/research/measuring-capabilities-pacing-frontier">記事を読む</a></figcaption>
+</figure>
+<section class="demo" aria-labelledby="demo-title">
+<p class="kicker">03 · 盛り上がる論点</p>
+<h2 id="demo-title">AIの速度制限、何で測るべきですか？</h2>
+<p class="caption">項目を押すと、記事に書かれていることと、デスクの見方を分けて表示します。</p>
+<div class="actions"><button type="button" data-k="loss" aria-pressed="false">損失とは</button><button type="button" data-k="rl" aria-pressed="true">強化学習の抜け穴</button><button type="button" data-k="flops" aria-pressed="false">計算量</button></div>
+<div class="cases">
+<div class="case"><h3><span class="tag">公式</span>記事に書かれていること</h3><p id="fact" aria-live="polite">損失には強化学習の伸びが映らない。OpenAIのGPT-4oとo1の損失は約0.904、o3は0.902でほぼ同じだが、総合能力の指標AECIは127→142.5→149と伸びた。GPT-4.5は損失0.876で、o3より低いのにAECIは137。損失で上限を決めると、各社は強化学習を増やす方向に動く、とKaplan氏は書いた。</p></div>
+<div class="case desk"><h3><span class="tag">所感</span>デスクの見方</h3><p id="desk" aria-live="polite">損失で線を引けば、o3より先にGPT-4.5が止まっていた計算です。測る物差しを間違えると、規制が逆向きに効きます。</p></div>
+</div>
+<p class="takeaway"><strong>デスクの見方｜論点：</strong>損失、計算量、総合能力。どの物差しで線を引くかで、各社の作り方が変わる。 <strong>PM・エンジニア：</strong>「パラメータ数や計算量が大きい＝危ない」という前提で社内ルールを作っているなら、見直しの材料になります。</p>
+</section>
+<p class="source">出典：<a href="https://www.anthropic.com/research/measuring-capabilities-pacing-frontier">Anthropic「Measuring model capabilities for pacing the frontier」（Jared Kaplan、米国時間12/4）</a> ／ <a href="https://x.com/AnthropicAI/status/2128932614069444731">AnthropicのX投稿（12/5 4:21 JST）</a>。METRの推定は記事内の引用です。「デスクの見方」は編集部の所感で、Anthropicの記載ではありません。</p>
+</main>
+<footer><a href="#top">先頭に戻る</a> ・ <a href="https://visionhub.jp/presentations/day_slides_index.html">日次スライド一覧</a></footer>
+</div>
+<script>
+(() => {
+  const data = {"loss": {"fact": "事前学習の損失（パープレキシティ）は、学習したての素のモデルが文章をどれだけうまく圧縮できるかの値。強化学習（RL）の段階には左右されない。OpenAIのPachocki氏は先月、自社の損失の推移を公開し、各社が損失などをもとに「共通の上限」を持つ案を出した。", "desk": "1つの数字で進み具合を測れるのは魅力です。ただ、どこに上限の線を引くかを決めるのは誰か、という問題は残ります。"}, "rl": {"fact": "損失には強化学習の伸びが映らない。OpenAIのGPT-4oとo1の損失は約0.904、o3は0.902でほぼ同じだが、総合能力の指標AECIは127→142.5→149と伸びた。GPT-4.5は損失0.876で、o3より低いのにAECIは137。損失で上限を決めると、各社は強化学習を増やす方向に動く、とKaplan氏は書いた。", "desk": "損失で線を引けば、o3より先にGPT-4.5が止まっていた計算です。測る物差しを間違えると、規制が逆向きに効きます。"}, "flops": {"fact": "損失は、学習の総計算量よりはずっと良い指標だとする。今年出したClaudeの多くは、最先端を押し上げたモデルも含め、1e26 FLOPs未満で学習した。提案として、総合能力（ECI）、監視を逃れる力、AIがAI研究をどれだけ速めているか、も追うべきだと書いた。", "desk": "「計算量で大きなモデルを見分ける」という規制の前提が揺らぎます。日本企業も、海外のルール作りがどの物差しに寄るかを追っておく必要があります。"}};
+  const btns = document.querySelectorAll("[data-k]");
+  const pick = k => { btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+    for (const [id, v] of Object.entries(data[k])) document.getElementById(id).textContent = v; };
+  btns.forEach(b => b.addEventListener("click", () => pick(b.dataset.k)));
+})();
+</script>
+<!-- slide-nav:start -->
+<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_04.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="day_slide_2026_12_06.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">翌日 →</a></nav>
+<!-- slide-nav:end -->
+</body>
+</html>
