@@ -10,9 +10,11 @@
 | 08:00 またはそれ以降のログオン時 | Windows タスク `visionhub-daily-news-override` | 専用クローンで main を同期し、Ollama を使って拡張版を作る。基本版がまだなければそのまま全体を生成する。 |
 | 09:30 | [Safety Net](../.github/workflows/auto-daily-report-safety.yml) | 公開サイトに当日版があるかを検査する。未確認なら実行結果とジョブの要約にエラーを残す。 |
 | 11:30、13:00 | Safety Net | 当日版が main にもない場合、起動漏れや一時障害に限り基本版の再実行を要求する。 |
-| 毎時17分 | [Pages self-heal](../.github/workflows/pages-heal.yml) | 公開内容と main の差異、主要URLの異常を検査し、必要時に Pages の再デプロイを要求する。 |
+| 毎時17分 | [Pages self-heal](../.github/workflows/pages-heal.yml) | 公開内容と main の差異、主要URLの異常を検査する。06:15から23:00未満の定期チェックでは、基本版の起動漏れも確認する。 |
 
 いずれも起動予定。特に [GitHub Actions の schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) は遅延や欠落があり得る。定期実行は `event=schedule` の作成時刻、手動実行は `event=workflow_dispatch` で区別する。実行成功後も公開サイトを確認する。
+
+毎時チェックが当日より古い main を検知したときは、同じ Safety Net に公開サイトと最新の main を再確認させる。当日の Cloud Primary の公開実行も復旧予約もない場合に限り、基本版を1回要求できる。プレビューは公開実行に含めない。この1回も1日2回の復旧上限に含む。実行済みの失敗を再試行する判断は11:30と13:00の Safety Net が行う。Pages の配信だけが遅れている場合は、Cloud Primary 内のデプロイを含め、進行中の公開がなければ Pages の再デプロイを要求する。
 
 ## 基本版の実行環境
 

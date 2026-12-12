@@ -47,6 +47,15 @@ def ledger_prefix(kind, now):
     return f'daily-recovery-{kind}-{now.astimezone(JST).date().isoformat()}-'
 
 
+def missed_primary_window(now):
+    """Leave time for the 05:53 run to appear and for a late run to finish by midnight."""
+    return '06:15' <= now.astimezone(JST).strftime('%H:%M') < '23:00'
+
+
+def check_missed_primary(repo_day, now):
+    return date.fromisoformat(repo_day) < now.astimezone(JST).date() and missed_primary_window(now)
+
+
 def plan_recovery(runs, artifacts, kind, now):
     if any(run.get('status') in ACTIVE for run in runs):
         return {'dispatch': False, 'reason': 'target workflow is queued or in progress'}
@@ -240,6 +249,8 @@ def check_reservation(path, artifacts, kind, now):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kind', required=True, choices=WORKFLOWS)
+    parser.add_argument('--missed-only', action='store_true',
+                        help='Use an existing hourly probe only for the first missing primary run.')
     parser.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY'))
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument('--plan', action='store_true')
@@ -250,16 +261,27 @@ def main(argv=None):
         if not args.repo or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo):
             raise RecoveryError('valid repository owner/name is required')
         now = datetime.now(timezone.utc)
+        if args.missed_only and args.kind != 'primary':
+            raise RecoveryError('missed-only is only valid for the primary')
         workflow = WORKFLOWS[args.kind]
         runs = list_runs(args.repo, workflow)
         if args.kind == 'primary':
             runs = primary_runs_today(runs, now)
+        elif not runs:
+            # A reusable Pages job is listed under its caller. Do not spend
+            # a Pages repair attempt while that caller is publishing.
+            primary = primary_runs_today(list_runs(args.repo, WORKFLOWS['primary']), now)
+            runs = [run for run in primary if run.get('status') in ACTIVE]
         artifacts = list_artifacts(args.repo)
         if args.dispatch:
             name = check_reservation(args.reservation, artifacts, args.kind, now)
             artifacts = [item for item in artifacts if item.get('name') != name]
         # Repeat every decision after upload. A publisher or another reservation
         # might have appeared in the meantime.
+        if args.missed_only and (runs or not missed_primary_window(now) or any(
+                item.get('name', '').startswith(ledger_prefix('primary', now)) for item in artifacts)):
+            emit({'dispatch': False, 'reason': 'outside the missing-run window or an attempt already exists'})
+            return 0
         plan = plan_recovery(runs, artifacts, args.kind, now)
         if plan['dispatch'] and args.kind == 'primary':
             if not runs and now.astimezone(JST).strftime('%H:%M') < PRIMARY_START_JST:

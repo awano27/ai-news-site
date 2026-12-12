@@ -8,6 +8,11 @@ on:
     - cron: '30 2 * * *' # 11:30 JST
     - cron: '0 4 * * *'  # 13:00 JST
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      missed_only:
+        type: boolean
+        default: false
 
 concurrency:
   group: auto-daily-report-safety
@@ -24,6 +29,7 @@ jobs:
     timeout-minutes: 10
     env:
       TZ: Asia/Tokyo
+      MISSED_ONLY: ${{ inputs.missed_only || false }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +39,7 @@ jobs:
         id: publication
         run: |
           # A queued schedule may land after midnight, before the next local run.
-          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(date +%H%M)" < "0930" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$MISSED_ONLY" != true && "$(date +%H%M)" < "0930" ]]; then
             echo "::notice::Scheduled check arrived before 09:30 JST. No recovery requested."
             exit 0
           fi
@@ -64,7 +70,7 @@ jobs:
         id: recovery
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/daily_recovery.py --kind primary --plan
+        run: python scripts/daily_recovery.py --kind primary --plan ${{ inputs.missed_only && '--missed-only' || '' }}
       - name: Reserve this attempt before dispatch
         if: steps.recovery.outputs.dispatch == 'true'
         uses: actions/upload-artifact@v4
@@ -77,4 +83,4 @@ jobs:
         if: steps.recovery.outputs.dispatch == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/daily_recovery.py --kind primary --dispatch
+        run: python scripts/daily_recovery.py --kind primary --dispatch ${{ inputs.missed_only && '--missed-only' || '' }}

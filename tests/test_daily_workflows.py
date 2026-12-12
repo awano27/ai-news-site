@@ -134,6 +134,32 @@ def marker(number, minute=0, day='2026-10-10'):
     return {'name': f'daily-recovery-primary-{day}-{number}-1', 'created_at': f'2026-10-09T21:{minute:02d}:00Z', 'expired': False}
 
 
+def test_scheduled_pages_probe_shares_safety_ledger_for_missed_runs_only():
+    pages = workflow('pages-heal.yml')
+    assert events(pages)['schedule'] == [{'cron': '17 * * * *'}]
+    job = pages['jobs']['missing-primary']
+    assert job['uses'] == './.github/workflows/auto-daily-report-safety.yml'
+    assert job['with'] == {'missed_only': True}
+    assert "github.event_name == 'schedule'" in job['if'] and "github.ref == 'refs/heads/main'" in job['if']
+    assert "github.event.repository.visibility == 'public'" in job['if']
+    assert "needs.probe.outputs.missed == 'true'" in job['if']
+    assert 'check_missed_primary' in str(pages['jobs']['probe'])
+    safety = workflow('auto-daily-report-safety.yml')
+    assert events(safety)['workflow_call']['inputs']['missed_only'] == {'type': 'boolean', 'default': False}
+    assert safety['concurrency']['group'] == 'auto-daily-report-safety'
+    commands = [s['run'] for s in safety['jobs']['check-and-heal']['steps'] if 'daily_recovery.py' in s.get('run', '')]
+    assert len(commands) == 2 and all("inputs.missed_only && '--missed-only'" in c for c in commands)
+
+
+@pytest.mark.parametrize('hour,minute,eligible', [(6, 14, False), (6, 15, True), (22, 59, True), (23, 0, False)])
+def test_hourly_missing_run_window_uses_jst_and_only_an_older_day(hour, minute, eligible):
+    module = recovery()
+    now = datetime(2026, 10, 10, hour, minute, tzinfo=module.JST).astimezone(timezone.utc)
+    assert module.check_missed_primary('2026-10-09', now) is eligible
+    assert not module.check_missed_primary('2026-10-10', now)
+    assert not module.check_missed_primary('2026-10-11', now)
+
+
 def test_recovery_skips_active_workflow_and_refuses_exhausted_jst_budget():
     module = recovery()
     assert module.plan_recovery([{'status': 'in_progress'}], [], 'primary', NOW)['dispatch'] is False
@@ -294,14 +320,57 @@ def primary(monkeypatch, tmp_path):
     monkeypatch.setattr(module, 'gh', gh)
     monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: pytest.fail('unexpected external command'))
     monkeypatch.setattr(module.time, 'sleep', lambda _: None)
-    state.cli = lambda mode: module.main(['--kind', 'primary', '--repo', 'owner/repo',
-                                          '--reservation', str(state.reservation), mode])
+    state.cli = lambda mode, *options: module.main(['--kind', 'primary', '--repo', 'owner/repo',
+                                                  '--reservation', str(state.reservation), mode, *options])
     return state
 
 
 def daily_run(**changes):
     return {'id': 123, 'event': 'schedule', 'status': 'completed', 'conclusion': 'failure',
             'created_at': '2026-10-09T20:53:00Z', 'display_title': 'Daily report publish', **changes}
+
+
+def test_hourly_probe_can_fill_a_missing_run_exactly_once_in_the_shared_budget(primary):
+    primary.runs = [daily_run(event='workflow_dispatch', display_title='Daily report preview')]
+    assert primary.cli('--plan', '--missed-only') == 0
+    assert json.loads(primary.reservation.read_text())['name'] == marker(7)['name']
+    primary.artifacts = [marker(7)]
+    assert primary.cli('--dispatch', '--missed-only') == 0
+    assert len(primary.posts) == 1
+    primary.reservation = primary.reservation.with_name('next.json')
+    assert primary.cli('--plan', '--missed-only') == 0
+    assert not primary.reservation.exists() and len(primary.posts) == 1
+
+
+@pytest.mark.parametrize('change', ['started', 'timed_out', 'published', 'other_reservation', 'too_late'])
+def test_hourly_dispatch_rechecks_and_never_retries_a_previous_run(primary, change):
+    assert primary.cli('--plan', '--missed-only') == 0
+    primary.artifacts = [marker(7)]
+    if change == 'started':
+        primary.runs = [daily_run(status='queued', conclusion=None)]
+    elif change == 'timed_out':
+        primary.runs = [daily_run(conclusion='timed_out')]
+    elif change == 'published':
+        primary.main_day = '2026-10-10'
+    elif change == 'other_reservation':
+        primary.artifacts.append(marker(6))
+    else:
+        primary.now = datetime(2026, 10, 10, 14, 0, tzinfo=timezone.utc)
+    assert primary.cli('--dispatch', '--missed-only') == 0
+    assert not primary.posts
+
+
+def test_pages_repair_waits_for_nested_cloud_deploy_but_not_preview(primary, monkeypatch, capsys):
+    module = primary.module
+    monkeypatch.setattr(module, 'list_runs', lambda repo, workflow: [] if workflow == 'pages.yml' else primary.runs)
+    args = ['--kind', 'pages', '--repo', 'owner/repo', '--plan', '--reservation', str(primary.reservation)]
+    primary.runs = [daily_run(status='in_progress', conclusion=None)]
+    assert module.main(args) == 0
+    assert 'queued or in progress' in capsys.readouterr().out and not primary.reservation.exists()
+    primary.runs = [daily_run(event='workflow_dispatch', display_title='Daily report preview',
+                              status='in_progress', conclusion=None)]
+    assert module.main(args) == 0
+    assert json.loads(primary.reservation.read_text())['kind'] == 'pages'
 
 
 def test_missed_schedule_ignores_previous_day_and_preview_and_publishes_once(primary, capsys):
