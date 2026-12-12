@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- VisionHub day slide No.498 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Google、SynthID Detectorで電子透かしと来歴をまとめて確認</title>
+<meta name="description" content="GoogleがSynthID Detectorを更新。画像・動画・音声の電子透かしと署名付きの来歴を一度に調べられます。投稿写真を例に、検出結果の読み方と画像向けAPIの利用条件を整理します。">
+<meta name="theme-color" content="#122d27">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6ee;color:#182e28;font:16px/1.75 "Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif}a{color:#1c5547;text-underline-offset:4px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #b94925;outline-offset:4px}.wrap{width:min(1120px,calc(100% - 64px));margin:auto}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #b7c3b7;padding:16px 0}header a{font-weight:850;text-decoration:none;font-size:21px;letter-spacing:-.05em}header time,.kicker,.eyebrow,.label{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.09em}header time{color:#45665a;text-align:right}.hero{padding:32px 0 22px}.eyebrow{color:#446359;margin:0 0 12px}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(29px,4.6vw,55px);line-height:1.25;letter-spacing:-.045em;font-weight:850}h1 span{color:#a63b23}.lead{margin-top:12px;max-width:52em;color:#38534b;font-size:17px}.comparison{background:#122d27;color:#fffdf3;border-radius:18px;padding:24px clamp(17px,3vw,32px)}.comparison h2,.demo h2{font-size:clamp(20px,2.5vw,30px);line-height:1.35}.comparison .kicker{color:#b6dfca;margin-bottom:5px}.comparison figcaption{font-size:13px;color:#d3e4da;line-height:1.65;margin-top:12px}.comparison a{color:#def6e3}
+.demo{margin:18px 0;padding:20px clamp(16px,2.5vw,26px);border:1px solid #c0cbbf;background:#fffdf8;border-radius:16px}.demo .kicker{color:#426256;margin-bottom:4px}.demo .caption{margin:6px 0 12px;color:#456259;font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:8px}.actions button{border:1px solid #496b5d;background:#edf2e7;color:#193b30;border-radius:8px;padding:6px 12px;font-size:14px}.actions button:disabled{opacity:.5;cursor:not-allowed}.actions button:first-child{background:#1a5545;color:#fff}.cases{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.case{min-width:0;background:#f5f5ed;border:1px solid #d5ddd0;border-radius:10px;padding:11px 13px}.case h3{font-size:15px}.case p{font-size:14px}.case output{display:block;font-size:14px;font-weight:700;margin-top:4px}.case output[data-result=fail]{color:#9a331e}.case output[data-result=pass]{color:#155f36}.takeaway{background:#e3eee2;border-left:4px solid #2b6c55;padding:10px 14px;margin-top:12px;font-size:15px}.source{font-size:13px;line-height:1.65;margin:0 0 13px;color:#456259}footer{border-top:1px solid #b7c3b7;border-bottom:0;justify-content:flex-start;font-size:13px}
+@media(max-width:620px){.wrap{width:calc(100% - 28px)}header{padding:12px 0}.hero{padding:23px 0 17px}h1{font-size:clamp(23px,6.6vw,32px);text-wrap:balance}.lead{font-size:15px}.comparison{padding:16px}.cases{grid-template-columns:1fr}.demo{margin:13px 0}.comparison figcaption{font-size:12px}}@media print{body{background:white}.wrap{width:100%}header,footer{padding:5px 0}.hero{padding:8px 0}.comparison,.demo{break-inside:avoid;print-color-adjust:exact}.demo{margin:12px 0}.actions{display:none}}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0 12px}.cell{min-width:0;background:#1d3a32;border:1px solid #33594c;border-radius:10px;padding:10px 13px}.cell .label{display:block;color:#b6dfca}.cell b{display:block;font:800 clamp(22px,2.9vw,34px)/1.2 system-ui,sans-serif;letter-spacing:-.03em;color:#fffdf3;margin:2px 0}.cell small{display:block;color:#c9dbd1;font-size:12.5px;line-height:1.55}.cell.hot b{color:#ffb392}.cell.ok b{color:#b5ecba}.actions button[aria-pressed=true]{background:#1a5545;color:#fff}.actions button[aria-pressed=false]{background:#edf2e7;color:#193b30}.onepage img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #c0cbbf}.onepage{margin:0 0 18px}.onepage figcaption{font-size:13px;color:#456259;margin-top:6px}.case h3 .tag{font:700 11px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:#2b6c55;border-radius:4px;padding:1px 6px;margin-right:6px}.case.desk h3 .tag{background:#b94925}
+h1{word-break:keep-all;overflow-wrap:anywhere}h2{font-size:clamp(20px,2.5vw,30px);line-height:1.4;text-wrap:pretty}
+.onepage h2{margin:3px 0 10px}.onepage .kicker{color:#446359}
+#open-board{background:transparent;position:relative;border:0;padding:0;width:100%;display:block;cursor:zoom-in}
+.oneline{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.oneline a{flex-shrink:0;padding:7px 0;font-weight:700}
+.cell b{font-size:clamp(21px,2.25vw,29px);margin:6px 0}.cell small,.comparison figcaption{font-size:14px;line-height:1.7}
+.case h3{margin-bottom:5px}.case p{font-size:15px}.source p{margin:4px 0}.source{font-size:14px}.source h2{font-size:17px}
+.actions button{min-height:42px}.actions button:hover{box-shadow:inset 0 0 0 1px currentColor}
+footer{flex-wrap:wrap;gap:7px 22px}footer a{padding:6px 0}
+dialog{padding:0;border:0;border-radius:12px;width:96vw;max-width:96vw;background:#122d27;color:white}
+dialog::backdrop{background:#061c19d9}.toolbar{display:flex;gap:10px;align-items:center;padding:10px 14px}.toolbar strong{margin-right:auto;font-size:15px}
+.toolbar button{background:#edf2e7;color:#122d27;border:none;border-radius:6px;padding:8px 12px;font-size:14px}
+#zoom-scroll{max-height:calc(94dvh - 68px);overflow:auto;background:#f8f6ee}
+#zoom-scroll img{width:100%;display:block;height:auto}#zoom-scroll.native img{width:2400px}
+body:has(dialog[open]){overflow:hidden}
+@media(max-width:800px){.board{grid-template-columns:1fr}.cell b{margin:2px 0}.oneline{display:block}.oneline a{display:inline-block}.toolbar strong{display:none}.toolbar{justify-content:space-between}header time{font-size:10px}.lead{line-height:1.8}}
+@media(max-width:620px){h1{font-size:clamp(22px,6.4vw,32px)}.demo{padding:16px}.case p{font-size:14px}.actions button{padding:6px 10px}}
+@media print{.onepage{break-inside:avoid}footer,.oneline a{display:none}}
+</style>
+<!-- SEO_META_INJECTED v1 -->
+<link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_11.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="AI Intelligence Hub" />
+<meta property="og:title" content="Google、SynthID Detectorで電子透かしと来歴をまとめて確認" />
+<meta property="og:description" content="GoogleがSynthID Detectorを更新。画像・動画・音声の電子透かしと署名付きの来歴を一度に調べられます。投稿写真を例に、検出結果の読み方と画像向けAPIの利用条件を整理します。" />
+<meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_11.html" />
+<meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1211/cover.jpg" />
+<meta property="og:locale" content="ja_JP" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Google、SynthID Detectorで電子透かしと来歴をまとめて確認" />
+<meta name="twitter:description" content="GoogleがSynthID Detectorを更新。画像・動画・音声の電子透かしと署名付きの来歴を一度に調べられます。投稿写真を例に、検出結果の読み方と画像向けAPIの利用条件を整理します。" />
+<meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1211/cover.jpg" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<!-- JSONLD_INJECTED v1 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Google、SynthID Detectorで電子透かしと来歴をまとめて確認",
+  "datePublished": "2026-12-11",
+  "dateModified": "2026-12-12",
+  "author": {
+    "@type": "Person",
+    "name": "awano27",
+    "url": "https://visionhub.jp/about.html"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "AI Intelligence Hub",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://visionhub.jp/assets/og-image.png"
+    }
+  },
+  "image": "https://visionhub.jp/presentations/day_slides/images/1211/cover.jpg",
+  "mainEntityOfPage": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_11.html",
+  "url": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_11.html",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "articleSection": "AI Product",
+  "description": "GoogleがSynthID Detectorを更新。画像・動画・音声の電子透かしと署名付きの来歴を一度に調べられます。投稿写真を例に、検出結果の読み方と画像向けAPIの利用条件を整理します。"
+}
+</script>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body><div class="wrap">
+<header><a href="https://visionhub.jp/">VisionHub</a><time datetime="2026-12-11">2026.12.11 FRI · DAILY AI INSIGHTS</time></header>
+<main id="top">
+<section class="hero" aria-labelledby="headline">
+<p class="eyebrow">ONE-PAGE BRIEF ・ 画像検証 × メディア編集</p>
+<h1 id="headline">Googleの<wbr>SynthID Detector、<br><span>電子透かしと<wbr>来歴をまとめて確認</span></h1>
+<p class="lead">読者から届いた写真に、AIが生成した印が見つからない。これで「現地で撮影した写真」として掲載できるでしょうか。Googleは日本時間12月11日、画像・動画・音声に埋め込まれた電子透かしに加え、作成や編集の履歴も調べられるようにしたと発表しました。</p>
+</section>
+<figure class="onepage" aria-labelledby="one-title">
+<p class="kicker">01 · ONE-BOARD SUMMARY</p><h2 id="one-title">投稿写真に残る、2種類の手掛かり</h2>
+<button type="button" id="open-board" aria-label="図解を拡大して読む" aria-haspopup="dialog"><img src="images/1211/cover.jpg" alt="画像・動画・音声をSynthIDの電子透かしとC2PAの署名付き来歴の両面から確認する。どちらも見つからなくても実写とは限らない。" width="2400" height="1260"></button>
+<figcaption class="oneline"><span>矢印は同じファイルを別々の方法で調べる流れを示します。掲載前の確認手順は編集部の提案です。 図を押すと拡大できます。</span><a href="images/1211/cover.jpg" download="VisionHub_2026-12-11.jpg">図解を保存（JPG）</a></figcaption>
+</figure>
+<figure class="comparison" aria-labelledby="chart-title">
+<p class="kicker">02 · 発表の中身</p><h2 id="chart-title">写真の何を、どの方法で調べるか</h2>
+<div class="board"><div class="cell ok"><span class="label">SynthID</span><b>電子透かし</b><small>Googleや提携先のAIが生成・編集時に埋め込む、人の目や耳では気づきにくい印を探します。</small></div>
+<div class="cell "><span class="label">C2PA</span><b>署名付きの来歴</b><small>ファイルに残る電子署名付きの記録から、誰が署名したか、どんな編集を加えたかをたどります。</small></div>
+<div class="cell hot"><span class="label">Verify AI API</span><b>画像の生成推定</b><small>システムに組み込む場合は、画像の特徴からAI生成の可能性を5段階で推定し、来歴の確認結果とともに受け取れます。</small></div></div><figcaption><a href="https://blog.google/innovation-and-ai/technology/ai/new-updates-to-synthid-detector/">Googleの発表</a>では、画像向けのVerify AI APIは一般提供となりました。<a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/ai-content-detection">Google Cloudの利用手順</a>には、申請後に承認を受ける必要があると明記されています。対応する画像形式はJPEG、PNG、WebPです。</figcaption>
+</figure>
+<section class="demo" aria-labelledby="demo-title">
+<p class="kicker">03 · 現場の論点</p><h2 id="demo-title">「未検出」なら、実写として掲載できる？</h2>
+<p class="caption">確認結果や利用場面を選ぶと、公式資料から分かることと、掲載前に取れる行動が読めます。</p>
+<div class="actions" role="group" aria-label="論点を選択"><button type="button" data-k="0" aria-pressed="true">未検出</button><button type="button" data-k="1" aria-pressed="false">透かしあり</button><button type="button" data-k="2" aria-pressed="false">スクリーンショット</button><button type="button" data-k="3" aria-pressed="false">APIを導入する</button></div>
+<div class="cases" aria-live="polite">
+<div class="case"><h3><span class="tag">公式</span>発表・資料から分かること</h3><p id="fact">Google Cloudは、AI生成の可能性が低い場合や、来歴が見つからない場合でも、人が作ったとは保証できないと説明しています。</p></div>
+<div class="case desk"><h3><span class="tag">実務</span>編集部の提案</h3><p id="desk">投稿者に元の写真を依頼します。撮影場所や日時の裏付けが取れなければ、現地写真としての掲載は保留します。</p></div></div>
+<p class="takeaway"><strong>掲載前の確認　</strong>ファイルに残った記録と、写真の説明が事実かどうかは別の問題です。元ファイルと撮影者の説明を照らし合わせ、確認できた範囲をキャプションに書きます。</p>
+</section>
+<section class="source"><h2>出典と確認範囲</h2><p><a href="https://blog.google/innovation-and-ai/technology/ai/new-updates-to-synthid-detector/">Google「New updates to SynthID Detector」</a>　12月10日発表（日本時間11日）。対応するメディアと提携先。</p><p><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/ai-content-detection">Google Cloud「Detect AI-generated content with Verify AI」</a>　検出結果の読み方、対応形式、利用申請と制約。</p><p><a href="https://synthid.com/">SynthID Detectorを開く ↗</a></p></section>
+</main>
+<footer><a href="#top">先頭に戻る</a> ・ <a href="../day_slides_index.html">日次スライド一覧</a></footer>
+</div>
+<dialog aria-labelledby="dialog-title"><div class="toolbar"><strong id="dialog-title">VisionHub　2026-12-11</strong><button id="toggle-native" aria-pressed="false">原寸で読む</button><button id="close-board" autofocus>閉じる ×</button></div>
+<div id="zoom-scroll" tabindex="0" aria-label="原寸では上下左右にスクロールできます"><img src="images/1211/cover.jpg" alt="画像・動画・音声をSynthIDの電子透かしとC2PAの署名付き来歴の両面から確認する。どちらも見つからなくても実写とは限らない。"></div></dialog>
+<script>
+const topics=[
+  [
+    "未検出",
+    "Google Cloudは、AI生成の可能性が低い場合や、来歴が見つからない場合でも、人が作ったとは保証できないと説明しています。",
+    "投稿者に元の写真を依頼します。撮影場所や日時の裏付けが取れなければ、現地写真としての掲載は保留します。"
+  ],
+  [
+    "透かしあり",
+    "SynthID Detectorは、Googleや提携先が使う電子透かしを検出します。今回、対応する提携先にHeyGenも加わりました。",
+    "どの部分にAIを使ったのかを投稿者に尋ねます。写真の一部を編集した場合と、場面全体を生成した場合では、読者に伝えるべき内容が変わります。"
+  ],
+  [
+    "スクリーンショット",
+    "C2PAの記録は、画面の撮り直しやファイルの再変換、投稿サービスによる付加情報の削除で失われることがあります。",
+    "スクリーンショットと投稿前の元ファイルを比べます。片方にだけ来歴があれば、どの段階で記録が失われたかを絞り込めます。"
+  ],
+  [
+    "APIを導入する",
+    "Verify AI APIは、画素から推定したAI生成の可能性と、C2PAの確認結果を別々に返します。利用には事前の申請と承認が必要です。",
+    "出所が分かっている実写と生成画像を用意し、それぞれの圧縮前後で試します。誤判定と来歴の欠落を別々に数えると、どの写真を人が再確認すべきか決めやすくなります。"
+  ]
+];
+
+if (location.protocol === 'file:') {
+  const imageLink = document.querySelector('a[download]');
+  imageLink.removeAttribute('download');
+  imageLink.textContent = '図解を開く（JPG）';
+}
+const byId = id => document.getElementById(id);
+const buttons = document.querySelectorAll('[data-k]');
+buttons.forEach(button => button.onclick = () => {
+  const [,fact,desk] = topics[button.dataset.k];
+  buttons.forEach(b => b.setAttribute('aria-pressed',String(b===button)));
+  byId('fact').textContent = fact;
+  byId('desk').textContent = desk;
+});
+const dialog = document.querySelector('dialog'), zoom = byId('zoom-scroll'), toggle = byId('toggle-native');
+function resize(native) {
+  zoom.classList.toggle('native',native);
+  toggle.textContent = native ? '画面に合わせる' : '原寸で読む';
+  toggle.setAttribute('aria-pressed',String(native));
+  zoom.scrollTo(0,0);
+}
+byId('open-board').onclick = () => { dialog.showModal(); resize(false); };
+toggle.onclick = () => resize(!zoom.classList.contains('native'));
+byId('close-board').onclick = () => dialog.close();
+dialog.onclose = () => byId('open-board').focus();
+</script><!-- slide-nav:start -->
+<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_10.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="../daily_reports/auto_daily_report_2026_12_11.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のレポート</a><a href="../../daily-news/archive/2026-12-11.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のニュース</a><a href="day_slide_2026_12_12.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">翌日 →</a></nav>
+<!-- slide-nav:end -->
+</body></html>
