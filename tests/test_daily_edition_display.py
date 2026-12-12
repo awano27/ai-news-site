@@ -84,6 +84,38 @@ def test_timeline_preserves_the_morning_summary_model_only_when_present():
     assert "summary_model" not in local
 
 
+def _check_same_day_feed_updates(node, index, edition):
+    """Exercise the shipped homepage script without a browser or network access."""
+    subprocess.run([node, "-e", r"""
+const assert = require('node:assert/strict');
+const html = require('node:fs').readFileSync('index.html', 'utf8');
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .find(m => m[1].includes('news/latest.json'))[1];
+const grid = html.match(/<div id="catGrid"[^>]+>/)[0];
+const attrs = Object.fromEntries([...grid.matchAll(/(data-news-[\w-]+)="([^"]*)"/g)].map(m => m.slice(1)));
+const day = attrs['data-news-date'];
+const built = process.argv[1] || undefined;
+assert.equal(attrs['data-news-edition'], built);
+for (const edition of ['basic', 'extended', undefined]) {
+  const feed = {news_date: day, dailyReportEdition: edition, generated_at: day + 'T05:00:00+09:00',
+    sections: {tech: [{title: 'From fetched JSON'}]}};
+  const elements = {
+    catGrid: {getAttribute: name => attrs[name], removeAttribute() {}, innerHTML: 'built'},
+    heroSlideBtn: {getAttribute: () => 'day_slide_' + day.replace(/-/g, '_') + '.html'},
+    heroUpdatedAt: {textContent: 'built'}
+  };
+  const document = {getElementById: id => elements[id], querySelectorAll: () => []};
+  const fetch = async url => ({ok: url === 'news/latest.json', json: () => feed});
+  require('node:vm').runInNewContext(script, {document, fetch, URL});
+  setImmediate(() => {
+    const accept = !built || built === edition;
+    assert.equal(elements.catGrid.innerHTML.includes('From fetched JSON'), accept);
+    assert.equal(elements.heroUpdatedAt.textContent !== 'built', accept);
+  });
+}
+""", edition or ""], cwd=index.parent, check=True)
+
+
 def test_homepage_replaces_the_morning_sections_and_clears_the_label_on_legacy(tmp_path):
     node = shutil.which("node")
     if not node:
@@ -109,6 +141,7 @@ def test_homepage_replaces_the_morning_sections_and_clears_the_label_on_legacy(t
         html = index.read_text(encoding="utf-8")
         assert html.count('id="dailyReportEdition"') == int(edition is not None)
         assert Page(html).elements.get("dailyReportEdition") == label
+        _check_same_day_feed_updates(node, index, edition)
         news = json.loads(latest.read_text(encoding="utf-8"))
         assert news.get("dailyReportEdition") == edition
         assert [item["title"] for rows in news["sections"].values() for item in rows] == [headline["title"]]

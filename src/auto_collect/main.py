@@ -108,7 +108,7 @@ def main():
     if edition and not preview:
         existing = read_edition(PROJECT_ROOT)
         if not should_publish(existing, {"date": today.isoformat(), "edition": edition}):
-            logger.info("PUBLICATION_SUPERSEDED: no eligible %s update for %s", edition, today)
+            print(f"PUBLICATION_SUPERSEDED: no eligible {edition} update for {today}")
             return
         if edition == "extended":
             inherited = inherited_headlines(existing, today)

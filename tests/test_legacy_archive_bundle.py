@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -186,6 +187,57 @@ def test_ci_covers_data_only_changes_and_validates_before_compatibility_commit()
     commands = '\n'.join(s.get('run', '') for s in steps)
     assert commands.index('generate-daily-news-json.js') < commands.index('check_legacy_archive_bundle.py') < commands.index('git commit')
     assert '--base-ref HEAD' in commands
+
+
+def test_compatibility_job_rebuilds_after_concurrent_daily_publication(tmp_path):
+    """Reproduce schedule and push jobs overlapping, with local-only repositories."""
+    bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == 'nt' else shutil.which('bash')
+    if not bash or not Path(bash).is_file():
+        pytest.skip("bash required")
+    steps = workflow('generate-daily-news-json.yml')['jobs']['generate-json']['steps']
+    assert next(s['with']['ref'] for s in steps if 'checkout@' in s.get('uses', '')) == 'main'
+    command = next(s['run'] for s in steps if s.get('id') == 'check_changes')
+    assert 'git push origin HEAD:main' in command and '--force' not in command
+    origin, source, job = (tmp_path / folder for folder in ('origin.git', 'source', 'job'))
+
+    def git(repo, *args):
+        return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+
+    git(tmp_path, 'init', '--bare', '-b', 'main', str(origin))
+    git(tmp_path, 'init', '-b', 'main', str(source))
+    git(source, 'config', 'user.name', 'Test')
+    git(source, 'config', 'user.email', 'test@example.invalid')
+    git(source, 'remote', 'add', 'origin', str(origin))
+    paths = ('presentations/api/daily-news.json', 'presentations/api/daily-news-latest.json',
+             'public-pages/news/archive_index.json', 'public-pages/news/daily_index.json',
+             'public-pages/news/daily_latest.json', 'public-pages/news/version.json',
+             'news/latest.json', 'index.html', 'sitemap.xml')
+    for name in paths:
+        write(source, name, {})
+    for name in ('scripts/rebuild-news-indexes.js', 'scripts/generate-daily-news-json.js',
+                 'scripts/build_sitemap.py', 'tools/check_legacy_archive_bundle.py'):
+        path = source / name
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.touch()
+    (source / 'scripts/build-homepage-latest.js').write_text(
+        "require('fs').writeFileSync('index.html',require('../daily-news/data.json').edition);")
+    (source / 'scripts/check_daily_publication.py').write_text(
+        "import json, pathlib\nassert pathlib.Path('index.html').read_text() == "
+        "json.load(open('daily-news/data.json'))['edition']\n")
+    write(source, 'daily-news/data.json', {'date': DATE, 'edition': 'basic'})
+    git(source, 'add', '.')
+    git(source, 'commit', '-m', 'basic')
+    git(source, 'push', 'origin', 'main')
+    git(tmp_path, 'clone', str(origin), str(job))
+    write(source, 'daily-news/data.json', {'date': DATE, 'edition': 'extended'})
+    git(source, 'commit', '-am', 'new extended publication')
+    git(source, 'push', 'origin', 'main')
+    result = subprocess.run([str(bash), '-c', command], cwd=job, text=True, capture_output=True,
+                            env={**os.environ, 'GITHUB_OUTPUT': '.git/job-output'}, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'main advanced' in result.stdout and (job / '.git/job-output').read_text().strip() == 'changed=true'
+    assert git(origin, 'show', 'main:index.html') == 'extended'
+    assert git(origin, 'rev-parse', 'main^') == git(source, 'rev-parse', 'HEAD')
 
 
 def test_rejects_conflicting_items_and_articles_payloads(bundle):

@@ -99,13 +99,13 @@ def inherited_headlines(data: dict | None, today: date) -> list[dict]:
     quality = data.get("quality") or {}
     items = data.get("items", [])
     if (quality.get("status") != "passed" or quality.get("edition") != "basic"
-            or quality.get("provider") != "llama_cpp" or not quality.get("model")
+            or quality.get("provider") != "llama_cpp" or quality.get("model") != BASIC_MODEL
             or not isinstance(items, list) or len(items) < 3 or len(items) != data.get("total")
             or len(items) != quality.get("article_count")):
         raise ValueError("Invalid basic edition metadata")
     headlines = []
     for item in items:
-        if (item.get("type") != "news" or item.get("processing_status") != "llm"
+        if (not isinstance(item, dict) or item.get("type") != "news" or item.get("processing_status") != "llm"
                 or article_errors(item) or not _source_time(item, today)):
             raise ValueError("Invalid inherited headline")
         headlines.append({**item, "category": item.get("category_raw") or item["category"],

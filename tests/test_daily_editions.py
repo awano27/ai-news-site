@@ -1,0 +1,258 @@
+"""An offline run from source selection through both same-day publications."""
+from datetime import timedelta
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.check_daily_publication import PublicationError, Source, verify
+from scripts.check_x_freshness import check as check_x
+from src.auto_collect import daily_news_page, html_report, html_report_archive, llm_provider, main, report_dashboard
+from src.auto_collect.editions import (
+    BASIC_MODEL, MAX_BASIC_ARTICLES, basic_candidates, basic_plan, edition_day, inherited_headlines,
+)
+from src.auto_collect.processor import _supported_basic_copy
+
+ROOT = Path(__file__).resolve().parents[1]
+DAY = edition_day()
+YESTERDAY = DAY - timedelta(days=1)
+STORIES = {
+    "voice": "音声モデルが新たに公開されました",
+    "pricing": "画像生成の料金が改定されました",
+    "benchmark": "評価指標の改定が発表されました",
+    "capacity": "推論基盤の増強が発表されました",
+}
+
+
+def raw(key, rank=1, source=None, when=None):
+    return {
+        "name": key,
+        "description": "An AI research organisation published information about " + key,
+        "rss_source": source or f"Feed {rank}",
+        "source_rank": rank,
+        "links": {"official": f"https://example.org/news/{key}"},
+        "published_at": when or f"{DAY}T03:00:00+09:00",
+    }
+
+
+def test_basic_candidates_have_a_bounded_jst_window_and_do_not_starve_smaller_feeds():
+    rows = [raw(str(i)) for i in range(20)]
+    rows += [
+        raw("voice", 2, when=f"{YESTERDAY - timedelta(days=1)}T15:00:00Z"),
+        raw("stale", when=f"{YESTERDAY - timedelta(days=1)}T14:59:59Z"),
+        raw("future", when=f"{DAY}T15:00:00Z"), raw("bad", when="not-a-date"),
+        dict(raw("empty"), description=""), dict(raw("unsafe"), links={"official": "javascript:void(0)"}),
+        dict(raw("headline" * 10), description="headline" * 10),
+        dict(raw("weather", 3, "GIGAZINE"), description="A general weather story with no technology topics."),
+    ]
+    selected = basic_candidates(rows + [rows[0]], DAY)
+    assert len(selected) == MAX_BASIC_ARTICLES == len({row["name"] for row in selected})
+    assert selected[1]["name"] == "voice"
+    assert all(row["name"] == "voice" or row["name"].isdigit() for row in selected)
+
+
+def test_basic_known_dates_and_invalid_metadata_fail_closed(tmp_path):
+    data = tmp_path / "daily-news/data.json"
+    data.parent.mkdir()
+    assert basic_plan(tmp_path, DAY)
+    for edition in ["extended", "basic", None]:
+        data.write_text(json.dumps({"date": str(DAY), "edition": edition}))
+        assert not basic_plan(tmp_path, DAY)
+        assert not basic_plan(tmp_path, YESTERDAY)
+        assert basic_plan(tmp_path, DAY + timedelta(days=1))
+    data.write_text("{}")
+    with pytest.raises(ValueError):
+        basic_plan(tmp_path, DAY)
+
+
+@pytest.mark.parametrize("flags", [
+    ["--provider", "llama_cpp"], ["--provider", "nvidia", "--edition", "basic"],
+    ["--provider", "llama_cpp", "--edition", "extended"], ["--quality-only"],
+])
+def test_cli_cannot_route_a_basic_edition_or_preview_to_another_provider(monkeypatch, flags):
+    monkeypatch.setattr(sys, "argv", ["main", *flags])
+    with pytest.raises(SystemExit) as result:
+        main.parse_args()
+    assert result.value.code == 2
+
+
+def test_basic_provider_has_a_fixed_local_endpoint_and_structured_output(monkeypatch):
+    calls = []
+
+    def post(url, json, **kwargs):
+        calls.append((url, json))
+        return SimpleNamespace(status_code=200, json=lambda: {
+            "choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(llm_provider.requests, "post", post)
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://invalid.example")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    provider = llm_provider.make_provider("llama_cpp")
+    assert provider.available and provider.chat("public feed") == "OK"
+    assert {url for url, _ in calls} == {"http://127.0.0.1:18089/v1/chat/completions"}
+    assert "response_format" not in calls[0][1]
+    assert calls[1][1]["model"] == BASIC_MODEL
+    schema = calls[1][1]["response_format"]["json_schema"]
+    assert schema["strict"] and set(schema["schema"]["required"]) == {"title_ja", "summary", "category", "score"}
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("公開したと発表しました。", True), ("モデル３.５を発表しました。", True),
+    ("3.5%向上しました。", False), ("利用者は900万人です。", False),
+    ("<script>リンク</script>", False), ("紹介 https://invalid.example", False),
+])
+def test_basic_copy_cannot_introduce_figures_urls_or_markup(text, ok):
+    assert _supported_basic_copy({"title_ja": "新モデル", "summary": text}, "release 3.5") is ok
+
+
+@pytest.fixture
+def pipeline(tmp_path, monkeypatch):
+    root = tmp_path
+    for folder in ("input/day", "scripts", "public-pages/news", "presentations/day_slides"):
+        (root / folder).mkdir(parents=True)
+    for filename in ("scripts/build-homepage-latest.js", "index.html"):
+        shutil.copyfile(ROOT / filename, root / filename)
+    (root / f"presentations/day_slides/day_slide_{YESTERDAY:%Y_%m_%d}.html").write_text(
+        "<title>前日のスライド</title><h1>前日の発表資料</h1>", encoding="utf-8")
+    (root / "public-pages/news/archive_index.json").write_text("[]")
+    (root / "public-pages/news/search_index.json").write_text("[]")
+    archive = root / "presentations/daily_reports"
+    for module, pairs in [
+        (main, {"INPUT_DAY_DIR": root / "input/day", "PROJECT_ROOT": root, "LOG_DIR": root / "logs"}),
+        (html_report, {"OUTPUT_PATH": root / "presentations/auto_daily_report.html",
+                       "JSON_OUTPUT_PATH": root / "presentations/auto_daily_report.json",
+                       "ARCHIVE_DIR": archive, "PUBLIC_API_DIR": root / "public-pages/api/auto_daily_report"}),
+        (html_report_archive, {"ARCHIVE_DIR": archive, "ARCHIVE_INDEX_PATH": archive / "index.json",
+                               "SEARCHABLE_INDEX_PATH": archive / "searchable.json"}),
+        (daily_news_page, {"DAILY_NEWS_DIR": root / "daily-news", "ARCHIVE_DIR": root / "daily-news/archive"}),
+    ]:
+        for attr, path in pairs.items():
+            monkeypatch.setattr(module, attr, path)
+
+    def command(args, **opts):
+        if args[0] == sys.executable:
+            args[1] = str(ROOT / args[1])
+        return subprocess.run(args, **opts)
+
+    monkeypatch.setattr(main, "subprocess", SimpleNamespace(run=command))
+    monkeypatch.setattr(main, "setup_logging", lambda: None)
+    monkeypatch.setattr(main, "edition_day", lambda: DAY)
+    monkeypatch.setattr(html_report.ogp_generator, "render", lambda **kw: None)
+    monkeypatch.setattr(report_dashboard, "load_watch", lambda _: None)
+    result = SimpleNamespace(root=root, source=Source(root), mode="basic", calls=[], extra=True, preview=False)
+    monkeypatch.setattr(main, "parse_args", lambda: SimpleNamespace(
+        edition=result.mode, provider="llama_cpp" if result.mode == "basic" else "ollama",
+        date=DAY, quality_only=result.preview, force=True))
+
+    def local_collector():
+        if result.mode == "basic":
+            pytest.fail("basic edition attempted local/auxiliary collection")
+        return SimpleNamespace(collect=lambda day: [])
+
+    for name in ("XBookmarksCollector", "ArxivCollector", "HNAutoCollector", "GitHubTrendingCollector",
+                 "BenchmarkCollector", "FundingCollector"):
+        monkeypatch.setattr(main, name, local_collector)
+    monkeypatch.setattr(main.model_watch, "collect", lambda _: local_collector())
+    monkeypatch.setattr(main, "RSSAutoCollector", lambda: SimpleNamespace(collect=lambda day: [
+        raw("voice"), raw("pricing"), raw("benchmark", rank=2)]))
+    monkeypatch.setattr(main, "JPCollector", lambda: SimpleNamespace(
+        collect=lambda day: [raw("capacity", rank=3)] if result.mode == "extended" and result.extra else []))
+
+    def chat(prompt):
+        key = next(key for key in STORIES if key in prompt)
+        result.calls.append(key)
+        return json.dumps({"title_ja": STORIES[key], "summary": "開発元が新しい仕様の詳細を公開しました。",
+                           "category": "Product", "score": 75}, ensure_ascii=False)
+
+    monkeypatch.setattr(main, "make_provider", lambda name: SimpleNamespace(
+        name=name, available=True, chat=chat, config=SimpleNamespace(
+            model=BASIC_MODEL if name == "llama_cpp" else "gemma3:4b")))
+    return result
+
+
+def test_preview_cannot_write_daily_outputs_or_use_private_inputs(pipeline):
+    pipeline.preview = True
+    main.main()
+    assert sorted(pipeline.calls) == ["benchmark", "pricing", "voice"]
+    assert not (pipeline.root / "daily-news/data.json").exists()
+    assert not list((pipeline.root / "input/day").iterdir())
+    assert pipeline.source.json(f"logs/daily_quality_{DAY}.json")["status"] == "passed"
+
+
+def test_jst_rollover_stops_before_write(pipeline, monkeypatch):
+    days = iter([DAY, DAY + timedelta(days=1)])
+    monkeypatch.setattr(main, "edition_day", lambda: next(days))
+    with pytest.raises(SystemExit, match="before rendering"):
+        main.main()
+    assert not list((pipeline.root / "input/day").iterdir())
+
+
+def test_real_render_upgrade_and_late_cloud_noop(pipeline, capsys):
+    main.main()
+    source = pipeline.source
+    assert "basic edition" in verify(source, str(DAY), True, require_archive=True, expected_edition="basic")
+    with pytest.raises(PublicationError, match="expected extended"):
+        verify(source, str(DAY), expected_edition="extended")
+    daily = source.json("daily-news/data.json")
+    assert daily["total"] == 3 and not daily["x_count"]
+    assert check_x(pipeline.root, 0) == 0 and "::warning::" in capsys.readouterr().out
+    originals = {item["url"]: item["summary"] for item in daily["items"]}
+    pipeline.mode = "extended"
+    pipeline.calls.clear()
+    main.main()
+    assert pipeline.calls == ["capacity"]
+    assert "extended edition" in verify(source, str(DAY), True, require_archive=True)
+    after = source.json("daily-news/data.json")
+    inherited = {item["url"]: item["summary"] for item in after["items"] if item.get("summary_model")}
+    assert inherited == originals and after["quality"]["inherited_count"] == 3
+    assert after["total"] == 4 and not after["x_count"] and check_x(pipeline.root, 0) == 1
+    for edition in ("extended", "basic"):
+        pipeline.mode = edition
+        main.main()
+        assert "PUBLICATION_SUPERSEDED:" in capsys.readouterr().out
+        assert source.json("daily-news/data.json") == after
+        assert pipeline.calls == ["capacity"]
+
+
+def test_extended_edition_can_run_first_and_protect_itself(pipeline):
+    pipeline.mode = "extended"
+    main.main()
+    assert "extended edition" in verify(pipeline.source, str(DAY), True, require_archive=True)
+    assert len(pipeline.calls) == 4 and not basic_plan(pipeline.root, DAY)
+
+
+def test_no_new_articles_cannot_replace_a_good_basic_edition(pipeline):
+    main.main()
+    before = pipeline.source.read("daily-news/data.json")
+    pipeline.mode = "extended"
+    pipeline.extra = False
+    with pytest.raises(SystemExit):
+        main.main()
+    assert pipeline.source.read("daily-news/data.json") == before
+
+
+def test_incomplete_upgrade_fails_verification(pipeline):
+    main.main()
+    source = pipeline.source
+    for name in ("daily-news/data.json", "presentations/auto_daily_report.json",
+                 "public-pages/api/auto_daily_report/latest.json", f"public-pages/news/daily/{DAY}.json",
+                 "news/latest.json", "daily-news/index.html", f"daily-news/archive/{DAY}.html",
+                 "presentations/auto_daily_report.html",
+                 f"presentations/daily_reports/auto_daily_report_{DAY:%Y_%m_%d}.html", "index.html"):
+        path = pipeline.root / name
+        text = path.read_text(encoding="utf-8")
+        changed = text.replace("basic", "extended") if path.suffix == ".json" else text.replace("基本版", "拡張版")
+        assert changed != text, name
+        path.write_text(changed, encoding="utf-8")
+        with pytest.raises(PublicationError, match="edition"):
+            verify(source, str(DAY), True, require_archive=True)
+        path.write_text(text, encoding="utf-8")
+    for field, bad in [("processing_status", "fallback"), ("type", "x"), ("published_at", "2020-01-01")]:
+        data = source.json("daily-news/data.json")
+        data["items"][0][field] = bad
+        with pytest.raises(ValueError, match="Invalid inherited"):
+            inherited_headlines(data, DAY)

@@ -2854,8 +2854,13 @@
       var todayDate = latestSlideDate;  // 実在する最新スライドを最優先
       var categoryGrid = document.getElementById('catGrid');
       var builtNewsDate = dateFromIso(categoryGrid && categoryGrid.getAttribute('data-news-date'));
+      var builtNewsEdition = categoryGrid && categoryGrid.getAttribute('data-news-edition');
       var fetchedNewsDate = latestDate(latest);
-      var currentLatest = fetchedNewsDate && (!builtNewsDate || fetchedNewsDate >= builtNewsDate) ? latest : null;
+      // HTML and JSON can reach the browser at different times during a same-day upgrade.
+      // Keep the built cards and clock together until the feed matches the displayed edition.
+      var sameEdition = !builtNewsEdition || (latest && latest.dailyReportEdition === builtNewsEdition);
+      var currentLatest = fetchedNewsDate && (!builtNewsDate || fetchedNewsDate > builtNewsDate ||
+        (fetchedNewsDate === builtNewsDate && sameEdition)) ? latest : null;
       // News availability is independent of whether a slide exists for that day.
       renderCategories(currentLatest);
 

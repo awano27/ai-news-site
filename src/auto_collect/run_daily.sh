@@ -1,17 +1,16 @@
 #!/bin/bash
 # Daily AI News Auto-Collector + Weekly/Monthly Reports
 #
-# Role: secondary (override) path. Cloud workflow at 06:00 JST already
-# produced today's report without X bookmarks. This script pulls that
-# commit, regenerates via local Ollama (which DOES read the Obsidian
-# vault for X bookmarks), and pushes the override so the X tab fills in.
+# Role: optional local extended edition. Reuse the basic edition when the
+# 05:53 JST workflow has completed. Otherwise generate the full edition locally.
 #
 # crontab entries:
-#   0 23 * * *   daily collection (8:00 AM JST — after Cloud's 06:00 commit)
+#   0 23 * * *   daily collection (08:00 JST, UTC crontab)
 #   30 22 * * 0  weekly report (Sunday 7:30 AM JST)
 #   0 23 1 * *   monthly report (1st of month 8:00 AM JST)
 
-set -e
+set -eo pipefail
+export TZ=Asia/Tokyo
 
 PROJECT_DIR="/mnt/c/develop/ai-news-site"
 LOG_DIR="${PROJECT_DIR}/logs/auto_collect"
@@ -44,16 +43,21 @@ git pull --rebase --autostash >> "$LOG_FILE" 2>&1 || {
 case "${1:-daily}" in
     daily)
         echo "$(date): Starting daily collection (override)" >> "$LOG_FILE"
-        # --force: regenerate over Cloud's commit so X bookmarks fill in.
-        python3 -m src.auto_collect.main --force >> "$LOG_FILE" 2>&1
+        report_date="$(date +%F)"
+        result="$(mktemp)"
+        trap 'rm -f "$result"' EXIT
+        python3 -m src.auto_collect.main --force --edition extended --date "$report_date" \
+            2>&1 | tee "$result" >> "$LOG_FILE"
+        if grep -q '^PUBLICATION_SUPERSEDED: ' "$result"; then exit 0; fi
         echo "$(date): Daily collection complete" >> "$LOG_FILE"
 
         # Publish exactly the same validated bundle as Cloud and Windows.
         # set -e propagates a rejected/racing push; never claim success after it.
         python3 scripts/publish_daily_report.py \
-            --repo . --date "$(date +%F)" \
-            --message "chore(report): local override $(date +%F)" \
-            --require-quality --push >> "$LOG_FILE" 2>&1
+            --repo . --date "$report_date" --edition extended \
+            --message "chore(report): local override $report_date" \
+            --require-quality --push 2>&1 | tee "$result" >> "$LOG_FILE"
+        if grep -q '^PUBLICATION_SUPERSEDED: ' "$result"; then exit 0; fi
         echo "$(date): Pushed validated local override" >> "$LOG_FILE"
         ;;
     weekly)

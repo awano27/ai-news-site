@@ -225,7 +225,9 @@ def test_runner_fast_forwards_behind_only_checkout_and_does_not_abort_without_ol
 
     assert result.returncode == 0, result.stderr
     assert (runtime / "cloud.txt").read_text(encoding="utf-8") == "cloud\n"
-    assert json.loads((runtime / "pipeline_args.json").read_text(encoding="utf-8")) == ["--provider", "ollama", "--force"]
+    assert json.loads((runtime / "pipeline_args.json").read_text(encoding="utf-8")) == [
+        "--provider", "ollama", "--force", "--edition", "extended", "--date", date.today().isoformat(),
+    ]
 
 
 def test_runner_invokes_the_reviewed_publisher_with_exact_arguments(tmp_path: Path) -> None:
@@ -244,6 +246,8 @@ def test_runner_invokes_the_reviewed_publisher_with_exact_arguments(tmp_path: Pa
         f"chore(report): local override {report_date}",
         "--push",
         "--require-quality",
+        "--edition",
+        "extended",
     ]
 
 
@@ -436,35 +440,23 @@ def test_cloud_workflow_uses_the_safe_manifest_publisher() -> None:
         encoding="utf-8"
     )
 
-    # The 05:53 JST schedule is paused until the owner configures the provider.
-    assert "  schedule:" not in workflow.replace("# schedule:", "")
-    assert "#   - cron: '53 20 * * *'" in workflow
-    assert "workflow_dispatch: {}" in workflow
-    assert "permissions:\n  contents: write" in workflow
-    assert "concurrency:\n  group: repo-push\n  cancel-in-progress: false" in workflow
-    assert "primary:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30" in workflow
-    assert "env:\n      TZ: Asia/Tokyo" in workflow
-    assert "python -m src.auto_collect.main --provider nvidia --force" in workflow
+    runtime = (SCRIPTS / "run_cloud_basic.sh").read_text(encoding="utf-8")
+    assert "  schedule:" in workflow and "- cron: '53 20 * * *'" in workflow
+    assert "default: preview" in workflow
+    assert "github.ref == 'refs/heads/main'" in workflow
+    assert "github.event.repository.visibility == 'public'" in workflow
+    assert "persist-credentials: false" in workflow
+    assert "runs-on: ubuntu-24.04" in workflow
+    assert "cancel-in-progress: false" in workflow and "TZ: Asia/Tokyo" in workflow
+    assert "NVIDIA" not in workflow and "secrets." not in workflow
+    assert "bash scripts/run_cloud_basic.sh" in workflow
+    assert '--provider llama_cpp --edition basic --date "$REPORT_DATE"' in runtime
+    assert "sha256sum --check --status" in runtime
     assert 'git config user.name "github-actions[bot]"' in workflow
-    assert 'git config user.email "41898282+github-actions[bot]@users.noreply.github.com"' in workflow
-    assert "REPORT_DATE=\"$(date +%F)\"" in workflow
-    publisher_command = "\n".join(
-        (
-            "python scripts/publish_daily_report.py \\",
-            "            --repo . \\",
-            '            --date "$REPORT_DATE" \\',
-            '            --require-quality \\',
-            '            --message "chore(report): cloud primary run $REPORT_DATE" \\',
-            "            --push",
-        )
-    )
-    assert publisher_command in workflow
-    assert "- name: Warn if local override missing for 2+ days" in workflow
-    assert (
-        "::warning::No 'local override' commit in the last 2 days — X bookmarks may be missing "
-        "on visionhub.jp/daily-news/. Check Windows Task Scheduler "
-        "'visionhub-daily-news-override' on the user's PC."
-    ) in workflow
+    assert "python scripts/publish_daily_report.py" in workflow
+    assert '--repo . --date "$REPORT_DATE" --edition basic --require-quality' in workflow
+    assert "env.PUBLISH == 'true'" in workflow and "--push" in workflow
+    assert "--require-quality --require-archive" in workflow
 
     lower_workflow = workflow.lower()
     for prohibited in (
@@ -494,7 +486,10 @@ def install_checker(source: Path) -> None:
         "import os, pathlib, sys\n"
         "live = '--base-url' in sys.argv\n"
         "assert '--require-quality' in sys.argv and '--require-archive' in sys.argv\n"
-        "assert '--root' in sys.argv and '--date' in sys.argv\n"
+        "assert '--date' in sys.argv\n"
+        "if '--root' not in sys.argv:\n"
+        "    assert live and sys.argv[sys.argv.index('--edition') + 1] == 'extended'\n"
+        "    pathlib.Path('.git/winner').touch()\n"
         "with pathlib.Path('.git/checks').open('a') as f:\n"
         "    f.write('live\\n' if live else 'local\\n')\n"
         "if live: sys.exit(int(os.environ.get('LIVE_STATUS', '0')))\n"
@@ -526,6 +521,45 @@ def test_scheduled_run_generates_missing_edition_then_checks_live(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (runtime / ".git/checks").read_text().splitlines() == ["local", "local", "live"]
     assert (runtime / "publisher_args.json").exists()
+
+
+@pytest.mark.parametrize("edition", ["basic", "extended"])
+def test_scheduled_run_extends_only_the_basic_edition(tmp_path, monkeypatch, edition):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    push_conflicting_cloud_run(source, {"daily-news/data.json": json.dumps({
+        "date": date.today().isoformat(), "edition": edition, "x_count": 0,
+    })})
+    monkeypatch.setenv("ALREADY_DONE", "1")
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == 0, result.stderr
+    expected = ["local", "local", "live"] if edition == "basic" else ["local", "live"]
+    assert (runtime / ".git/checks").read_text().splitlines() == expected
+    assert (runtime / "publisher_args.json").exists() == (edition == "basic")
+    assert not (runtime / ".git/winner").exists()
+
+
+def test_scheduled_run_preserves_an_inconsistent_current_bundle(tmp_path):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    push_conflicting_cloud_run(source, {"daily-news/data.json": json.dumps({
+        "date": date.today().isoformat(), "edition": "basic",
+    })})
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode != 0
+    assert (runtime / ".git/checks").read_text().splitlines() == ["local"]
+    assert not (runtime / "preflight_args.json").exists()
+
+
+@pytest.mark.parametrize("stage", ["scripts/publish_daily_report.py", "src/auto_collect/main.py"])
+def test_scheduled_run_verifies_the_winning_edition_without_comparing_losing_files(tmp_path, stage):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    push_conflicting_cloud_run(source, {stage: "print('PUBLICATION_SUPERSEDED: retaining extended bundle')"})
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == 0, result.stderr
+    assert (runtime / ".git/winner").exists()
+    assert not (runtime / "publisher_args.json").exists()
 
 
 def test_logon_before_daily_time_does_not_touch_checkout(tmp_path):

@@ -19,17 +19,16 @@ permissions:
 
 jobs:
   check-and-heal:
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       TZ: Asia/Tokyo
-      GH_TOKEN: ${{ github.token }}
-      NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-      NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
       - name: Verify today's public Japanese publication
         id: publication
         run: |
@@ -44,18 +43,27 @@ jobs:
           else
             echo "healthy=false" >> "$GITHUB_OUTPUT"
             echo "::error title=VisionHub daily report::$day (JST) failed live publication checks. See the verification log."
+            if python scripts/check_daily_publication.py --root . --date "$day" --require-quality --require-archive; then
+              echo "main_ready=true" >> "$GITHUB_OUTPUT"
+              summary="main の当日版は検証済みです。再生成せず、Pages のデプロイと Pages self-heal のログを確認してください。"
+            else
+              echo "main_ready=false" >> "$GITHUB_OUTPUT"
+              summary="main の当日版を確認できません。Cloud Primary の起動状況と基本版の品質診断を確認してください。"
+            fi
             {
               echo "### $day (JST) — 日次レポートの公開確認に失敗"
               echo "[日付別ページ](https://visionhub.jp/presentations/daily_reports/auto_daily_report_${day//-/_}.html) / [最新版](https://visionhub.jp/presentations/auto_daily_report.html)"
-              echo "main に当日版がない場合は Windows の visionhub-daily-news-override、ある場合は Pages のデプロイと検証ログを確認してください。"
+              echo "$summary"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Fail the morning check without triggering cloud generation
-        if: steps.publication.outputs.healthy == 'false' && github.event.schedule == '30 0 * * *'
+      - name: Report a morning alert or a Pages-only problem without regenerating
+        if: steps.publication.outputs.healthy == 'false' && (github.event.schedule == '30 0 * * *' || steps.publication.outputs.main_ready == 'true')
         run: exit 1
       - name: Plan bounded recovery
-        if: steps.publication.outputs.healthy == 'false' && github.event.schedule != '30 0 * * *'
+        if: steps.publication.outputs.healthy == 'false' && steps.publication.outputs.main_ready == 'false' && github.event.schedule != '30 0 * * *'
         id: recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python scripts/daily_recovery.py --kind primary --plan
       - name: Reserve this attempt before dispatch
         if: steps.recovery.outputs.dispatch == 'true'
@@ -67,4 +75,6 @@ jobs:
           retention-days: 3
       - name: Dispatch bounded recovery
         if: steps.recovery.outputs.dispatch == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python scripts/daily_recovery.py --kind primary --dispatch

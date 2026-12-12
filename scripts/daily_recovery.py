@@ -3,12 +3,13 @@
 
 The serialized watchdog owns the per-kind ledger. Reservations count even if a
 POST fails or the run is not visible, so rejection cannot cause endless retries.
-Only GitHub-hosted metadata and non-secret configuration are inspected.
+The primary may run only for a missed schedule or a classified temporary
+failure. A healthy edition on main only needs Pages to catch up.
 """
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -19,8 +20,11 @@ import tempfile
 import time
 
 JST = timezone(timedelta(hours=9))
-ACTIVE = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
+ACTIVE = ('requested', 'pending', 'waiting', 'queued', 'in_progress')
 WORKFLOWS = {'primary': 'auto-daily-report-cloud-fallback.yml', 'pages': 'pages.yml'}
+PUBLISH_TITLE = 'Daily report publish'
+PREVIEW_TITLE = 'Daily report preview'
+PRIMARY_START_JST = '05:53'
 MAX_ATTEMPTS = 2
 COOLDOWN_SECONDS = 30 * 60
 TRANSIENT_REASONS = {"network_error", "http_429", "http_500", "http_502", "http_503", "http_504", "collection_unavailable", "transient_generation_failed"}
@@ -31,7 +35,12 @@ class RecoveryError(RuntimeError):
 
 
 def instant(value):
-    return datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if not isinstance(value, str):
+        raise RecoveryError('missing Actions timestamp')
+    stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if stamp.tzinfo is None:
+        raise RecoveryError('Actions timestamp must include a timezone')
+    return stamp
 
 
 def ledger_prefix(kind, now):
@@ -43,7 +52,7 @@ def plan_recovery(runs, artifacts, kind, now):
         return {'dispatch': False, 'reason': 'target workflow is queued or in progress'}
     reservations = [item for item in artifacts if item.get('name', '').startswith(ledger_prefix(kind, now))]
     if len(reservations) >= MAX_ATTEMPTS:
-        raise RecoveryError(f'{kind} recovery budget exhausted: {MAX_ATTEMPTS} reservations for this JST day; inspect failed runs and provider configuration')
+        raise RecoveryError(f'{kind} recovery budget exhausted: {MAX_ATTEMPTS} reservations for this JST day; inspect failed runs and diagnostics')
     if any((now - instant(item['created_at'])).total_seconds() < COOLDOWN_SECONDS for item in reservations):
         return {'dispatch': False, 'reason': 'recovery cooldown has not elapsed'}
     return {'dispatch': True, 'reason': 'content verification failed and bounded recovery is available'}
@@ -62,37 +71,119 @@ def gh(*args):
         raise RecoveryError('GitHub API returned invalid JSON') from error
 
 
-def list_runs(repo, workflow):
-    pages = gh(f'repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100', '--paginate', '--slurp')
-    return [run for page in pages for run in page.get('workflow_runs', [])]
+def paginated(path, key):
+    pages = gh(path, '--paginate', '--slurp')
+    if not isinstance(pages, list) or not pages or any(
+            not isinstance(page, dict) or not isinstance(page.get(key), list) for page in pages):
+        raise RecoveryError(f'invalid GitHub {key} response')
+    items = [item for page in pages for item in page[key]]
+    if pages[0].get('total_count', 0) > len(items):
+        raise RecoveryError(f'incomplete GitHub {key} listing; refusing to infer a missed run or missing reservation')
+    return items
+
+
+def list_runs(repo, workflow, dispatched_since=None):
+    path = f'repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page=100'
+    if dispatched_since is not None:
+        path += '&event=workflow_dispatch'
+        since = dispatched_since
+    elif workflow == WORKFLOWS['primary']:
+        # Re-runs keep the original created_at for up to 30 days. Include
+        # that entire window, then classify each attempt by run_started_at.
+        since = datetime.now(timezone.utc) - timedelta(days=32)
+    else:
+        # Pages has a high volume of completed deployments. One active run
+        # is sufficient to hold, irrespective of when it was first created.
+        for status in ACTIVE:
+            page = gh(f'{path}&status={status}')
+            if not isinstance(page, dict) or not isinstance(page.get('workflow_runs'), list):
+                raise RecoveryError('invalid GitHub Pages run response')
+            active = [run for run in page['workflow_runs'] if run.get('status') in ACTIVE]
+            if active:
+                return active
+        return []
+    start = since.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    return paginated(f'{path}&created=%3E%3D{start}', 'workflow_runs')
 
 
 def list_artifacts(repo):
-    pages = gh(f'repos/{repo}/actions/artifacts?per_page=100', '--paginate', '--slurp')
-    return [artifact for page in pages for artifact in page.get('artifacts', [])]
+    # The artifact API accepts exact names, not a date prefix or creation
+    # range. Never cut off the ledger based on the first old artifact.
+    return paginated(f'repos/{repo}/actions/artifacts?per_page=100', 'artifacts')
+
+
+def primary_runs_today(runs, now):
+    """Ignore previews, including failures, and use the start of this attempt in JST."""
+    today = now.astimezone(JST).date()
+    relevant = []
+    for run in runs:
+        manual = run.get('event') == 'workflow_dispatch'
+        if manual and run.get('display_title') == PREVIEW_TITLE:
+            continue
+        # A queued re-run can still carry the original attempt's timestamps.
+        # Never compete with another publisher even across JST midnight.
+        if run.get('status') in ACTIVE:
+            return [run]
+        started = instant(run.get('run_started_at') or run.get('created_at'))
+        if started.astimezone(JST).date() != today:
+            continue
+        if run.get('event') != 'schedule' and not (manual and run.get('display_title') == PUBLISH_TITLE):
+            raise RecoveryError('cannot identify primary workflow mode; no unclassified retry')
+        relevant.append((started, run))
+    return [run for _, run in sorted(relevant, key=lambda item: item[0], reverse=True)]
+
+
+def main_already_published(repo, now):
+    # The checked-out main can become stale between verification and dispatch.
+    # Even a damaged same-day edition requires inspection, never replacement.
+    data = gh(f'repos/{repo}/contents/daily-news/data.json?ref=main',
+              '-H', 'Accept: application/vnd.github.raw+json')
+    if not isinstance(data, dict) or not isinstance(data.get('date'), str):
+        raise RecoveryError('cannot determine daily edition on main')
+    return date.fromisoformat(data['date']) >= now.astimezone(JST).date()
 
 
 def dispatch_workflow(repo, workflow, now, prior_runs):
-    response = gh(f'repos/{repo}/actions/workflows/{workflow}/dispatches', '--method', 'POST', '--include', '-f', 'ref=main')
-    if not re.search(r'^HTTP/\S+ 204\b', response, flags=re.M):
-        raise RecoveryError('workflow_dispatch was not acknowledged with HTTP 204; reservation retained, no automatic repeat POST')
+    primary = workflow == WORKFLOWS['primary']
+    fields = ['-f', 'ref=main']
+    if primary:
+        fields.extend(['-f', 'inputs[mode]=publish'])
+    response = gh(f'repos/{repo}/actions/workflows/{workflow}/dispatches', '--method', 'POST', '--include', *fields)
+    headers, _, body = response.replace('\r\n', '\n').partition('\n\n')
+    if re.match(r'^HTTP/\S+ 200\b', headers):
+        try:
+            details = json.loads(body)
+        except json.JSONDecodeError:
+            details = None
+        run_id = details.get('workflow_run_id') if isinstance(details, dict) else None
+        if type(run_id) is not int or run_id <= 0:
+            raise RecoveryError('HTTP 200 missing valid workflow_run_id; reservation retained, no repeat POST')
+        return {'run_id': run_id, 'url': f'https://github.com/{repo}/actions/runs/{run_id}',
+                'reason': 'dispatch acknowledged; publication remains pending'}
+    if not re.match(r'^HTTP/\S+ 204\b', headers):
+        raise RecoveryError('workflow_dispatch was not acknowledged with HTTP 200 or 204; reservation retained, no repeat POST')
     previous_ids = {run.get('id') for run in prior_runs}
+    since = now - timedelta(seconds=5)
     for attempt in range(6):
         if attempt:
             time.sleep(5)
-        for run in list_runs(repo, workflow):
-            if run.get('id') not in previous_ids and run.get('event') == 'workflow_dispatch' and instant(run['created_at']) >= now - timedelta(seconds=5):
+        for run in list_runs(repo, workflow, since):
+            if primary and run.get('display_title') != PUBLISH_TITLE:
+                continue
+            if run.get('id') not in previous_ids and run.get('event') == 'workflow_dispatch' and instant(run['created_at']) >= since:
                 return {'run_id': run['id'], 'url': run.get('html_url'), 'reason': 'dispatch acknowledged and workflow run visible; publication remains pending'}
     raise RecoveryError('workflow_dispatch acknowledged but run not visible after six checks; reservation retained, no repeat POST')
 
 
 def primary_retry_eligible(latest, diagnostic):
-    if latest is None or latest.get('conclusion') in {'success', 'timed_out'}:
+    if latest is None or latest.get('conclusion') == 'timed_out':
         return True
+    if latest.get('conclusion') == 'success':
+        raise RecoveryError('primary already succeeded but main is stale; inspect publication before retrying')
     reason = (diagnostic or {}).get('failure_reason', 'missing diagnostic')
-    if latest.get('conclusion') == 'failure' and reason in TRANSIENT_REASONS:
+    if latest.get('conclusion') == 'failure' and isinstance(reason, str) and reason in TRANSIENT_REASONS:
         return True
-    raise RecoveryError(f'latest primary failure is not retryable ({reason}); inspect diagnostics and fix configuration/quality first')
+    raise RecoveryError('latest primary failure is not retryable; inspect diagnostics and fix configuration/quality first')
 
 
 def primary_diagnostic(repo, run):
@@ -110,8 +201,9 @@ def primary_diagnostic(repo, run):
         if len(paths) != 1:
             raise RecoveryError('primary failure diagnostics are missing or ambiguous; no unclassified retry')
         data = json.loads(paths[0].read_text(encoding='utf-8'))
-        if not isinstance(data, dict):
-            raise RecoveryError('primary failure diagnostic is invalid')
+        day = instant(run.get('run_started_at') or run.get('created_at')).astimezone(JST).date()
+        if not isinstance(data, dict) or data.get('status') != 'failed' or data.get('date') != day.isoformat():
+            raise RecoveryError('primary failure diagnostic is invalid or for a different JST day')
         return data
 
 
@@ -122,6 +214,27 @@ def emit(values):
         with open(output, 'a', encoding='utf-8') as stream:
             for key, value in values.items():
                 stream.write(f'{key}={str(value).lower() if isinstance(value, bool) else value}\n')
+
+
+def reservation_name(kind, now):
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '')
+    if not run_id.isdigit() or not attempt.isdigit():
+        raise RecoveryError('Actions run ID and attempt are required for a unique reservation')
+    return ledger_prefix(kind, now) + f'{run_id}-{attempt}'
+
+
+def check_reservation(path, artifacts, kind, now):
+    reservation = json.loads(path.read_text(encoding='utf-8'))
+    name = reservation.get('name') if isinstance(reservation, dict) else None
+    if not isinstance(name, str) or reservation.get('kind') != kind or not name.startswith(ledger_prefix(kind, now)):
+        raise RecoveryError('recovery reservation does not match kind/current JST day')
+    matching = [item for item in artifacts if item.get('name') == name]
+    if len(matching) != 1 or matching[0].get('expired'):
+        raise RecoveryError('unique reservation artifact is not visible; no dispatch without durable retry accounting')
+    if name != reservation_name(kind, now):
+        raise RecoveryError('reservation belongs to another Actions run or attempt')
+    return name
 
 
 def main(argv=None):
@@ -137,44 +250,41 @@ def main(argv=None):
         if not args.repo or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repo):
             raise RecoveryError('valid repository owner/name is required')
         now = datetime.now(timezone.utc)
-        if args.kind == 'primary':
-            if not os.environ.get('NVIDIA_MODEL', '').strip():
-                raise RecoveryError('permanent configuration blocker: NVIDIA_MODEL is not configured; no recovery dispatch')
-            if os.environ.get('NVIDIA_PRODUCTION_USE_CONFIRMED') != 'true':
-                raise RecoveryError('permanent configuration blocker: NVIDIA production entitlement is unverified; no recovery dispatch')
         workflow = WORKFLOWS[args.kind]
         runs = list_runs(args.repo, workflow)
+        if args.kind == 'primary':
+            runs = primary_runs_today(runs, now)
         artifacts = list_artifacts(args.repo)
-        if args.plan:
-            plan = plan_recovery(runs, artifacts, args.kind, now)
-            if plan['dispatch'] and args.kind == 'primary':
-                latest = max(runs, key=lambda run: run.get('created_at', ''), default=None)
-                primary_retry_eligible(latest, primary_diagnostic(args.repo, latest) if latest else None)
-            if plan['dispatch']:
-                run_id = os.environ.get('GITHUB_RUN_ID')
-                attempt = os.environ.get('GITHUB_RUN_ATTEMPT')
-                if not run_id or not attempt or not run_id.isdigit() or not attempt.isdigit():
-                    raise RecoveryError('Actions run ID and attempt are required for a unique reservation')
-                name = ledger_prefix(args.kind, now) + f'{run_id}-{attempt}'
-                args.reservation.parent.mkdir(parents=True, exist_ok=True)
-                args.reservation.write_text(json.dumps({'name': name, 'kind': args.kind, 'created_at': now.isoformat()}), encoding='utf-8')
-                plan['reservation_name'] = name
+        if args.dispatch:
+            name = check_reservation(args.reservation, artifacts, args.kind, now)
+            artifacts = [item for item in artifacts if item.get('name') != name]
+        # Repeat every decision after upload. A publisher or another reservation
+        # might have appeared in the meantime.
+        plan = plan_recovery(runs, artifacts, args.kind, now)
+        if plan['dispatch'] and args.kind == 'primary':
+            if not runs and now.astimezone(JST).strftime('%H:%M') < PRIMARY_START_JST:
+                plan = {'dispatch': False, 'reason': 'scheduled primary is not due yet'}
+            elif main_already_published(args.repo, now):
+                plan = {'dispatch': False, 'reason': 'main already has this or a newer edition; inspect Pages or publication checks'}
+            else:
+                latest = runs[0] if runs else None
+                diagnostic = primary_diagnostic(args.repo, latest) if latest else None
+                primary_retry_eligible(latest, diagnostic)
+        if not plan['dispatch']:
+            emit(plan)
+        elif args.plan:
+            name = reservation_name(args.kind, now)
+            args.reservation.parent.mkdir(parents=True, exist_ok=True)
+            args.reservation.write_text(json.dumps({'name': name, 'kind': args.kind, 'created_at': now.isoformat()}), encoding='utf-8')
+            plan['reservation_name'] = name
             emit(plan)
         else:
-            reservation = json.loads(args.reservation.read_text(encoding='utf-8'))
-            name = reservation.get('name', '')
-            if reservation.get('kind') != args.kind or not name.startswith(ledger_prefix(args.kind, now)):
-                raise RecoveryError('recovery reservation does not match kind/current JST day')
-            if not any(item.get('name') == name for item in artifacts):
-                raise RecoveryError('reservation artifact is not visible; no dispatch without durable retry accounting')
-            others = [item for item in artifacts if item.get('name') != name]
-            plan = plan_recovery(runs, others, args.kind, now)
-            if not plan['dispatch']:
-                emit(plan)
-                return 0
-            if args.kind == 'primary':
-                latest = max(runs, key=lambda run: run.get('created_at', ''), default=None)
-                primary_retry_eligible(latest, primary_diagnostic(args.repo, latest) if latest else None)
+            # Attempts use distinct artifact names. Claim this one locally before
+            # the only POST, even if its response or the visibility check fails.
+            try:
+                args.reservation.with_name(f'{name}.used').touch(exist_ok=False)
+            except FileExistsError as error:
+                raise RecoveryError('reservation already used; no repeat POST') from error
             emit(dispatch_workflow(args.repo, workflow, now, runs))
         return 0
     except (RecoveryError, OSError, ValueError, subprocess.TimeoutExpired) as error:

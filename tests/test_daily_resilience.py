@@ -23,10 +23,38 @@ def test_configuration_preflight_needs_only_standard_library(github_actions):
     assert 'ModuleNotFoundError' not in result.stderr
 
 
-def test_cloud_configuration_checked_before_dependency_install():
-    text = (ROOT/'.github/workflows/auto-daily-report-cloud-fallback.yml').read_text(encoding='utf8')
-    assert text.index('Diagnose configuration before installing dependencies') < text.index('Install deps')
-    assert "53 20 * * *" in text
+def test_cloud_checks_priority_before_install_or_public_model_download():
+    data = yaml.safe_load((ROOT / '.github/workflows/auto-daily-report-cloud-fallback.yml').read_text(encoding='utf8'))
+    assert {'cron': '53 20 * * *'} in data.get('on', data.get(True))['schedule']
+    job = data['jobs']['primary']
+    assert job['runs-on'] == 'ubuntu-24.04' and "github.event.repository.visibility == 'public'" in job['if']
+    assert 'NVIDIA' not in str(job) and 'secrets.' not in str(job)
+    assert 'GH_TOKEN' not in job['env']
+    steps = job['steps']
+    plan = next(step for step in steps if step.get('id') == 'plan')
+    assert 'edition_day()' in plan['run'] and 'basic_plan(' in plan['run']
+    install = next(step for step in steps if 'pip install' in step.get('run', ''))
+    restore = next(step for step in steps if step.get('id') == 'model')
+    generate = next(step for step in steps if 'run_cloud_basic.sh' in step.get('run', ''))
+    assert steps.index(plan) < steps.index(install) < steps.index(restore) < steps.index(generate)
+    for step in (install, restore, generate):
+        assert step['if'] == "steps.plan.outputs.generate == 'true'"
+        assert 'GH_TOKEN' not in step.get('env', {})
+    assert 'env.MODEL_SHA256' in restore['with']['key']
+    assert len(bytes.fromhex(job['env']['MODEL_SHA256'])) == 32
+
+
+def test_cloud_validates_downloads_and_probes_loopback_before_generation():
+    runtime = (ROOT / 'scripts/run_cloud_basic.sh').read_text(encoding='utf8')
+    assert 'sha256sum --check --status' in runtime
+    assert 'failure network_error' in runtime and 'daily_quality_$REPORT_DATE.json' in runtime
+    model = runtime.index('failure model_digest_mismatch')
+    engine = runtime.index('failure runtime_digest_mismatch')
+    server = runtime.index('--host 127.0.0.1')
+    probe = runtime.index('provider_preflight --provider llama_cpp --probe')
+    generate = runtime.index('main --provider llama_cpp --edition basic --date "$REPORT_DATE"')
+    assert max(model, engine) < server < probe < generate
+    assert '--offline' in runtime and '--no-webui' in runtime
 
 
 def test_live_guard_runs_after_pages_and_uses_published_revision():
@@ -134,9 +162,12 @@ def test_quality_requirements_are_not_changed_by_resilience_patch():
     from src.auto_collect.quality import MAX_EXCLUDED_RATIO
     assert MAX_EXCLUDED_RATIO==0.20
     text=(ROOT/'.github/workflows/auto-daily-report-cloud-fallback.yml').read_text(encoding='utf8')
-    assert text.count('--require-quality')>=2
-    assert "NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}" in text
-    assert 'NVIDIA_PRODUCTION_USE_CONFIRMED: true' not in text
+    steps = yaml.safe_load(text)['jobs']['primary']['steps']
+    checks = [step for step in steps if 'check_daily_publication.py' in step.get('run', '')]
+    assert any("steps.plan.outputs.generate == 'false'" in step['if'] for step in checks)
+    assert any("steps.plan.outputs.generate == 'true'" in step['if'] for step in checks)
+    for step in checks:
+        assert '--date "$REPORT_DATE" --require-quality --require-archive' in step['run']
 
 
 @pytest.mark.parametrize('revision,run_id', [('b'*40,123),('a'*40,456)])

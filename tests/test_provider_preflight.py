@@ -86,7 +86,10 @@ def test_override_cli_uses_existing_ollama_when_confirmed_key_has_no_model():
 
 def test_preflight_runs_before_collection_and_failure_artifact_keeps_its_report():
     workflow = (ROOT / ".github/workflows/auto-daily-report-cloud-fallback.yml").read_text(encoding="utf-8")
-    assert workflow.index("provider_preflight --provider nvidia --probe") < workflow.index("src.auto_collect.main --provider nvidia")
+    runtime = (ROOT / "scripts/run_cloud_basic.sh").read_text(encoding="utf-8")
+    assert runtime.index("provider_preflight --provider llama_cpp --probe") < runtime.index("src.auto_collect.main --provider llama_cpp")
+    assert "bash scripts/run_cloud_basic.sh" in workflow
+    assert inspect_provider("llama_cpp", {})["status"] == "configured"
     assert "logs/auto_collect/provider_preflight.json" in workflow.split("Retain failure diagnostics")[1]
     runner = (ROOT / "scripts/run_daily_override.ps1").read_text(encoding="utf-8")
     assert runner.index('"src.auto_collect.provider_preflight"') < runner.index('"src.auto_collect.main"')

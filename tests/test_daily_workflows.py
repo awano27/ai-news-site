@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import importlib.util
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -41,11 +43,20 @@ def test_every_workflow_declares_top_level_permissions():
 
 def test_cloud_daily_validates_quality_before_publish_and_keeps_diagnostics():
     data = workflow('auto-daily-report-cloud-fallback.yml')
+    mode = events(data)['workflow_dispatch']['inputs']['mode']
+    assert mode['default'] == 'preview' and mode['options'] == ['preview', 'publish']
+    assert data['run-name'].startswith('Daily report ')
+    assert "&& 'publish' || 'preview'" in data['run-name']
+    publish = data['jobs']['primary']['env']['PUBLISH']
+    assert "github.ref == 'refs/heads/main'" in publish
+    assert "github.event_name == 'schedule' || inputs.mode == 'publish'" in publish
     steps = data['jobs']['primary']['steps']
     runs = '\n'.join(s.get('run', '') for s in steps)
     assert runs.index('sync_daily_search.py') < runs.index('build-homepage-latest.js')
-    assert runs.index('check_daily_publication.py') < runs.index('publish_daily_report.py')
-    assert '--require-quality' in runs
+    assert runs.index('build-homepage-latest.js') < runs.rindex('check_daily_publication.py') < runs.index('publish_daily_report.py')
+    publisher = next(s for s in steps if 'publish_daily_report.py' in s.get('run', ''))
+    assert "env.PUBLISH == 'true'" in publisher['if'] and "env.QUALITY_ONLY == 'false'" in publisher['if']
+    assert '--edition basic --require-quality' in publisher['run'] and '--push' in publisher['run']
     diagnostics = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
     assert any(s.get('if') == 'failure()' and 'logs/auto_collect/daily_quality_' in str(s.get('with')) for s in diagnostics)
     assert '|| true' not in runs
@@ -57,6 +68,7 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     assert 'Auto Daily Report — Cloud Primary' in triggers['workflow_run']['workflows']
     assert triggers['workflow_run']['types'] == ['completed']
     assert 'success' in data['jobs']['build']['if']
+    assert "display_title != 'Daily report preview'" in data['jobs']['build']['if']
     steps = data['jobs']['build']['steps']
     checkout = next(s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
     assert checkout['with']['ref'] == 'main'
@@ -101,6 +113,12 @@ def test_morning_alert_verifies_today_without_triggering_cloud_generation():
     assert "github.event.schedule == '30 0 * * *'" in alert['if']
     assert "github.event.schedule != '30 0 * * *'" in plan['if']
     assert "healthy == 'false'" in alert['if'] and "healthy == 'false'" in plan['if']
+    assert '--root . --date "$day" --require-quality --require-archive' in probe
+    assert 'main_ready=true' in probe and 'main_ready=false' in probe
+    assert "main_ready == 'true'" in alert['if'] and "main_ready == 'false'" in plan['if']
+    assert 'NVIDIA' not in str(job) and 'secrets.' not in str(job)
+    assert "github.event.repository.visibility == 'public'" in job['if']
+    assert "github.ref == 'refs/heads/main'" in job['if']
 
 
 def marker(number, minute=0, day='2026-10-10'):
@@ -126,6 +144,37 @@ def test_recovery_counts_failed_attempt_reservations_and_observes_cooldown():
     assert module.plan_recovery([], [marker(1, day='2026-10-09'), marker(2, day='2026-10-09')], 'primary', NOW)['dispatch'] is True
 
 
+def test_ledger_includes_late_pages_and_rejects_truncated_results(monkeypatch):
+    module = recovery()
+    pages = [{'total_count': 3, 'artifacts': [marker(1, day='2026-10-09')]},
+             {'artifacts': [marker(2), marker(3)]}]
+    monkeypatch.setattr(module, 'gh', lambda *args: pages)
+    with pytest.raises(module.RecoveryError, match='exhausted'):
+        module.plan_recovery([], module.list_artifacts('owner/repo'), 'primary', NOW)
+    pages.pop()
+    with pytest.raises(module.RecoveryError, match='incomplete'):
+        module.list_artifacts('owner/repo')
+
+
+@pytest.mark.parametrize('target', ['requested', 'pending', 'waiting', 'queued', 'in_progress', None])
+def test_pages_only_needs_active_status_probes_not_full_history(monkeypatch, target):
+    module = recovery()
+    calls = []
+
+    def gh(path):
+        assert 'branch=main' in path and '&status=' in path
+        status = path.split('&status=')[1]
+        calls.append(status)
+        if status == target:
+            return {'total_count': 5000, 'workflow_runs': [{'status': status}]}
+        return {'total_count': 0, 'workflow_runs': []}
+
+    monkeypatch.setattr(module, 'gh', gh)
+    runs = module.list_runs('owner/repo', 'pages.yml')
+    assert module.plan_recovery(runs, [], 'pages', NOW)['dispatch'] is (target is None)
+    assert len(calls) <= 5
+
+
 def test_dispatch_checks_http_response_and_visible_run_without_ignoring_api_errors(monkeypatch):
     module = recovery()
     calls = []
@@ -140,6 +189,8 @@ def test_dispatch_checks_http_response_and_visible_run_without_ignoring_api_erro
     assert result['run_id'] == 42
     assert '--include' in calls[0]
     assert any('ref=main' in value for value in calls[0])
+    assert 'inputs[mode]=publish' not in calls[0]
+    assert 'event=workflow_dispatch&created=%3E%3D2026-10-09T21:59:55Z' in calls[1][0]
     monkeypatch.setattr(module, 'gh', lambda *args: 'HTTP/2.0 403 Forbidden\r\n\r\n')
     with pytest.raises(module.RecoveryError, match='204'):
         module.dispatch_workflow('owner/repo', 'pages.yml', NOW, [])
@@ -189,24 +240,182 @@ def test_offline_daily_ci_covers_push_and_pr_without_provider_secrets():
     assert 'push' in events(data) and 'pull_request' in events(data)
     assert 'schedule' not in events(data)
     text = str(data)
-    for name in ['daily_quality', 'auto_collect_main', 'build_search_index', 'sync_daily_search', 'daily_publication', 'daily_workflows', 'publish_daily_report', 'finalize_daily_search', 'build_homepage_latest']:
+    for name in ['daily_quality', 'auto_collect_main', 'build_search_index', 'sync_daily_search', 'daily_publication',
+                 'daily_editions', 'daily_edition_display', 'daily_news_publication_priority', 'daily_workflows',
+                 'daily_resilience', 'publish_daily_report', 'finalize_daily_search', 'build_homepage_latest']:
         assert f'tests/test_{name}.py' in text
     assert 'secrets.' not in text
     assert 'daily_override_automation' not in text
 
 
-def test_primary_missing_configuration_never_dispatches_or_reads_api(monkeypatch, capsys):
+@pytest.fixture
+def primary(monkeypatch, tmp_path):
+    """Exercise the actual plan and dispatch CLI without any GitHub access."""
     module = recovery()
-    monkeypatch.delenv('NVIDIA_MODEL', raising=False)
-    monkeypatch.setattr(module, 'gh', lambda *args: pytest.fail('permanent config failure must not call GitHub'))
-    assert module.main(['--kind', 'primary', '--repo', 'owner/repo', '--plan']) == 1
-    assert 'configuration blocker' in capsys.readouterr().err
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return state.now.astimezone(tz)
+
+    monkeypatch.setattr(module, 'datetime', Clock)
+    monkeypatch.delenv('GITHUB_OUTPUT', raising=False)
+    for key in ('NVIDIA_MODEL', 'NVIDIA_API_KEY', 'NVIDIA_PRODUCTION_USE_CONFIRMED'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv('GITHUB_RUN_ID', '7')
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '1')
+    state = SimpleNamespace(module=module, now=NOW, runs=[], artifacts=[], posts=[], queries=[], main_day='2026-10-09',
+                            reservation=tmp_path / 'reservation.json',
+                            response='HTTP/2 200 OK\r\ncontent-type: application/json\r\n\r\n{"workflow_run_id":42}')
+
+    def gh(path, *args):
+        if '--method' in args:
+            assert path == 'repos/owner/repo/actions/workflows/auto-daily-report-cloud-fallback.yml/dispatches'
+            assert 'POST' in args and 'ref=main' in args and 'inputs[mode]=publish' in args
+            state.posts.append(args)
+            return state.response
+        if '/runs?branch=main' in path:
+            state.queries.append(path)
+            return [{'workflow_runs': state.runs}]
+        if '/actions/artifacts?' in path:
+            return [{'artifacts': state.artifacts}]
+        assert path == 'repos/owner/repo/contents/daily-news/data.json?ref=main'
+        assert 'Accept: application/vnd.github.raw+json' in args
+        return {'date': state.main_day}
+
+    monkeypatch.setattr(module, 'gh', gh)
+    monkeypatch.setattr(module.subprocess, 'run', lambda *a, **k: pytest.fail('unexpected external command'))
+    monkeypatch.setattr(module.time, 'sleep', lambda _: None)
+    state.cli = lambda mode: module.main(['--kind', 'primary', '--repo', 'owner/repo',
+                                          '--reservation', str(state.reservation), mode])
+    return state
+
+
+def daily_run(**changes):
+    return {'id': 123, 'event': 'schedule', 'status': 'completed', 'conclusion': 'failure',
+            'created_at': '2026-10-09T20:53:00Z', 'display_title': 'Daily report publish', **changes}
+
+
+def test_missed_schedule_ignores_previous_day_and_preview_and_publishes_once(primary, capsys):
+    primary.runs = [
+        daily_run(created_at='2026-10-09T14:59:59Z'),
+        daily_run(event='workflow_dispatch', display_title='Daily report preview'),
+        daily_run(event='workflow_dispatch', display_title='Daily report preview', status='in_progress', conclusion=None),
+    ]
+    assert primary.cli('--plan') == 0
+    assert 'created=%3E%3D2026-09-07T22:00:00Z' in primary.queries[0]
+    assert json.loads(primary.reservation.read_text())['name'] == marker(7)['name']
+    assert not primary.posts
+    primary.artifacts = [marker(7)]
+    assert primary.cli('--dispatch') == 0
+    dispatched = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert dispatched['run_id'] == 42 and dispatched['url'] == 'https://github.com/owner/repo/actions/runs/42'
+    assert primary.cli('--dispatch') == 1
+    assert 'already used' in capsys.readouterr().err and len(primary.posts) == 1
+
+
+def test_a_manual_check_before_daily_schedule_does_not_treat_it_as_missed(primary, capsys):
+    primary.now = NOW.replace(hour=20, minute=52)
+    assert primary.cli('--plan') == 0
+    assert 'not due yet' in capsys.readouterr().out
+    assert not primary.reservation.exists() and not primary.posts
+
+
+@pytest.mark.parametrize('body', ['', 'not json', '{}', '{"workflow_run_id":false}', '{"workflow_run_id":0}'])
+def test_ambiguous_http_200_never_repeats_post(primary, body, capsys):
+    primary.response = 'HTTP/2.0 200 OK\n\n' + body
+    assert primary.cli('--plan') == 0
+    primary.artifacts = [marker(7)]
+    assert primary.cli('--dispatch') == 1
+    assert 'workflow_run_id' in capsys.readouterr().err
+    assert primary.cli('--dispatch') == 1
+    assert len(primary.posts) == 1
+
+
+def test_http_204_primary_visibility_excludes_concurrent_preview(primary):
+    primary.response = 'HTTP/2 204 No Content\r\n\r\n'
+    manual = dict(event='workflow_dispatch', created_at='2026-10-09T22:00:01Z')
+    primary.runs = [daily_run(**manual, id=55, display_title='Daily report preview'),
+                    daily_run(**manual, id=56)]
+    result = primary.module.dispatch_workflow('owner/repo', primary.module.WORKFLOWS['primary'], NOW, [])
+    assert result['run_id'] == 56 and len(primary.posts) == 1
+
+
+@pytest.mark.parametrize('status', ['queued', 'in_progress', 'waiting', 'pending', 'requested'])
+def test_recheck_does_not_post_when_primary_started_since_reservation(primary, status, capsys):
+    assert primary.cli('--plan') == 0
+    primary.artifacts = [marker(7)]
+    primary.runs = [daily_run(status=status, conclusion=None)]
+    assert primary.cli('--dispatch') == 0
+    assert 'queued or in progress' in capsys.readouterr().out and not primary.posts
+
+
+def test_queued_rerun_with_original_timestamp_is_still_active(primary, capsys):
+    primary.runs = [daily_run(status='queued', conclusion=None, run_attempt=2,
+                              created_at='2026-10-01T14:30:00Z', run_started_at=None)]
+    assert primary.cli('--plan') == 0
+    assert 'queued or in progress' in capsys.readouterr().out
+    assert not primary.reservation.exists() and not primary.posts
+
+
+@pytest.mark.parametrize('after_reservation', [True, False])
+def test_main_already_published_requires_pages_only(primary, after_reservation, capsys):
+    if after_reservation:
+        assert primary.cli('--plan') == 0
+        primary.artifacts = [marker(7)]
+    primary.main_day = '2026-10-10'
+    assert primary.cli('--dispatch' if after_reservation else '--plan') == 0
+    assert 'inspect Pages' in capsys.readouterr().out and not primary.posts
+    assert primary.reservation.exists() is after_reservation
+
+
+@pytest.mark.parametrize('run', [daily_run(conclusion='cancelled'), daily_run(conclusion='success'),
+                                 daily_run(event='workflow_dispatch', display_title='unrecognized')])
+def test_unknown_or_successful_run_is_not_a_missed_schedule(primary, run):
+    primary.runs = [run]
+    assert primary.cli('--plan') == 1
+    assert not primary.reservation.exists() and not primary.posts
+
+
+@pytest.mark.parametrize(('day', 'reason', 'allowed'), [
+    ('2026-10-10', 'network_error', True),
+    ('2026-10-10', 'model_digest_mismatch', False),
+    ('2026-10-10', 'runtime_digest_mismatch', False),
+    ('2026-10-10', 'provider_probe_failed', False),
+    ('2026-10-09', 'network_error', False),
+])
+def test_only_exact_latest_attempt_with_today_transient_diagnostic_can_retry(primary, monkeypatch, day, reason, allowed):
+    primary.runs = [daily_run(id=44, conclusion='cancelled'),
+                    daily_run(id=45, event='workflow_dispatch', created_at='2026-10-09T14:30:00Z',
+                              run_attempt=2, run_started_at='2026-10-09T21:20:00Z')]
+    def download(command, **kwargs):
+        assert command[0:4] == ['gh', 'run', 'download', '45']
+        assert 'daily-quality-45-2' in command
+        directory = Path(command[command.index('--dir') + 1])
+        (directory / f'daily_quality_{day}.json').write_text(json.dumps(
+            {'date': day, 'status': 'failed', 'failure_reason': reason}))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(primary.module.subprocess, 'run', download)
+    assert primary.cli('--plan') == (0 if allowed else 1)
+    assert primary.reservation.exists() is allowed and not primary.posts
+    if allowed:
+        primary.artifacts = [marker(7)]
+        assert primary.cli('--dispatch') == 0
+        assert len(primary.posts) == 1
+
+
+def test_reservation_cannot_be_replayed_by_another_attempt(primary, monkeypatch, capsys):
+    assert primary.cli('--plan') == 0
+    primary.artifacts = [marker(7)]
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '2')
+    assert primary.cli('--dispatch') == 1
+    assert 'another Actions run or attempt' in capsys.readouterr().err
+    assert not primary.posts
 
 
 def test_dispatch_requires_uploaded_reservation(monkeypatch, tmp_path, capsys):
     module = recovery()
     reservation = tmp_path / 'reservation.json'
-    import json
     now = datetime.now(timezone.utc)
     reservation.write_text(json.dumps({'name': module.ledger_prefix('pages', now) + '1-1', 'kind': 'pages'}))
     monkeypatch.setattr(module, 'list_runs', lambda *args: [])
@@ -222,7 +431,7 @@ def test_primary_installs_lean_daily_dependencies():
     install = next(s['run'] for s in steps if s.get('name') == 'Install deps')
     assert 'pip install -r requirements-daily.txt' in install
     assert 'pip install -r requirements.txt' not in install
-    assert 'pip install -e .' in install
+    assert 'pip install -e .' not in install
 
 
 def test_pages_packaging_does_not_hide_cleanup_errors():

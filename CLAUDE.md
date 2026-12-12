@@ -6,8 +6,8 @@ ai-news-site (visionhub.jp) — AIニュースの自動収集・日次レポー�
 ## アーキテクチャ（2026-07 現在）
 
 - **データ生成の本体は `src/auto_collect`**（2026-04-25 リアーキテクト以降）。外部サイトのスクレイプは廃止
-- 日次レポートは **cloud-primary 構成**: GitHub Actions が 06:00 JST に生成（X 空）→ 08:00 ローカル override が X 入りで上書き（Windows Task Scheduler `visionhub-daily-news-override`）
-- daily-news/ も同パイプラインが生成。X ブックマークは Obsidian vault から直読み
+- 日次レポートと daily-news/ は JST 05:53 に GitHub Actions の公開モデルで基本版を生成。08:00 の Windows タスク `visionhub-daily-news-override` が Ollama とローカルの X ブックマーク等で拡張版を生成する。時刻は起動予定で、公開確認は別途必要
+- 拡張版は当日基本版の全 URL を保持して新規記事を追加する。当日の拡張版が先に完成した場合、遅れた基本版は生成を省略する。運用は [日次公開手順](docs/daily-update-reliability.md) を参照
 - レポートアーカイブ: `presentations/daily_reports/index.json`（html_report 実行時に自動再生成）
 - トップ #categories: `news/latest.json` の sections ← build-homepage-latest.js が auto_daily_report/latest.json から生成
 - AI Ranking ページ: `build-ranking-preview.yml` が 08:30 JST に日次自動更新
@@ -44,8 +44,8 @@ ai-news-site (visionhub.jp) — AIニュースの自動収集・日次レポー�
 
 ## 復旧手順（要点）
 
-- cron 不発: `gh workflow run auto-daily-report-cloud-fallback.yml`
-- daily-news の X 欠落: `Get-ScheduledTask visionhub-daily-news-override` で診断 → `cmd /c scripts\run_daily_override.bat`。切り分けは `where python` の先頭と run.err 末尾を先に見る（hermes venv の PATH 奪取が主因）
+- cron 不発時は実行中ジョブと当日版の有無を確認。承認済みの復旧では `gh workflow run auto-daily-report-cloud-fallback.yml --ref main -f mode=publish` を使用。既定の `preview` は公開しない
+- 基本版に X は含まれない。拡張版の未反映は `Get-ScheduledTaskInfo -TaskName visionhub-daily-news-override` と専用クローンの `logs/run_daily_override.log` で確認する
 - サイト検証: `/site-verify` skill（`scripts/check_site_freshness.py` + curl + `gh run list`）
 - Pages asset 404: memory `github_pages_asset_404_fix.md` の1コマンド復旧
 

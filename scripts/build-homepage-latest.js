@@ -569,10 +569,11 @@ function updateHomepage(data, slide, slideUrl) {
   const catFallback = categoryItems.length
     ? categoryItems.map(categoryCardHtml).join('\n')
     : `          <div class="cat-card"><div class="cat-label">ARCHIVE</div><div class="cat-title">最新スライドと過去ニュースはアーカイブから確認できます。</div><div class="cat-source"><a href="presentations/news_archive.html">アーカイブを見る →</a></div></div>`;
+  const editionAttr = EDITION_LABELS.has(data.dailyReportEdition) ? ` data-news-edition="${data.dailyReportEdition}"` : '';
   html = replaceGrid(
     html,
     'catGrid',
-    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}" data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
+    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
   );
 
   html = replaceFirst(

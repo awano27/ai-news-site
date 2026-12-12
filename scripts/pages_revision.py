@@ -87,7 +87,7 @@ def verify_revision(root, base_url, payload):
             ['node','scripts/build-homepage-latest.js','--strict'],
             [sys.executable,'scripts/check_homepage_sync.py','--base-url',base_url,'--attempts','1'],
             [sys.executable,'scripts/check_daily_publication.py','--root',str(checkout),'--base-url',base_url,
-             '--date',payload['daily_date'],'--require-quality','--check-urls','--attempts','1'],
+             '--date',payload['daily_date'],'--require-quality','--require-archive','--check-urls','--attempts','1'],
         ]
         return all(run(command,checkout) for command in commands)
 
