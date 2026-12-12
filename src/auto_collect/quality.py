@@ -141,6 +141,8 @@ def filter_publishable(articles: list, *, min_articles: int = 1, min_sources: in
         if errs:
             excluded.append({
                 'index': index,
+                **({'private_input': True} if isinstance(article, dict)
+                   and (article.get('x_curated') is True or article.get('type') == 'x') else {}),
                 'title': article.get('title') if isinstance(article, dict) else None,
                 'url': article.get('url') if isinstance(article, dict) else None,
                 'errors': errs,
@@ -170,6 +172,22 @@ def filter_publishable(articles: list, *, min_articles: int = 1, min_sources: in
         'excluded': excluded,
     })
     return kept, quality
+
+
+def public_quality(quality: dict) -> dict:
+    """Keep the reasons and counts public, without disclosing rejected bookmarks."""
+    if 'excluded' not in quality:
+        return dict(quality)
+    excluded = []
+    for row in quality['excluded']:
+        try:
+            host = (urlsplit(str(row.get('url') or '')).hostname or '').lower().rstrip('.')
+        except ValueError:
+            host = ''
+        if row.get('private_input') or host in {'x.com', 'twitter.com'} or host.endswith(('.x.com', '.twitter.com')):
+            row = {key: row[key] for key in ('index', 'errors') if key in row}
+        excluded.append(row)
+    return {**quality, 'excluded': excluded}
 
 
 TRANSIENT_ERRORS = {

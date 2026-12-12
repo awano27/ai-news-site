@@ -57,6 +57,21 @@ def test_rss_item_link_reaches_links_official_unchanged():
     assert [item["links"]["official"] for item in items] == [ITMEDIA]
 
 
+def test_rss_and_atom_use_jst_at_both_date_boundaries():
+    collector = RSSCollector.__new__(RSSCollector)
+    for stamp, eligible in [
+        ("2026-12-11T14:59:59Z", False), ("2026-12-11T15:00:00Z", True),
+        ("2026-12-11T12:00:00-08:00", True), ("2026-12-12T00:00:00", True),
+        ("2026-12-13T14:59:59Z", True), ("2026-12-13T15:00:00Z", False),
+    ]:
+        rss = ET.fromstring(f"<rss><channel><item><title>発表</title><link>{ITMEDIA}</link>"
+                            f"<pubDate>{stamp}</pubDate></item></channel></rss>")
+        atom = ET.fromstring('<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>発表</title>'
+                             f'<link href="{ITMEDIA}"/><published>{stamp}</published></entry></feed>')
+        for parse, feed in [(collector._parse_rss, rss), (collector._parse_atom, atom)]:
+            assert bool(parse(feed, "ITmedia AI+", "AI News", 1, date(2026, 12, 13))) is eligible
+
+
 def _article(name, url):
     return _StubCollector().create_tool_dict(name, "tagline", url, ["ai"])
 

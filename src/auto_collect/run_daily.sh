@@ -11,6 +11,9 @@
 
 set -eo pipefail
 export TZ=Asia/Tokyo
+export NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-}"
+export no_proxy="$NO_PROXY"
+export OLLAMA_BASE_URL=http://127.0.0.1:11434
 
 PROJECT_DIR="/mnt/c/develop/ai-news-site"
 LOG_DIR="${PROJECT_DIR}/logs/auto_collect"
@@ -27,7 +30,7 @@ esac
 _ollama_origin="${_ollama_origin%/}"
 if ! curl -s "${_ollama_origin}/api/tags" > /dev/null 2>&1; then
     echo "$(date): Starting Ollama..." >> "$LOG_FILE"
-    OLLAMA_HOST=0.0.0.0:11434 nohup ollama serve >> /tmp/ollama.log 2>&1 &
+    OLLAMA_HOST=127.0.0.1:11434 nohup ollama serve >> /tmp/ollama.log 2>&1 &
     sleep 5
 fi
 

@@ -15,10 +15,13 @@ from .quality import article_errors
 JST = timezone(timedelta(hours=9))
 BASIC_MODEL = "Qwen3-4B-Q4_K_M"
 MAX_BASIC_ARTICLES = 12
-_GENERAL_FEEDS = {"GIGAZINE", "MIT Tech Review"}
+# Even the AI sections of broad technology publications can include unrelated
+# reviews or business stories. Require a signal in the actual source excerpt.
+_GENERAL_FEEDS = {"GIGAZINE", "MIT Tech Review", "TechCrunch AI", "The Verge AI"}
 _AI_TOPIC = re.compile(
     r"(?<![a-z])(?:ai|llms?|gpu|ml|agi)(?![a-z])|artificial intelligence|machine learning|"
     r"chatgpt|openai|claude|gemini|gpt[-‑\s]?\d|anthropic|deepseek|qwen|nvidia|"
+    r"deepmind|synthid|copilot|mistral|language model|neural network|deep learning|"
     r"人工知能|機械学習|言語モデル|深層学習|生成モデル|ディープラーニング", re.I)
 
 

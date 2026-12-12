@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Verify linked daily outputs locally or over HTTP; never infer freshness from date alone.
 
-Without --require-quality this is a structural legacy-compatible check, not a
-certification of Japanese processing or provider availability. Slides have their
-own publication cadence and are deliberately not required to share the news date.
+Basic and extended editions always require quality checks. For older unmarked
+publications --require-quality opts in. Slides have an independent schedule.
 """
 from __future__ import annotations
 
@@ -25,7 +24,7 @@ if str(ROOT) not in sys.path:
 from scripts.build_search_index import canonical_url as external_url, normalize_daily_payload, _daily_rows
 from src.auto_collect.editions import BASIC_MODEL, inherited_headlines
 from src.auto_collect.publication_status import EDITION_LABELS
-from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title
+from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title, public_quality
 
 
 class PublicationError(ValueError):
@@ -236,6 +235,8 @@ def verify_edition(daily, report, api, snapshot, expected_date, expected_edition
             'daily edition requires three articles and two sources')
     require(len({external_url(item.get('url')) for item in items}) == len(items),
             'daily edition contains duplicate URLs')
+    require(public_quality(quality) == quality and all(not item.get('note') and not item.get('x_note')
+            for item in items if item.get('type') == 'x'), 'private bookmark details in public edition')
     if edition == 'basic':
         require(quality.get('model') == BASIC_MODEL and not daily.get('x_authoritative')
                 and daily.get('x_count') == 0 and report.get('total') == len(items)
@@ -247,8 +248,10 @@ def verify_edition(daily, report, api, snapshot, expected_date, expected_edition
             raise PublicationError(f'invalid basic edition: {error}') from error
     else:
         inherited = [item for item in items if item.get('summary_model')]
+        headline_urls = {external_url(row.get('url')) for row in report.get('headlines', [])}
         require(quality.get('inherited_count', 0) == len(inherited) < len(items)
                 and all(item.get('summary_model') == BASIC_MODEL and item.get('type') == 'news'
+                        and external_url(item.get('url')) in headline_urls
                         for item in inherited), 'extended edition inheritance mismatch')
     return edition
 

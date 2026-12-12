@@ -16,6 +16,7 @@ from src.auto_collect.editions import (
     BASIC_MODEL, MAX_BASIC_ARTICLES, basic_candidates, basic_plan, edition_day, inherited_headlines,
 )
 from src.auto_collect.processor import _supported_basic_copy
+from src.auto_collect.quality import filter_publishable, public_quality
 
 ROOT = Path(__file__).resolve().parents[1]
 DAY = edition_day()
@@ -25,6 +26,8 @@ STORIES = {
     "pricing": "画像生成の料金が改定されました",
     "benchmark": "評価指標の改定が発表されました",
     "capacity": "推論基盤の増強が発表されました",
+    "satellite": "衛星写真から災害の範囲を推測する研究",
+    "robotics": "ロボット制御の学習環境を整備",
 }
 
 
@@ -67,6 +70,13 @@ def test_basic_known_dates_and_invalid_metadata_fail_closed(tmp_path):
     data.write_text("{}")
     with pytest.raises(ValueError):
         basic_plan(tmp_path, DAY)
+
+
+@pytest.mark.parametrize("feed", ["The Verge AI", "TechCrunch AI", "GIGAZINE", "MIT Tech Review"])
+def test_broad_outlets_need_evidence_of_an_ai_topic_in_the_excerpt(feed):
+    unrelated = dict(raw("phone reviews", source=feed), description="The new phone has a screen and a larger battery.")
+    included = dict(raw("research", source=feed), description="A research team has released a language model for speech.")
+    assert basic_candidates([unrelated, included], DAY) == [included]
 
 
 @pytest.mark.parametrize("flags", [
@@ -143,7 +153,8 @@ def pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "edition_day", lambda: DAY)
     monkeypatch.setattr(html_report.ogp_generator, "render", lambda **kw: None)
     monkeypatch.setattr(report_dashboard, "load_watch", lambda _: None)
-    result = SimpleNamespace(root=root, source=Source(root), mode="basic", calls=[], extra=True, preview=False)
+    result = SimpleNamespace(root=root, source=Source(root), mode="basic", calls=[], extra=True, preview=False,
+                             additions=["capacity"])
     monkeypatch.setattr(main, "parse_args", lambda: SimpleNamespace(
         edition=result.mode, provider="llama_cpp" if result.mode == "basic" else "ollama",
         date=DAY, quality_only=result.preview, force=True))
@@ -160,13 +171,14 @@ def pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "RSSAutoCollector", lambda: SimpleNamespace(collect=lambda day: [
         raw("voice"), raw("pricing"), raw("benchmark", rank=2)]))
     monkeypatch.setattr(main, "JPCollector", lambda: SimpleNamespace(
-        collect=lambda day: [raw("capacity", rank=3)] if result.mode == "extended" and result.extra else []))
+        collect=lambda day: [raw(key, rank=3) for key in result.additions]
+        if result.mode == "extended" and result.extra else []))
 
     def chat(prompt):
         key = next(key for key in STORIES if key in prompt)
         result.calls.append(key)
         return json.dumps({"title_ja": STORIES[key], "summary": "開発元が新しい仕様の詳細を公開しました。",
-                           "category": "Product", "score": 75}, ensure_ascii=False)
+                           "category": "Product", "score": 90 if key in result.additions else 75}, ensure_ascii=False)
 
     monkeypatch.setattr(main, "make_provider", lambda name: SimpleNamespace(
         name=name, available=True, chat=chat, config=SimpleNamespace(
@@ -223,6 +235,50 @@ def test_extended_edition_can_run_first_and_protect_itself(pipeline):
     main.main()
     assert "extended edition" in verify(pipeline.source, str(DAY), True, require_archive=True)
     assert len(pipeline.calls) == 4 and not basic_plan(pipeline.root, DAY)
+
+
+def test_upgrade_keeps_morning_headlines_when_new_top_three_take_over(pipeline):
+    main.main()
+    before = pipeline.source.json("presentations/auto_daily_report.json")["headlines"]
+    pipeline.additions = ["capacity", "satellite", "robotics"]
+    pipeline.mode = "extended"
+    main.main()
+    after = pipeline.source.json("presentations/auto_daily_report.json")["headlines"]
+    assert [row["score"] for row in after] == [90] * 3 + [75] * 3
+    assert {row["url"] for row in before} == {row["url"] for row in after[3:]}
+    assert "extended edition" in verify(pipeline.source, str(DAY), True, require_archive=True)
+
+
+def test_high_scoring_additions_cannot_crowd_out_inherited_articles(tmp_path):
+    from src.auto_collect.formatter import DayFileFormatter
+    from src.auto_collect.html_report_parser import parse_daily_txt
+    rows = [{"title": f"記事{i}", "score": i, "source": "Feed", "url": f"https://example.org/{i}",
+             "summary": "開発者向けの機能が公開されました。", **({"summary_model": BASIC_MODEL} if i < 12 else {})}
+            for i in range(30)]
+    path = tmp_path / f"{DAY:%m%d}.txt"
+    DayFileFormatter().write(rows, path, DAY)
+    assert [row["url"] for row in parse_daily_txt(path)["headlines"]] == [
+        rows[i]["url"] for i in [29, 28, 27, *reversed(range(12))]]
+
+
+def test_rejected_bookmark_details_and_private_notes_never_enter_public_outputs(pipeline):
+    kept = {"title": "モデル更新の報告", "url": "https://x.com/example/status/1", "rss_source": "X",
+            "summary": "開発者向けの機能が公開されました。", "processing_status": "llm",
+            "x_curated": True, "ai_related": True, "x_note": "never-publish-this-note"}
+    denied = {**kept, "url": "https://x.com/private/status/2", "title": "非公開のタイトル", "ai_related": False}
+    _, quality = filter_publishable([kept, denied])
+    assert quality["excluded"][0]["url"] == denied["url"]
+    expected = [{"index": 2, "errors": ["not AI-related"]}]
+    assert public_quality(quality)["excluded"] == expected
+    legacy = {"excluded": [{"index": 2, "url": denied["url"], "title": denied["title"],
+                           "errors": ["not AI-related"]}]}
+    assert public_quality(legacy)["excluded"] == expected
+    daily_news_page.generate_daily_news(DAY, [], x_articles=[kept], quality=quality)
+    for name in ("daily-news/data.json", "daily-news/index.html", f"daily-news/archive/{DAY}.html"):
+        text = pipeline.source.text(name)
+        assert kept["url"] in text and kept["x_note"] not in text
+        assert denied["url"] not in text and denied["title"] not in text
+    assert quality["excluded"][0]["url"] == denied["url"]
 
 
 def test_no_new_articles_cannot_replace_a_good_basic_edition(pipeline):

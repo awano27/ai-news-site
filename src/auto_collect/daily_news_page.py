@@ -26,6 +26,7 @@ from typing import Dict, List, Optional
 from .config import PROJECT_ROOT, X_LOOKBACK_HOURS
 from .publication_priority import prefer_existing
 from .publication_status import with_publication_status
+from .quality import public_quality
 from .reviewed_summaries import apply_reviewed_summary
 from .content_integrity import apply_financial_integrity
 from .claim_evidence import render_evidence, require_valid_evidence
@@ -164,7 +165,6 @@ def _flatten_x(x_articles: List[Dict]) -> List[Dict]:
             "source": a.get("rss_source") or "X",
             "author": a.get("authors") or "",
             "images": a.get("x_images") or [],
-            "note": a.get("x_note") or "",
             "tweet_id": a.get("x_tweet_id") or "",
             "bookmark_date": a.get("bookmark_date") or "",
             "tag_group": "X",
@@ -217,7 +217,6 @@ def _render_x_card(item: Dict) -> str:
     body = _esc(_truncate(item.get("body", ""), 600))
     author = _esc(item.get("author", ""))
     url = _esc(item["url"])
-    note = item.get("note", "")
     images = item.get("images") or []
     images_html = ""
     if images:
@@ -226,7 +225,6 @@ def _render_x_card(item: Dict) -> str:
             for u in images[:4] if u
         )
         images_html = f'<div class="x-images">{imgs}</div>'
-    note_html = f'<div class="x-note">{_esc(note)}</div>' if note.strip() else ""
     title_html = f'<a href="{url}" target="_blank" rel="noopener">{title}</a>' if url else title
     open_link = f'<a class="open" href="{url}" target="_blank" rel="noopener">X で開く ↗</a>' if url else ""
     search_text = (item["title"] + " " + (item.get("body") or "") + " " + author).lower()
@@ -239,7 +237,6 @@ def _render_x_card(item: Dict) -> str:
   <h2 class="card-title">{title_html}</h2>
   <div class="card-body">{body}</div>
   {images_html}
-  {note_html}
   <div class="card-foot">
     <span class="label-pill label-curated">Curated</span>
     {open_link}
@@ -407,7 +404,7 @@ def generate_daily_news(
     }
 
     if quality is not None:
-        report_data["quality"] = dict(quality)
+        report_data["quality"] = public_quality(quality)
         if quality.get("edition") is not None:
             report_data["edition"] = quality["edition"]
     # True only when this run read X bookmarks and judged them. A cloud run

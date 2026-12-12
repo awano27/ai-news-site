@@ -523,6 +523,25 @@ def test_scheduled_run_generates_missing_edition_then_checks_live(tmp_path):
     assert (runtime / "publisher_args.json").exists()
 
 
+def test_scheduled_run_keeps_vault_processing_on_loopback(tmp_path, monkeypatch):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://remote.invalid")
+    monkeypatch.setenv("NO_PROXY", "internal.invalid")
+    push_conflicting_cloud_run(source, {
+        "src/auto_collect/provider_selection.py": "print('provider=nvidia')",
+        "src/auto_collect/provider_preflight.py": (
+            "import os, sys\n"
+            "assert sys.argv[sys.argv.index('--provider')+1] == 'ollama'\n"
+            "assert os.environ['OLLAMA_BASE_URL'] == 'http://127.0.0.1:11434'\n"
+            "assert {'internal.invalid','127.0.0.1'} <= set(os.environ['NO_PROXY'].split(','))\n"
+        ),
+    })
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == 0, result.stderr
+    assert (runtime / "publisher_args.json").exists()
+
+
 @pytest.mark.parametrize("edition", ["basic", "extended"])
 def test_scheduled_run_extends_only_the_basic_edition(tmp_path, monkeypatch, edition):
     _, source, runtime = make_runtime(tmp_path)

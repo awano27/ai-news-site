@@ -2,6 +2,8 @@
 # Execute only on an ephemeral Linux runner with a private temporary directory.
 # No feed content or service credentials are sent to a model API.
 set -euo pipefail
+export NO_PROXY="127.0.0.1,localhost,${NO_PROXY:-}"
+export no_proxy="$NO_PROXY"
 : "${RUNNER_TEMP:?}" "${REPORT_DATE:?}" "${MODEL_SHA256:?}"
 model="$RUNNER_TEMP/visionhub-model/Qwen3-4B-Q4_K_M.gguf"
 runtime="$(mktemp -d "$RUNNER_TEMP/visionhub-llama.XXXXXX")"

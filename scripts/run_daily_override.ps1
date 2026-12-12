@@ -279,6 +279,11 @@ try {
     }
 
     Set-Location -LiteralPath $repo
+    if ($ScheduledAt) {
+        # Scope these overrides to this launcher and its child processes.
+        $env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+        $env:NO_PROXY = "127.0.0.1,localhost," + $env:NO_PROXY
+    }
     $currentEdition = ""
     $currentDate = ""
     $currentPath = Join-Path $repo "daily-news\data.json"

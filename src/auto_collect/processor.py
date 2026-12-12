@@ -274,7 +274,6 @@ class LLMProcessor:
             "x_curated": True,
             "x_tweet_id": post.get("x_tweet_id") or "",
             "x_images": list(post.get("x_images") or []),
-            "x_note": post.get("x_note") or "",
             "bookmark_date": post.get("bookmark_date") or "",
             "authors": post.get("authors") or "",
             "description": post.get("description") or "",
