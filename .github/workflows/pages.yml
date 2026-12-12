@@ -8,6 +8,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      expected_day:
+        type: string
+        required: true
   workflow_run:
     workflows:
       # GITHUB_TOKEN pushes never fire the push trigger, so follow the bot publishers too.
@@ -23,6 +27,11 @@ permissions:
   contents: read
   pages: write
   id-token: write
+
+env:
+  # A queued Cloud Primary deploy may pick up a newer same-day edition.
+  # Never infer the requested day from a potentially stale checkout.
+  EXPECTED_DAY: ${{ inputs.expected_day }}
 
 concurrency:
   group: "pages"
@@ -74,8 +83,8 @@ jobs:
           python scripts/build_sitemap.py
           REPORT_DATE=$(python -c "import json; print(json.load(open('daily-news/data.json'))['date'])")
           QUALITY_FLAG=()
-          if [ "$STRICT_DAILY" = "true" ]; then QUALITY_FLAG+=(--require-quality); fi
-          python scripts/check_daily_publication.py --root . --date "$REPORT_DATE" --require-archive "${QUALITY_FLAG[@]}"
+          if [[ "$STRICT_DAILY" = true || -n "$EXPECTED_DAY" ]]; then QUALITY_FLAG+=(--require-quality); fi
+          python scripts/check_daily_publication.py --root . --date "${EXPECTED_DAY:-$REPORT_DATE}" --require-archive "${QUALITY_FLAG[@]}"
 
       - name: Stage public site and reject internal paths
         # Copy an allowlist into a clean directory. Daily news, reports, and
@@ -139,6 +148,6 @@ jobs:
           python scripts/check_homepage_sync.py --base-url https://visionhub.jp
           REPORT_DATE=$(python -c "import json; print(json.load(open('daily-news/data.json'))['date'])")
           QUALITY_FLAG=()
-          if [ "$STRICT_DAILY" = "true" ]; then QUALITY_FLAG+=(--require-quality); fi
+          if [[ "$STRICT_DAILY" = true || -n "$EXPECTED_DAY" ]]; then QUALITY_FLAG+=(--require-quality); fi
           python scripts/check_daily_publication.py --root . --base-url https://visionhub.jp \
-            --date "$REPORT_DATE" --require-archive --check-urls --attempts 6 --delay 15 "${QUALITY_FLAG[@]}"
+            --date "${EXPECTED_DAY:-$REPORT_DATE}" --require-archive --check-urls --attempts 6 --delay 15 "${QUALITY_FLAG[@]}"

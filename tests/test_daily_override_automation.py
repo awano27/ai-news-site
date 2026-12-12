@@ -485,6 +485,7 @@ def install_checker(source: Path) -> None:
     (source / "scripts/check_daily_publication.py").write_text(
         "import os, pathlib, sys\n"
         "live = '--base-url' in sys.argv\n"
+        "if live: assert sys.argv[sys.argv.index('--delay') + 1] == '60' and sys.argv[sys.argv.index('--attempts') + 1] == '6'\n"
         "assert '--require-quality' in sys.argv and '--require-archive' in sys.argv\n"
         "assert '--date' in sys.argv\n"
         "if '--root' not in sys.argv:\n"

@@ -66,6 +66,8 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     data = workflow('pages.yml')
     triggers = events(data)
     assert 'workflow_call' in triggers
+    assert triggers['workflow_call']['inputs']['expected_day'] == {'type': 'string', 'required': True}
+    assert data['env']['EXPECTED_DAY'] == '${{ inputs.expected_day }}'
     assert 'Auto Daily Report — Cloud Primary' not in triggers['workflow_run']['workflows']
     assert triggers['workflow_run']['types'] == ['completed']
     assert 'success' in data['jobs']['build']['if']
@@ -77,6 +79,9 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     assert "inputs.mode == 'publish'" in pages['if'] and "github.event_name == 'schedule'" in pages['if']
     assert "needs.primary.outputs.generated == 'true'" in pages['if']
     assert "steps.plan.outputs.generate" in cloud['primary']['outputs']['generated']
+    assert 'steps.plan.outputs.report_date' in cloud['primary']['outputs']['report_date']
+    assert pages['with']['expected_day'] == '${{ needs.primary.outputs.report_date }}'
+    assert 'report_date={today}' in next(s for s in cloud['primary']['steps'] if s.get('id') == 'plan')['run']
     assert pages['permissions'] == {'contents': 'read', 'pages': 'write', 'id-token': 'write'}
     steps = data['jobs']['build']['steps']
     checkout = next(s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
@@ -89,6 +94,9 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     assert '--base-url' in str(verify)
     assert '--require-quality' in str(verify)
     assert '--require-archive' in runs and '--require-archive' in str(verify)
+    for code in (runs, '\n'.join(s.get('run', '') for s in verify['steps'])):
+        assert '--date "${EXPECTED_DAY:-$REPORT_DATE}"' in code
+        assert '-n "$EXPECTED_DAY" ]]' in code and 'QUALITY_FLAG+=(--require-quality)' in code
     assert 'git push' not in str(data)
 
 

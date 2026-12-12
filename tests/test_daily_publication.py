@@ -47,6 +47,40 @@ def fixture_site(root):
     return root
 
 
+@pytest.mark.parametrize(('day', 'edition', 'requested'), [
+    ('2026-10-08', 'extended', None), (DATE, 'basic', 'extended'), (DATE, 'basic', None)])
+def test_waiting_for_current_deployment_reads_only_the_daily_identity(day, edition, requested):
+    from scripts.check_daily_publication import PublicationError, verify
+
+    class IdentityOnly:
+        def __init__(self, current_day, current_edition):
+            self.value = {'date': current_day, 'edition': current_edition}
+
+        def json(self, name):
+            assert name == 'daily-news/data.json'
+            return self.value
+
+    expected = None if requested else IdentityOnly(DATE, 'extended')
+    with pytest.raises(PublicationError, match='edition|date'):
+        verify(IdentityOnly(day, edition), DATE, expected=expected, expected_edition=requested)
+
+
+def test_delivery_wait_accepts_six_one_minute_checks_and_rejects_longer_delays(monkeypatch):
+    from scripts import check_daily_publication as check
+    delays = []
+    monkeypatch.setattr(check.time, 'sleep', delays.append)
+
+    def pending(*args):
+        raise check.PublicationError('still waiting for Pages')
+
+    monkeypatch.setattr(check, 'verify', pending)
+    args = ['--root', '.', '--date', DATE, '--attempts', '6', '--delay']
+    assert check.main([*args, '60']) == 1
+    assert delays == [60] * 5
+    with pytest.raises(SystemExit):
+        check.main([*args, '61'])
+
+
 def run_check(root=None, *extra):
     command = [sys.executable, str(SCRIPT), '--date', DATE, *extra]
     if root is not None:

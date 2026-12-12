@@ -29,7 +29,7 @@
 1. JST の日付を実行開始時に確定する。既に同日版がある場合の自動置換は基本版から拡張版への移行のみ。移行時には基本版の正規化URLを全件含み、1件以上の新規URLが必要。先に完成した拡張版、従来版、編集確認版を同日の自動処理で巻き戻さない。
 2. 日付別と最新の HTML、レポート JSON と API、ニュース一覧と [日次スナップショット](../public-pages/news/daily/)、検索、トップの表示を照合する。各版の識別子は `basic` と `extended`。従来版にラベルは付けない。
 3. [公開対象一覧](../scripts/daily_report_paths.json) 内の変更だけをコミットする。公開直前にも main を再確認し、日付変更・品質不合格・無関係な変更を検知したら停止する。push の競合時は勝者を確認し、必要な場合だけ一度再適用して再検証する。強制 push は行わない。別の発行処理が先に完了すると `PUBLICATION_SUPERSEDED` を記録する。
-4. Cloud Primary は [Pages](../.github/workflows/pages.yml) を `workflow_call` で直接呼び出し、配信内容の検証まで行う。Safety Net から起動したボットの push 後にも外部のイベントを待たずに進む。手動の preview と公開済み当日版を検知した定期実行ではデプロイを省略する。手動の publish は生成済みデータで再デプロイできる。通常の Windows からの push は main の更新を契機にデプロイする。配信コミット、実行ID、日付は [publication-revision.json](https://visionhub.jp/publication-revision.json) に記録される。
+4. Cloud Primary は [Pages](../.github/workflows/pages.yml) を `workflow_call` で直接呼び出す。生成時の対象日を渡し、ビルドと配信後の両方で日付と品質を検査する。Safety Net から起動したボットの push 後にも外部のイベントを待たずに進む。手動の preview と公開済み当日版を検知した定期実行ではデプロイを省略する。手動の publish は生成済みデータで再デプロイできる。通常の Windows からの push は main の更新を契機にデプロイする。Windows は本番の反映を60秒間隔で最大6回確認し、日付や版が異なる間は大きな検索データの再取得を省く。配信コミット、実行ID、日付は [publication-revision.json](https://visionhub.jp/publication-revision.json) に記録される。
 
 ## 確認と復旧
 

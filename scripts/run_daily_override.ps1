@@ -97,7 +97,8 @@ function Test-DailyPublication {
         $check += @("--root", $repo)
     }
     if ($Live) {
-        $check += @("--base-url", "https://visionhub.jp", "--attempts", "6", "--delay", "30")
+        # Allow five minutes for the Pages queue before handing off to Task Scheduler.
+        $check += @("--base-url", "https://visionhub.jp", "--attempts", "6", "--delay", "60")
     }
     $code = Invoke-LoggedCommand -FilePath $PythonPath -Arguments $check -Label "publication live=$Live"
     return ($code -eq 0)

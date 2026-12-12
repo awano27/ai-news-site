@@ -268,11 +268,19 @@ def verify_label(page, element, edition, label):
 def verify(source, expected_date, require_quality=False, expected=None, check_urls=False, require_archive=False,
            expected_edition=None):
     daily = source.json('daily-news/data.json')
+    # A deployment in progress often still serves the previous day or the
+    # basic edition. Retry that small object before fetching the search index.
+    require(isinstance(daily, dict) and daily.get('date') == expected_date, f'daily date does not match {expected_date}')
+    if expected:
+        expected_daily = expected.json('daily-news/data.json')
+        require(isinstance(expected_daily, dict) and expected_daily.get('edition') == daily.get('edition'),
+                'deployed edition differs from repository')
+    if expected_edition:
+        require(daily.get('edition') == expected_edition, f"expected {expected_edition} edition, found {daily.get('edition')}")
     report = source.json('presentations/auto_daily_report.json')
     api = source.json('public-pages/api/auto_daily_report/latest.json')
     snapshot = source.json(f'public-pages/news/daily/{expected_date}.json')
-    search = source.json('public-pages/news/search_index.json')
-    for label, data in [('daily', daily), ('report', report), ('report API', api), ('daily snapshot', snapshot)]:
+    for label, data in [('report', report), ('report API', api), ('daily snapshot', snapshot)]:
         require(isinstance(data, dict) and data.get('date') == expected_date, f'{label} date does not match {expected_date}')
     edition = verify_edition(daily, report, api, snapshot, expected_date, expected_edition)
     items = daily.get('items')
@@ -283,6 +291,7 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     require(snapshot.get('total') == len(snapshot_rows), 'daily snapshot total does not match items')
     require(set(snapshot_rows) == set(daily_rows), 'daily snapshot URL coverage does not match daily items')
     require(all(item.get('date') == expected_date for item in snapshot_rows.values()), 'daily snapshot item date mismatch')
+    search = source.json('public-pages/news/search_index.json')
     require(isinstance(search, list), 'search index must be an array')
     search_rows = rows_by_url([row for row in search if row.get('date') == expected_date and row.get('type') != 'slide'])
     require(set(daily_rows) <= set(search_rows), 'search index missing current-date daily URLs')
@@ -385,9 +394,7 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     if require_quality:
         require(plain(first.get('title')) in plain(homepage.elements.get('dailyHeadlines', '')), 'homepage rendered top headline text mismatch')
     if expected:
-        expected_daily = expected.json('daily-news/data.json')
         expected_report = expected.json('presentations/auto_daily_report.json')
-        require(expected_daily.get('edition') == edition, 'deployed edition differs from repository')
         require(daily.get('date') == expected_daily.get('date') and signature(items) == signature(expected_daily.get('items', [])), 'deployed daily content differs from expected repository data')
         expected_sections = report_sections(expected_report)
         require(report.get('date') == expected_report.get('date') and report.get('total') == expected_report.get('total'), 'deployed report count/date differs from expected repository data')
@@ -421,8 +428,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.root and not args.base_url:
         parser.error('provide --root, --base-url, or both to compare live content with the repository')
-    if not 1 <= args.attempts <= 6 or not 0 <= args.delay <= 30:
-        parser.error('attempts must be 1..6 and delay 0..30 seconds')
+    if not 1 <= args.attempts <= 6 or not 0 <= args.delay <= 60:
+        parser.error('attempts must be 1..6 and delay 0..60 seconds')
     source = Source(args.root, args.base_url)
     expected = Source(args.root) if args.root and args.base_url else None
     for attempt in range(args.attempts):
