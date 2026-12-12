@@ -1,109 +1,132 @@
 name: Auto Daily Report — Cloud Primary
+run-name: Daily report ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.mode == 'publish') && 'publish' || 'preview' }}
 
-# Primary scheduled attempt at 05:53 JST. GitHub cron can be delayed/skipped;
-# a schedule is not a 07:00 publication guarantee. Quality/configuration failures
-# remain failures and preserve the previous publication. A successful completion
-# explicitly triggers Pages via workflow_run, including GITHUB_TOKEN commits.
-# Local authorized overrides may later add private-vault X bookmarks.
-
+# Generate the public news edition on the standard Linux runner. A late run
+# may verify an existing edition, but must never replace it. Windows can add
+# the extended edition later. The cron is a requested time, not a deadline.
 on:
-  # Schedule paused 2026-11-22: provider preflight blocks every run until the
-  # repository variables NVIDIA_MODEL and NVIDIA_PRODUCTION_USE_CONFIRMED are set
-  # by the owner. The 08:00 JST local override publishes the daily edition.
-  # To resume, set both variables and restore the two lines below.
-  # schedule:
-  #   - cron: '53 20 * * *'  # JST 05:53 = UTC 20:53 (previous day)
-  workflow_dispatch: {}
+  schedule:
+    - cron: '53 20 * * *' # 05:53 JST the following day
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview never commits. Only main may publish.
+        type: choice
+        default: preview
+        options: [preview, publish]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: repo-push
+  group: daily-cloud-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   primary:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
     env:
       TZ: Asia/Tokyo
+      PYTHONUTF8: '1'
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.mode == 'publish') }}
+      MODEL_SHA256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 2
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: pip
-          cache-dependency-path: requirements-daily.txt
-
-      - name: Diagnose configuration before installing dependencies
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-          NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}
+      - name: Check JST date and publication priority before downloading the model
+        id: plan
         run: |
-          python -m src.auto_collect.provider_preflight --provider nvidia \
-            --output logs/auto_collect/provider_preflight.json
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          from src.auto_collect.editions import basic_plan, edition_day
+          today = edition_day()
+          needed = basic_plan(Path('.'), today)
+          publish = os.environ['PUBLISH'] == 'true'
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print(f'REPORT_DATE={today}', file=env)
+              print(f'QUALITY_ONLY={str(not needed and not publish).lower()}', file=env)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'generate={str(needed or not publish).lower()}', file=output)
+          print(f'JST date={today} | generation needed={needed} | publication enabled={publish}')
+          PY
+
+      - name: Verify the current winner without re-running generation
+        if: steps.plan.outputs.generate == 'false'
+        run: python scripts/check_daily_publication.py --root . --date "$REPORT_DATE" --require-quality --require-archive
 
       - name: Install deps
+        if: steps.plan.outputs.generate == 'true'
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-daily.txt
-          pip install -e .
+          python -m pip install -r requirements-daily.txt
+          if [ ! -f /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk || echo "::warning::Japanese OGP font unavailable"
+          fi
 
-      - name: Verify existing provider before collection
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-          NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}
-        run: |
-          python -m src.auto_collect.provider_preflight --provider nvidia --probe \
-            --output logs/auto_collect/provider_preflight.json
+      - name: Restore pinned public model
+        if: steps.plan.outputs.generate == 'true'
+        id: model
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/visionhub-model
+          key: visionhub-model-${{ env.MODEL_SHA256 }}
 
-      - name: Run pipeline (NVIDIA NIM)
+      - name: Generate Japanese summaries on the CPU runner
+        if: steps.plan.outputs.generate == 'true'
         env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-          NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}
-        run: |
-          python -m src.auto_collect.main --provider nvidia --force
+          LLM_MAX_RETRIES: '1'
+          LLM_MAX_TOTAL_WAIT_SEC: '45'
+        run: bash scripts/run_cloud_basic.sh
 
       - name: Link and verify daily publication before commit
+        if: steps.plan.outputs.generate == 'true' && env.QUALITY_ONLY != 'true'
         run: |
           python scripts/sync_daily_search.py --root .
           node scripts/build-homepage-latest.js
-          python scripts/check_daily_publication.py --root . --date "$(date +%F)" --require-quality
+          python scripts/check_daily_publication.py --root . --date "$REPORT_DATE" --require-quality --require-archive
 
-      - name: Commit & push
+      - name: Publish a basic edition only if it is still needed
+        if: steps.plan.outputs.generate == 'true' && env.PUBLISH == 'true' && env.QUALITY_ONLY == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          REPORT_DATE="$(date +%F)"
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
           python scripts/publish_daily_report.py \
-            --repo . \
-            --date "$REPORT_DATE" \
-            --require-quality \
-            --message "chore(report): cloud primary run $REPORT_DATE" \
-            --push
+            --repo . --date "$REPORT_DATE" --edition basic --require-quality \
+            --message "chore(report): basic edition $REPORT_DATE" --push
 
-      - name: Warn if local override missing for 2+ days
-        # Detects silent failure of the local 08:00 JST override (X bookmarks)
-        # by checking that at least one "local override" commit landed in the
-        # last 2 days. Surfaces a workflow warning in the Actions UI.
-        if: always()
+      - name: Check room for the 2.5 GB model in the included cache allowance
+        if: github.ref == 'refs/heads/main' && steps.model.outcome == 'success' && steps.model.outputs.cache-hit != 'true'
+        id: capacity
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          recent=$(git log --since="2 days ago" --grep="local override" --oneline | wc -l)
-          if [ "$recent" -eq 0 ]; then
-            echo "::warning::No 'local override' commit in the last 2 days — X bookmarks may be missing on visionhub.jp/daily-news/. Check Windows Task Scheduler 'visionhub-daily-news-override' on the user's PC."
-          else
-            echo "Local override healthy: $recent commit(s) in last 2 days"
+          if used=$(gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" --jq .active_caches_size_in_bytes) &&
+             [[ "$used" =~ ^[0-9]+$ ]] && (( used < 6500000000 )); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Save checksum-verified model only
+        if: steps.capacity.outputs.save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/visionhub-model
+          key: visionhub-model-${{ env.MODEL_SHA256 }}
 
       - name: Retain failure diagnostics without secrets
         if: failure()
@@ -115,5 +138,4 @@ jobs:
             logs/auto_collect/daily_candidate_*.json
             logs/auto_collect/provider_preflight.json
           if-no-files-found: warn
-          retention-days: 7
-
+          retention-days: 3

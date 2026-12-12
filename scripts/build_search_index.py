@@ -166,6 +166,10 @@ def normalize_daily_payload(data: object) -> dict:
                 provenance["source_item_count"] != len(items) + provenance["excluded_item_count"] + provenance["duplicate_item_count"]):
             raise ValueError("Snapshot capture count provenance is inconsistent")
     payload.update(provenance)
+    if "edition" in data:
+        if data["edition"] not in ("basic", "extended"):
+            raise ValueError("Unsupported daily edition")
+        payload["edition"] = data["edition"]
     if data.get("generated_iso"):
         payload["generated_iso"] = data["generated_iso"]
     # Carried so a judged X set can replace a richer same-day snapshot.

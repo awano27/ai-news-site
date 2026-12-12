@@ -2,7 +2,7 @@
 """
 Daily AI News Auto-Collector (Enhanced)
 Collects from RSS, HN, JP news, GitHub Trending, HuggingFace, Funding/M&A.
-Processes with an LLM (local Ollama by default; --provider nvidia for cloud)
+Processes with an LLM (local Ollama or runner-local llama.cpp)
 for summarization + evidence extraction.
 Outputs multi-section report to input/day/MMDD.txt.
 """
@@ -30,6 +30,9 @@ from .html_report import generate_html_report
 from .daily_news_page import generate_daily_news, log_publication_window_drops, within_publication_window
 from . import dedup as dedup_mod
 from .quality import filter_publishable, failure_reason
+from .editions import basic_candidates, edition_day, inherited_headlines, read_edition
+from .publication_priority import EDITIONS, should_publish
+from scripts.build_search_index import canonical_url
 
 
 def setup_logging():
@@ -54,7 +57,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="AI Daily News auto-collector")
     p.add_argument(
         "--provider",
-        choices=["ollama", "nvidia"],
+        choices=["ollama", "nvidia", "llama_cpp"],
         default="ollama",
         help="LLM provider for summarization (default: ollama / local)",
     )
@@ -63,7 +66,15 @@ def parse_args():
         action="store_true",
         help="Regenerate even if today's output already exists",
     )
-    return p.parse_args()
+    p.add_argument("--edition", choices=EDITIONS)
+    p.add_argument("--date", type=date.fromisoformat, help="Stop if the intended JST day has changed")
+    p.add_argument("--quality-only", action="store_true", help="Test basic inference without rendering or publishing")
+    args = p.parse_args()
+    if (args.provider == "llama_cpp") != (args.edition == "basic"):
+        p.error("The basic edition runs exclusively on the runner-local llama_cpp provider")
+    if args.quality_only and args.edition != "basic":
+        p.error("--quality-only is for basic edition previews")
+    return args
 
 
 def build_processor(provider_name: str) -> LLMProcessor:
@@ -87,46 +98,43 @@ def main():
     setup_logging()
     logger = logging.getLogger("auto_collect")
 
-    today = date.today()
+    edition = getattr(args, "edition", None)
+    basic = edition == "basic"
+    preview = getattr(args, "quality_only", False)
+    today = edition_day() if edition else date.today()
+    if getattr(args, "date", None) and args.date != today:
+        raise SystemExit("Publication date changed before collection")
+    inherited = []
+    if edition and not preview:
+        existing = read_edition(PROJECT_ROOT)
+        if not should_publish(existing, {"date": today.isoformat(), "edition": edition}):
+            logger.info("PUBLICATION_SUPERSEDED: no eligible %s update for %s", edition, today)
+            return
+        if edition == "extended":
+            inherited = inherited_headlines(existing, today)
     mmdd = today.strftime("%m%d")
     output_path = INPUT_DAY_DIR / f"{mmdd}.txt"
 
-    if output_path.exists() and not args.force:
+    if output_path.exists() and not args.force and not edition:
         logger.info(f"[Main] {output_path} already exists, skipping (use --force to override)")
         return
 
     logger.info(f"[Main] Starting enhanced auto-collection for {today} (provider={args.provider})")
 
-    # === Phase 1: Collect from all sources ===
-    articles = []
+    # Only the two public feed collectors are constructed in Actions.
+    def collect(collector, name):
+        try:
+            return collector().collect(today)
+        except Exception as error:
+            logger.error("[Main] %s failed: %s", name, error)
+            return []
 
-    # RSS feeds
-    try:
-        rss = RSSAutoCollector().collect(today)
-        articles.extend(rss)
-    except Exception as e:
-        logger.error(f"[Main] RSS failed: {e}")
-
-    # Hacker News
-    try:
-        hn = HNAutoCollector().collect(today)
-        articles.extend(hn)
-    except Exception as e:
-        logger.error(f"[Main] HN failed: {e}")
-
-    # Japanese news
-    try:
-        jp = JPCollector().collect(today)
-        articles.extend(jp)
-    except Exception as e:
-        logger.error(f"[Main] JP failed: {e}")
-
-    # arXiv preprints (cs.AI / cs.CL / cs.LG, last 28h)
-    try:
-        ax = ArxivCollector().collect(today)
-        articles.extend(ax)
-    except Exception as e:
-        logger.error(f"[Main] arXiv failed: {e}")
+    articles = collect(RSSAutoCollector, "RSS")
+    if not basic:
+        articles.extend(collect(HNAutoCollector, "HN"))
+    articles.extend(collect(JPCollector, "JP"))
+    if not basic:
+        articles.extend(collect(ArxivCollector, "arXiv"))
 
     # X bookmarks (Obsidian vault). Summarized and judged with the news provider below.
     # x_authoritative means this run read bookmarks and can filter them. A missing
@@ -134,41 +142,31 @@ def main():
     # already has X posts is kept. An empty window is also not authoritative.
     x_articles = []
     x_authoritative = False
-    try:
-        x_collector = XBookmarksCollector()
-        x_articles = x_collector.collect(today)
-        x_authoritative = bool(getattr(x_collector, "vault_available", bool(x_articles))) and bool(x_articles)
-    except Exception as e:
-        logger.error(f"[Main] X bookmarks failed: {e}")
-        x_articles = []
-        x_authoritative = False
+    if not basic:
+        try:
+            x_collector = XBookmarksCollector()
+            x_articles = x_collector.collect(today)
+            x_authoritative = bool(getattr(x_collector, "vault_available", bool(x_articles))) and bool(x_articles)
+        except Exception as e:
+            logger.error(f"[Main] X bookmarks failed: {e}")
 
     logger.info(f"[Main] Collected {len(articles)} raw articles + {len(x_articles)} X bookmarks")
     articles = deduplicate(articles)
     logger.info(f"[Main] {len(articles)} after dedup")
 
-    # GitHub Trending AI repos
-    github_raw = []
-    try:
-        github_raw = GitHubTrendingCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] GitHub Trending failed: {e}")
+    if basic:
+        articles = basic_candidates(articles, today)
+        logger.info("[Main] %d eligible public feed articles selected", len(articles))
+    if inherited:
+        # Preserve the morning copy and avoid paying the local inference cost twice.
+        inherited_urls = {canonical_url(item["url"]) for item in inherited}
+        articles = [a for a in articles if canonical_url(a.get("links", {}).get("official")) not in inherited_urls]
+        logger.info("[Main] Reusing %d verified basic headlines", len(inherited))
+    github_raw = [] if basic else collect(GitHubTrendingCollector, "GitHub Trending")
+    benchmark_raw = [] if basic else collect(BenchmarkCollector, "Benchmark")
+    funding_raw = [] if basic else collect(FundingCollector, "Funding")
 
-    # HuggingFace Trending Models
-    benchmark_raw = []
-    try:
-        benchmark_raw = BenchmarkCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] Benchmark failed: {e}")
-
-    # Funding / M&A
-    funding_raw = []
-    try:
-        funding_raw = FundingCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] Funding failed: {e}")
-
-    if not articles and not github_raw and not x_articles:
+    if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
                             "failure_reason": "collection_unavailable", "errors": ["No articles collected."]})
         logger.error("[Main] No headline, GitHub, or X bookmarks collected; aborting report generation")
@@ -192,7 +190,7 @@ def main():
         logger.error("[Main] Publication held: %s", reason)
         raise SystemExit(1)
 
-    processed = processor.process_batch(articles)
+    processed = inherited + processor.process_batch(articles)
     logger.info(f"[Main] Processed {len(processed)} news articles")
 
     github_processed = processor.process_github_repos(github_raw)
@@ -266,6 +264,13 @@ def main():
     kept, quality = filter_publishable(all_news, min_articles=3, min_sources=2)
     quality.update({"date": today.isoformat(), "provider": args.provider,
                     "model": getattr(getattr(processor.provider, "config", None), "model", "")})
+    if edition:
+        quality["edition"] = edition
+    if inherited:
+        quality["inherited_count"] = len(inherited)
+        if not inherited_urls < {canonical_url(item["url"]) for item in kept}:
+            quality["status"] = "failed"
+            quality["errors"].append("Extended edition must retain all basic articles and add new content")
     if quality["status"] != "passed":
         quality["failure_reason"] = failure_reason(all_news, quality)
         _quality_log(today, quality)
@@ -287,6 +292,12 @@ def main():
             quality["excluded_count"], quality["input_count"], detail,
         )
     _quality_log(today, quality)
+    if preview:
+        logger.info("[Main] Basic inference preview passed for %d articles, %d sources. No publication.",
+                    len(kept), len(quality["sources"]))
+        return
+    if edition and edition_day() != today:
+        raise SystemExit("JST date changed before rendering")
 
     # === Phase 3: Write multi-section report ===
     formatter = DayFileFormatter()
@@ -299,15 +310,17 @@ def main():
 
     # Model watch is supplementary: a vendor outage must not block the report,
     # the dashboard simply omits the panel when no snapshot exists.
-    try:
-        model_watch.collect(today)
-    except Exception as e:
-        logger.warning(f"[Main] Model watch failed (continuing): {e}")
+    if not basic:
+        try:
+            model_watch.collect(today)
+        except Exception as e:
+            logger.warning(f"[Main] Model watch failed (continuing): {e}")
 
     # Rendering and indexing are required stages. Never log-and-continue a
     # failed stage or rewrite historical dates through legacy mtime guessing.
     try:
-        html_path = generate_html_report(output_path)
+        metadata = {"edition": edition, "model": quality["model"]} if edition else {}
+        html_path = generate_html_report(output_path, **metadata)
         if not html_path:
             raise RuntimeError("HTML report not generated")
         dn_path = generate_daily_news(
@@ -321,7 +334,7 @@ def main():
             [sys.executable, "scripts/sync_daily_search.py", "--root", str(PROJECT_ROOT)],
             ["node", "scripts/build-homepage-latest.js"],
             [sys.executable, "scripts/check_daily_publication.py", "--root", str(PROJECT_ROOT),
-             "--date", today.isoformat(), "--require-quality"],
+             "--date", today.isoformat(), "--require-quality", "--require-archive"],
         ):
             subprocess.run(command, cwd=str(PROJECT_ROOT), check=True, timeout=120)
     except Exception as error:

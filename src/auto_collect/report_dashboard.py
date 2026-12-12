@@ -226,8 +226,11 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
          f"{lead['count']}件 / 全体の{round(lead['count'] * 100 / total)}%" if lead else ""),
         (f"{dash['primary']}<small>/{dash['total']}</small>", "一次情報・論文",
          f"最多ソース {dash['top_outlet']['name']} {dash['top_outlet']['count']}件"),
-        (str(dash["tools"]), "試せるツール", "GitHub・モデル（下段）"),
     ]
+    if dash["tools"]:
+        kpis.append((str(dash["tools"]), "ツールとモデル", "ページ下部で紹介"))
+    else:
+        kpis.append((str(sum(1 for t in dash["themes"] if t["count"])), "掲載テーマ数", "テーマごとに記事を絞り込み"))
     kpi_html = "".join(
         f'<div class="dk"><div class="dk-l">{_esc(l)}</div>'
         f'<div class="dk-n{" dk-n-text" if i == 1 else ""}">{n if i == 2 else _esc(n)}</div>'

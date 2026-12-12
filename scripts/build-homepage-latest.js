@@ -15,6 +15,7 @@ const AUTO_DAILY_JSON = path.join(ROOT, 'public-pages', 'api', 'auto_daily_repor
 const DAILY_LATEST_JSON = path.join(ROOT, 'public-pages', 'news', 'daily_latest.json'); // legacy fallback only
 
 const WEEKDAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
+const EDITION_LABELS = new Map([['basic', '基本版'], ['extended', '拡張版']]);
 const CATEGORY_LABELS = {
   business: 'BUSINESS · ビジネス',
   tools: 'TOOLS · ツール',
@@ -779,7 +780,8 @@ function buildSectionsFromAutoDaily() {
     if (!sections[k] || sections[k].length === 0) delete sections[k];
   }
 
-  return { sections, dailyDate: reportDate };
+  const edition = EDITION_LABELS.has(data.edition) ? data.edition : null;
+  return { sections, dailyDate: reportDate, edition };
 }
 
 function buildSections() {
@@ -833,6 +835,12 @@ function updateDailyBriefing() {
   html = replaceElementText(html, 'dailyReportDate', date || '未確認');
   html = replaceElementText(html, 'dailyReportStatus', date && date !== new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10) ? '（最新掲載分・本日分ではありません）' : '');
   html = replaceHrefById(html, 'dailyReportLink', reportUrl, 'daily report', false);
+  // The page clock replaces dailyReportStatus at runtime. Keep the edition
+  // with the report link and remove any previous label on a legacy edition.
+  const label = EDITION_LABELS.get(report.edition);
+  const badge = label ? `<span id="dailyReportEdition" style="white-space:nowrap;font-size:.85em;border-right:1px solid currentColor;padding-right:.75em">${label}</span>` : '';
+  html = html.replace(/(<a\b(?=[^>]*\bid=["']dailyReportLink["'])[^>]*>)(?:<span id="dailyReportEdition"[^>]*>[^<]*<\/span>)?/i,
+    (_, link) => link + badge);
   const archive = readJson(ARCHIVE_INDEX_JSON, []);
   const legacyDate = Array.isArray(archive) ? archive.map(x => x.date).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x || '')).sort().pop() : null;
   const dailyPath = path.join(ROOT, 'daily-news', 'data.json');
@@ -894,9 +902,15 @@ function main() {
   const daily = readJson(path.join(ROOT, 'daily-news/data.json'), {});
   if (daily.date && (!latestNews.dailyDate || daily.date > latestNews.dailyDate) &&
       Array.isArray(daily.items) && daily.items.length && daily.total === daily.items.length &&
-      publishedDate === daily.date) latestNews.dailyDate = daily.date;
+      publishedDate === daily.date) {
+    latestNews.dailyDate = daily.date;
+    latestNews.edition = publishedNews.dailyReportEdition;
+  }
+  // The morning preview and the enriched edition share a date. Only reuse
+  // sections from the same edition, including the legacy unmarked pair.
   if (publishedNews && latestNews.dailyDate &&
       publishedDate === latestNews.dailyDate &&
+      (publishedNews.dailyReportEdition ?? null) === (latestNews.edition ?? null) &&
       dataAgeDays(latestNews.dailyDate) <= MAX_DATA_AGE_DAYS_HARD &&
       publishedNews.sections && !Array.isArray(publishedNews.sections) &&
       Object.values(publishedNews.sections).every(Array.isArray) &&
@@ -911,6 +925,7 @@ function main() {
   const data = {
     generated_at: dailyGenerationTime(latestNews.dailyDate, slide.date),
     news_date: latestNews.dailyDate,
+    ...(latestNews.edition ? { dailyReportEdition: latestNews.edition } : {}),
     slide_date: slide.date,
     highlight: {
       category: '最新のスライド',

@@ -45,7 +45,7 @@ def generate_html(data: dict, canonical_url: str | None = None):
     )
 
 
-def generate_html_report(txt_path: Path = None):
+def generate_html_report(txt_path: Path = None, *, edition: str | None = None, model: str | None = None):
     """Main entry: parse txt and generate HTML + JSON outputs.
 
     Saves:
@@ -65,6 +65,8 @@ def generate_html_report(txt_path: Path = None):
 
     logger.info(f"[HTML] Generating report from {txt_path}")
     data = parse_daily_txt(txt_path)
+    if edition is not None:
+        data.update(edition=edition, model=model)
     latest_canonical = "https://visionhub.jp/presentations/auto_daily_report.html"
     html, report_data = generate_html(data, canonical_url=latest_canonical)
 

@@ -1,9 +1,11 @@
 """LLM provider abstraction for summarization.
 
-Both supported endpoints implement the OpenAI chat-completions schema, so a
+All supported endpoints implement the OpenAI chat-completions schema, so a
 single client class with different base_url / api_key / model values handles
-both:
+all three providers:
 
+  * llama_cpp (Actions runner, loopback only, public RSS inputs):
+      base_url = http://127.0.0.1:18089/v1
   * Ollama (local, free):
       base_url = http://127.0.0.1:11434/v1
       requires Ollama daemon running with OLLAMA_MODEL pulled
@@ -27,6 +29,20 @@ import requests
 from .config import OLLAMA_MODEL, OLLAMA_TIMEOUT, ollama_origin
 
 logger = logging.getLogger(__name__)
+
+# Only the short public-source summary is produced by the CPU runner. Source,
+# URL and publication time always come from the feed, never from the model.
+BASIC_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title_ja": {"type": "string", "maxLength": 90},
+        "summary": {"type": "string", "maxLength": 210},
+        "category": {"enum": ["AI Model", "Business", "Research", "Product", "Hardware"]},
+        "score": {"type": "integer", "minimum": 20, "maximum": 100},
+    },
+    "required": ["title_ja", "summary", "category", "score"],
+    "additionalProperties": False,
+}
 
 
 @dataclass
@@ -190,6 +206,11 @@ class LLMProvider:
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
         body = {"model": self.config.model, "messages": messages, "stream": False,
                 "max_tokens": max_tokens if max_tokens is not None else 2048}
+        if self.name == "llama_cpp":
+            body.update(temperature=0.2, seed=42, reasoning_effort="none")
+            if max_tokens is None:  # The startup health probe asks for a plain OK.
+                body.update(max_tokens=384, response_format={"type": "json_schema", "json_schema": {
+                    "name": "basic_article", "strict": True, "schema": BASIC_SCHEMA}})
         if self.config.model == "nvidia/nemotron-3-super-120b-a12b":
             body.update(reasoning_effort="none", temperature=1, top_p=0.95)
         headers = {"Content-Type": "application/json",
@@ -263,6 +284,10 @@ def make_provider(name: str = "ollama") -> LLMProvider:
             model=OLLAMA_MODEL,
             timeout=OLLAMA_TIMEOUT,
         )
+    elif name == "llama_cpp":
+        from .editions import BASIC_MODEL
+        cfg = ProviderConfig(name="llama_cpp", base_url="http://127.0.0.1:18089/v1",
+                             api_key="local", model=BASIC_MODEL, timeout=180)
     elif name == "nvidia":
         api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
         if not api_key:

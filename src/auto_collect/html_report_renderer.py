@@ -17,6 +17,7 @@ from . import dedup as _dedup
 from . import report_dashboard as _dash
 from .claim_evidence import render_evidence, require_valid_evidence
 from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
+from .publication_status import with_publication_status
 
 TEMPLATE_PATH = Path(__file__).parent / "report_template.html"
 
@@ -270,12 +271,10 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     )
 
     # Read template
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    status = Path(__file__).with_name("publication_status.html").read_text(encoding="utf-8").strip()
-    template = (template.replace("{{PUBLICATION_STATUS}}", status)
-                .replace("{{LATEST_PATH}}", "/presentations/auto_daily_report.html")
-                .replace("{{GENERATED_ISO}}", generated.isoformat())
-                .replace("{{GENERATED_AT}}", generated.strftime("%Y-%m-%d %H:%M")))
+    edition = data.get("edition")
+    model = data.get("model")
+    template = with_publication_status(TEMPLATE_PATH.read_text(encoding="utf-8"),
+                                       "/presentations/auto_daily_report.html", generated, edition)
 
     now = generated.strftime("%Y-%m-%d %H:%M JST")
 
@@ -333,6 +332,16 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
         "trend": report_data["trend"],
         "dashboard": dashboard,
     }
+    if edition is not None:
+        report_data.update(edition=edition, model=model)
+        chart_payload.update(edition=edition, model=model)
+
+    outlets = dict.fromkeys(item["source"] for group in (headlines, funding, github, models)
+                            for item in group if item.get("source"))
+    credits = "出典　" + " / ".join(_esc(source) for source in outlets) if outlets else ""
+    if edition and model:
+        model_label = "追加分の要約モデル" if edition == "extended" else "要約モデル"
+        credits += f"<br>{model_label}　{_esc(model)}"
 
     # Replace placeholders in template
     html = template
@@ -347,6 +356,7 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     html = html.replace("{{CAT_TAGS}}", cat_tags)
     html = html.replace("{{HEADLINES}}", headlines_html)
     html = html.replace("{{NOW}}", now)
+    html = html.replace("{{REPORT_CREDITS}}", credits)
     html = html.replace("{{NAV_FUNDING}}", '<a href="#funding">マーケット</a>' if funding else "")
     html = html.replace("{{NAV_GITHUB}}", '<a href="#github">GitHub</a>' if github else "")
     html = html.replace("{{NAV_MODELS}}", '<a href="#models">モデル</a>' if models else "")
@@ -355,7 +365,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     html = html.replace("{{MODELS_SECTION}}", models_section)
     html = html.replace("{{TOP3_SECTION}}", top3_html)
     html = html.replace("{{HL_COUNT}}", str(len(headlines)))
-    watch = _dash.load_watch(report_date)
+    watch = None if edition == "basic" else _dash.load_watch(report_date)
+    html = html.replace("{{NAV_WATCH}}", '<a href="#model-watch">モデル監視</a>' if watch else "")
     html = html.replace("{{DASHBOARD}}", _dash.render_dashboard(dashboard, watch))
     html = html.replace("{{BRIEF}}", _esc(_dash.brief_sentence(dashboard, watch)))
     html = html.replace(

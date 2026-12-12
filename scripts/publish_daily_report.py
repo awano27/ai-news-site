@@ -12,11 +12,61 @@ from pathlib import Path
 from typing import Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.auto_collect.publication_priority import prefer_existing
+from scripts.build_search_index import canonical_url
+from src.auto_collect.editions import edition_day
+from src.auto_collect.publication_priority import EDITIONS, prefer_existing, should_publish
 
 
 MANIFEST_PATH = Path(__file__).with_name("daily_report_paths.json")
 MANIFEST_REPO_PATH = "scripts/daily_report_paths.json"
+DAILY_DATA = "daily-news/data.json"
+
+
+def _check_day(report_date: date, edition: str | None) -> None:
+    if edition is not None and report_date != edition_day():
+        raise ValueError("named publication date is not today in JST; regenerate for the current day")
+
+
+def _daily_data(repo: Path, ref: str | None = None) -> dict:
+    raw = (_git(repo, ("show", f"{ref}:{DAILY_DATA}")).stdout if ref
+           else (repo / DAILY_DATA).read_text(encoding="utf-8"))
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise ValueError(f"invalid {DAILY_DATA} in {ref or 'candidate'}")
+    return data
+
+
+def _urls(data: dict) -> set[str]:
+    urls = set()
+    for item in data["items"]:
+        url = canonical_url(item.get("url")) if isinstance(item, dict) else None
+        if not url:
+            raise ValueError("invalid article URL while checking basic edition coverage")
+        urls.add(url)
+    return urls
+
+
+def _superseded(existing: dict, candidate: dict, report_date: date, edition: str | None) -> bool:
+    """Apply one decision to every artifact, before staging and on a push race."""
+    if edition is None:
+        if "edition" in existing or "edition" in candidate:
+            raise ValueError("publication of named editions requires --edition and --require-quality")
+        keep = prefer_existing(existing, candidate)
+    else:
+        _check_day(report_date, edition)
+        if candidate.get("date") != report_date.isoformat() or candidate.get("edition") != edition:
+            raise ValueError(f"{DAILY_DATA} does not match --date and --edition")
+        keep = not should_publish(existing, candidate)
+        if not keep and existing["date"] == candidate["date"]:
+            basic_urls, extended_urls = _urls(existing), _urls(candidate)
+            missing = basic_urls - extended_urls
+            if missing:
+                raise ValueError(f"extended edition lost {len(missing)} basic URLs; regenerate from current main")
+            if not extended_urls - basic_urls:
+                raise ValueError("extended edition must add new articles to the basic edition")
+    if keep:
+        print(f"PUBLICATION_SUPERSEDED: retaining {existing['date']} {existing.get('edition', 'legacy')} bundle")
+    return keep
 
 
 @functools.lru_cache(maxsize=None)
@@ -189,7 +239,7 @@ def _head_commit_paths(repo: Path) -> tuple[str, ...]:
 def _check_daily_publication(repo: Path, report_date: date) -> list[str]:
     check = subprocess.run(
         [sys.executable, str(Path(__file__).with_name("check_daily_publication.py")),
-         "--root", str(repo), "--date", report_date.isoformat(), "--require-quality"],
+         "--root", str(repo), "--date", report_date.isoformat(), "--require-quality", "--require-archive"],
         text=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         timeout=120,
     )
@@ -210,11 +260,23 @@ def _strict_bundle_errors(repo: Path, report_date: date, changed_paths: Sequence
     return _check_daily_publication(repo, report_date)
 
 
-def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_quality: bool = False) -> int:
-    # The pipeline runs for 30-50 minutes between the morning fast-forward and this
-    # push, and the cloud archive job, slide publishes and bot JSON commits land on
-    # origin/main inside that window several mornings a week. The rejected bundle
-    # is replayed once onto the new tip and validated again; it is never force-pushed.
+def _only_basic_bundle_overlaps(repo: Path) -> bool:
+    """Allow automatic conflict resolution only against the competing basic commit.
+
+    A basic edition might already have been present at generation time. In that
+    case the later conflict could be an operator's change to a shared file such
+    as index.html. Leave those conflicts to a fresh run on the updated branch.
+    """
+    log = ("rev-list", "--max-count=2", "HEAD..origin/main", "--")
+    overlapping = _git(repo, (*log, *_head_commit_paths(repo))).stdout.splitlines()
+    return len(overlapping) == 1 and overlapping == _git(repo, (*log, DAILY_DATA)).stdout.splitlines()
+
+
+def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_quality: bool = False,
+                                edition: str | None = None) -> int:
+    # Archive jobs and slide publishing can advance main during generation.
+    # Replay once onto the new tip and validate again. Never force-push.
+    _check_day(report_date, edition)
     initial_push = _git(repo, ("push", "origin", "HEAD:main"), check=False)
     if initial_push.returncode == 0:
         return 0
@@ -222,32 +284,22 @@ def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_qualit
     if fetch.returncode != 0:
         print(fetch.stderr.strip() or "git fetch origin main failed", file=sys.stderr)
         return 1
-    # Compare complete bundles before replay: rebase's "theirs" alone would
-    # allow a delayed cloud run to erase a local publication's curated X posts.
-    protected_paths = []
-    try:
-        remote_data = _git(repo, ("show", "origin/main:daily-news/data.json"), check=False)
-        local_data = _git(repo, ("show", "HEAD:daily-news/data.json"), check=False)
-        if remote_data.returncode == 0 and local_data.returncode == 0:
-            existing = json.loads(remote_data.stdout)
-            candidate = json.loads(local_data.stdout)
-            if prefer_existing(existing, candidate):
-                protected_paths = ["daily-news/index.html", "daily-news/data.json"]
-                # Preserve the matching archive too when replay touches that date.
-                archive = f"daily-news/archive/{existing['date']}.html"
-                if archive in _head_commit_paths(repo):
-                    protected_paths.append(archive)
-    except (KeyError, TypeError, ValueError) as error:
-        print(f"daily-news priority validation failed: {error}", file=sys.stderr)
-        return 1
-    rebase = _git(repo, ("rebase", "-X", "theirs", "origin/main"), check=False)
+    # A losing replay must not publish stale report, homepage or search files
+    # alongside the winning timeline. Preserve the local commit for inspection.
+    existing = _daily_data(repo, "origin/main")
+    candidate = _daily_data(repo, "HEAD")
+    if _superseded(existing, candidate, report_date, edition):
+        return 0
+    # Only a direct upgrade may resolve generated-content conflicts in favour
+    # of the candidate. For an independent edit, stop and regenerate on conflict.
+    upgrade = existing["date"] == candidate["date"] and existing.get("edition") == "basic"
+    resolve = edition is None or (upgrade and _only_basic_bundle_overlaps(repo))
+    strategy = ("-X", "theirs") if resolve else ()
+    rebase = _git(repo, ("rebase", *strategy, "origin/main"), check=False)
     if rebase.returncode != 0:
         _git(repo, ("rebase", "--abort"), check=False)
         print(rebase.stderr.strip() or "git rebase origin/main failed", file=sys.stderr)
         return 1
-    if protected_paths:
-        _git(repo, ("restore", "--source=origin/main", "--staged", "--worktree", "--", *protected_paths))
-        _git(repo, ("commit", "--amend", "--no-edit", "--allow-empty"))
     try:
         rebased_manifest = _load_manifest_from_head(repo, report_date)
         rebased_paths = _head_commit_paths(repo)
@@ -256,16 +308,16 @@ def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_qualit
         print(f"post-rebase publication validation failed: {error}", file=sys.stderr)
         return 1
     if not rebased_paths:
-        if protected_paths:
-            print("daily-news publication already superseded by remote priority bundle")
-            return 0
         print("post-rebase publication commit has no changed paths", file=sys.stderr)
         return 1
+    if edition is not None and _daily_data(repo, "HEAD") != candidate:
+        errors.append("replay changed daily edition data; regenerate from current main")
     if not errors and require_quality:
         errors = _strict_bundle_errors(repo, report_date, rebased_paths)
     if errors:
         print("post-rebase publication rejected:\n" + "\n".join(errors), file=sys.stderr)
         return 1
+    _check_day(report_date, edition)
     retry = _git(repo, ("push", "origin", "HEAD:main"), check=False)
     if retry.returncode != 0:
         print(retry.stderr.strip() or "git push retry failed", file=sys.stderr)
@@ -274,12 +326,24 @@ def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_qualit
 
 
 def publish(repo: Path, report_date: date, message: str, *, push: bool = False,
-            require_quality: bool = False) -> int:
+            require_quality: bool = False, edition: str | None = None) -> int:
     try:
+        if edition is not None and not require_quality:
+            raise ValueError("--edition requires --require-quality")
         manifest = _load_manifest_from_head(repo, report_date)
         changed_paths = _changed_paths(repo, manifest)
         errors = validate_changes(repo, manifest, changed_paths=changed_paths)
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        if not errors:
+            candidate = _daily_data(repo)
+            if _superseded(_daily_data(repo, "HEAD"), candidate, report_date, edition):
+                return 0
+            if push and edition is not None:
+                # Generation can take an hour. Avoid even attempting a push
+                # when the winner landed while this candidate was in flight.
+                _git(repo, ("fetch", "origin", "main"))
+                if _superseded(_daily_data(repo, "origin/main"), candidate, report_date, edition):
+                    return 0
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(str(error), file=sys.stderr)
         return 1
     if errors:
@@ -293,6 +357,9 @@ def publish(repo: Path, report_date: date, message: str, *, push: bool = False,
             return 1
     if not changed_paths:
         print("no manifest paths have changed", file=sys.stderr)
+        return 1
+    if edition is not None and report_date != edition_day():
+        print("JST date changed during validation; regenerate before committing", file=sys.stderr)
         return 1
     _git(repo, ("add", "-f", "--", *changed_paths))
     cached_paths = _cached_paths(repo)
@@ -309,7 +376,11 @@ def publish(repo: Path, report_date: date, message: str, *, push: bool = False,
         return 1
     if not push:
         return 0
-    return _push_with_one_rebase_retry(repo, report_date, require_quality=require_quality)
+    try:
+        return _push_with_one_rebase_retry(repo, report_date, require_quality=require_quality, edition=edition)
+    except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"publication stopped: {error}", file=sys.stderr)
+        return 1
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -317,6 +388,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--message", required=True)
+    parser.add_argument("--edition", choices=EDITIONS, help="Require today's JST edition and enforce publication order")
     parser.add_argument("--push", action="store_true")
     parser.add_argument("--require-quality", action="store_true", help="Validate the full Japanese/search bundle before commit and again after any race rebase")
     return parser.parse_args(argv)
@@ -324,7 +396,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    return publish(args.repo.resolve(), args.date, args.message, push=args.push, require_quality=args.require_quality)
+    return publish(args.repo.resolve(), args.date, args.message, push=args.push,
+                   require_quality=args.require_quality, edition=args.edition)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ from typing import Dict, List, Optional
 
 from .config import PROJECT_ROOT, X_LOOKBACK_HOURS
 from .publication_priority import prefer_existing
+from .publication_status import with_publication_status
 from .reviewed_summaries import apply_reviewed_summary
 from .content_integrity import apply_financial_integrity
 from .claim_evidence import render_evidence, require_valid_evidence
@@ -122,6 +123,7 @@ def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
         out.append({
             "type": "news",
             "processing_status": a.get("processing_status", "unverified"),
+            **({"summary_model": a["summary_model"]} if a.get("summary_model") else {}),
             "published_at": a.get("published_at") or a.get("date") or "",
             "title": title,
             "url": url,
@@ -406,6 +408,8 @@ def generate_daily_news(
 
     if quality is not None:
         report_data["quality"] = dict(quality)
+        if quality.get("edition") is not None:
+            report_data["edition"] = quality["edition"]
     # True only when this run read X bookmarks and judged them. A cloud run
     # with no vault leaves the flag unset so a richer same-day bundle survives.
     if x_authoritative:
@@ -419,19 +423,27 @@ def generate_daily_news(
             logger.info("[daily-news] preserving newer or richer X publication")
             return DAILY_NEWS_DIR / "index.html"
 
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    status = Path(__file__).with_name("publication_status.html").read_text(encoding="utf-8").strip()
-    template = (template.replace("{{PUBLICATION_STATUS}}", status)
-                .replace("{{LATEST_PATH}}", "/daily-news/")
-                .replace("{{GENERATED_ISO}}", generated.isoformat())
-                .replace("{{GENERATED_AT}}", generated.strftime("%Y-%m-%d %H:%M")))
+    template = with_publication_status(TEMPLATE_PATH.read_text(encoding="utf-8"),
+                                       "/daily-news/", generated, report_data.get("edition"))
+    lead = "AIニュースと運営者が選んだX投稿" if x_count else "AIニュース"
+    lead += "を出典と日本語の要約付きで掲載しています。"
+    breakdown = f" (X {x_count}件 / 記事 {news_count}件)" if x_count else ""
+    if x_count:
+        distribution = (("記事", news_count), ("X投稿", x_count))
+    else:
+        distribution = (("情報源", len(source_counts)),)
+    metrics = "".join(
+        f'<div class="metric"><div class="metric-num">{count}</div><div class="metric-label">{name}</div></div>'
+        for name, count in distribution
+    )
     timeline_html = _render_timeline(timeline) or '<div class="empty">掲載項目はありません</div>'
 
     html_out = (template
                 .replace("{{REPORT_DATE}}", report_date)
                 .replace("{{TOTAL}}", str(total))
-                .replace("{{NEWS_COUNT}}", str(news_count))
-                .replace("{{X_COUNT}}", str(x_count))
+                .replace("{{FEED_LEAD}}", lead)
+                .replace("{{FEED_BREAKDOWN}}", breakdown)
+                .replace("{{FEED_METRICS}}", metrics)
                 .replace("{{HIGH_COUNT}}", str(high_count))
                 .replace("{{TAB_BUTTONS}}", _build_tab_buttons(category_counts))
                 .replace("{{TIMELINE_HTML}}", timeline_html)

@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+
+import pytest
 
 from scripts import publish_daily_report
 from scripts.publish_daily_report import load_manifest, validate_changes
@@ -27,7 +29,7 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
     )
 
 
-def create_repo(tmp_path: Path, *, include_optional: bool = False) -> tuple[Path, object]:
+def create_repo(tmp_path: Path, *, include_optional: bool = False, initial_daily=None) -> tuple[Path, object]:
     repo = tmp_path / "daily-report-repo"
     repo.mkdir()
     git(repo, "init")
@@ -42,7 +44,7 @@ def create_repo(tmp_path: Path, *, include_optional: bool = False) -> tuple[Path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"baseline {relative_path}\n", encoding="utf-8")
     (repo / "daily-news/data.json").write_text(
-        json.dumps({"date": REPORT_DATE.isoformat(), "items": []}), encoding="utf-8"
+        json.dumps(initial_daily or {"date": REPORT_DATE.isoformat(), "items": []}), encoding="utf-8"
     )
     if include_optional:
         for relative_path in manifest.optional:
@@ -398,3 +400,206 @@ def test_strict_push_keeps_remote_untouched_when_the_rebased_bundle_fails_qualit
     assert result == 1
     assert "post-rebase publication rejected" in capsys.readouterr().err
     assert remote_log(tmp_path, origin) == ["feat(slides): publish day slide", "baseline"]
+
+
+def edition_data(edition, *, day=REPORT_DATE, urls=("https://example.org/story",)):
+    return {"date": day.isoformat(), "edition": edition,
+            "items": [{"type": "news", "url": url} for url in urls]}
+
+
+def write_edition(repo, edition, **kwargs):
+    data = edition_data(edition, **kwargs)
+    (repo / "daily-news/data.json").write_text(json.dumps(data), encoding="utf-8")
+    (repo / "presentations/auto_daily_report.html").write_text(edition, encoding="utf-8")
+    (repo / "input/day/0718.txt").write_text(edition, encoding="utf-8")
+
+
+@pytest.fixture
+def publication_day(monkeypatch):
+    monkeypatch.setattr(publish_daily_report, "edition_day", lambda: REPORT_DATE)
+    # Fixtures have synthetic HTML. Real rendering validation runs separately.
+    monkeypatch.setattr(publish_daily_report, "_check_daily_publication", lambda *_: [])
+
+
+def test_strict_checker_requires_archive(monkeypatch, tmp_path):
+    def run(args, **kwargs):
+        assert "--require-archive" in args and "--require-quality" in args
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert publish_daily_report._check_daily_publication(tmp_path, REPORT_DATE) == []
+
+
+def test_named_cli_publishes_once_to_a_local_bare_origin(publication_day, tmp_path, capsys):
+    repo, _ = create_repo(tmp_path, initial_daily=edition_data("extended", day=REPORT_DATE - timedelta(days=1)))
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "origin", "HEAD:main")
+    write_edition(repo, "basic")
+    args = ["--repo", str(repo), "--date", REPORT_DATE.isoformat(), "--message", "daily basic",
+            "--edition", "basic", "--require-quality", "--push"]
+    assert publish_daily_report.main(args) == 0
+    assert publish_daily_report.main(args) == 0
+    assert "PUBLICATION_SUPERSEDED" in capsys.readouterr().out
+    assert remote_log(tmp_path, origin) == ["daily basic", "baseline"]
+
+
+@pytest.mark.parametrize("declared,actual,day,strict", [
+    ("basic", "extended", REPORT_DATE, True),
+    ("extended", "extended", REPORT_DATE - timedelta(days=1), True),
+    ("extended", "extended", REPORT_DATE, False),
+    (None, "basic", REPORT_DATE, True),
+    ("unsupported", "unsupported", REPORT_DATE, True),
+])
+def test_named_publication_rejects_wrong_identity_before_staging(
+    publication_day, tmp_path, declared, actual, day, strict,
+):
+    repo, _ = create_repo(tmp_path)
+    write_edition(repo, actual, day=day)
+    before = git(repo, "rev-parse", "HEAD").stdout
+    result = publish_daily_report.publish(repo, REPORT_DATE, "report", require_quality=strict, edition=declared)
+    assert result == 1
+    assert git(repo, "rev-parse", "HEAD").stdout == before
+    assert not git(repo, "diff", "--cached", "--name-only").stdout
+
+
+@pytest.mark.parametrize("incumbent", [None, "extended", "basic", "editorial"])
+def test_basic_never_replaces_same_day_checkout(publication_day, tmp_path, capsys, incumbent):
+    repo, _ = create_repo(tmp_path, initial_daily=edition_data(incumbent) if incumbent else None)
+    write_edition(repo, "basic")
+    before = git(repo, "rev-parse", "HEAD").stdout
+    # No remote exists. An unnecessary fetch or push would fail this test.
+    result = publish_daily_report.publish(repo, REPORT_DATE, "report", edition="basic", require_quality=True, push=True)
+    assert result == 0 and "PUBLICATION_SUPERSEDED" in capsys.readouterr().out
+    assert git(repo, "rev-parse", "HEAD").stdout == before
+    assert not git(repo, "diff", "--cached", "--name-only").stdout
+
+
+def test_legacy_client_cannot_erase_an_explicit_edition(publication_day, tmp_path):
+    repo, _ = create_repo(tmp_path, initial_daily=edition_data("extended"))
+    (repo / "daily-news/data.json").write_text(json.dumps({"date": REPORT_DATE.isoformat(), "items": []}))
+    before = git(repo, "rev-parse", "HEAD").stdout
+    result = publish_daily_report.publish(repo, REPORT_DATE, "legacy")
+    assert result == 1 and git(repo, "rev-parse", "HEAD").stdout == before
+
+
+def test_upgrade_requires_all_basic_urls_but_ignores_tracking(publication_day, tmp_path, capsys):
+    basic = edition_data("basic", urls=("https://example.org/story?utm_source=rss", "https://example.org/two"))
+    repo, _ = create_repo(tmp_path, initial_daily=basic)
+    write_edition(repo, "extended")
+    assert publish_daily_report.publish(repo, REPORT_DATE, "bad", edition="extended", require_quality=True) == 1
+    assert "regenerate" in capsys.readouterr().err
+    assert not git(repo, "diff", "--cached", "--name-only").stdout
+    write_edition(repo, "extended", urls=("https://EXAMPLE.org/story", "https://example.org/two#overview"))
+    assert publish_daily_report.publish(repo, REPORT_DATE, "duplicate", edition="extended", require_quality=True) == 1
+    assert "new" in capsys.readouterr().err
+    write_edition(repo, "extended", urls=("https://EXAMPLE.org/story", "https://example.org/two#overview",
+                                          "https://example.org/more"))
+    assert publish_daily_report.publish(repo, REPORT_DATE, "good", edition="extended", require_quality=True) == 0
+    assert git(repo, "log", "-1", "--format=%s").stdout.strip() == "good"
+
+
+def race_origin(tmp_path):
+    repo, _ = create_repo(tmp_path, initial_daily=edition_data("extended", day=REPORT_DATE - timedelta(days=1)))
+    origin = create_remote_with_unrelated_commit(tmp_path, repo)
+    writer = tmp_path / "slide-writer"
+    return repo, origin, writer
+
+
+def stage_winner(writer, edition):
+    write_edition(writer, edition)
+    git(writer, "commit", "-am", "winning publication")
+
+
+def record_pushes(monkeypatch, writer=None):
+    calls = []
+    invoke = publish_daily_report._git
+    def intercept(repo, args, *, check=True):
+        if args[0] == "push":
+            calls.append(args)
+            if writer and len(calls) == 1:
+                git(writer, "push", "origin", "main")
+        return invoke(repo, args, check=check)
+    monkeypatch.setattr(publish_daily_report, "_git", intercept)
+    return calls
+
+
+@pytest.mark.parametrize("remote_edition,candidate,arrives_during_push", [
+    ("extended", "basic", False),
+    ("extended", "basic", True),
+    ("basic", "basic", True),
+    ("extended", "extended", True),
+])
+def test_superseded_publisher_never_replays_any_losing_artifact(
+    publication_day, monkeypatch, tmp_path, capsys, remote_edition, candidate, arrives_during_push,
+):
+    repo, origin, writer = race_origin(tmp_path)
+    stage_winner(writer, remote_edition)
+    if not arrives_during_push:
+        git(writer, "push", "origin", "main")
+    calls = record_pushes(monkeypatch, writer if arrives_during_push else None)
+    write_edition(repo, candidate)
+    (repo / "index.html").write_text("must not leak into the winning bundle")
+    result = publish_daily_report.publish(repo, REPORT_DATE, "loser", edition=candidate, push=True, require_quality=True)
+    assert result == 0 and "PUBLICATION_SUPERSEDED" in capsys.readouterr().out
+    assert len(calls) == int(arrives_during_push)
+    assert git(origin, "rev-parse", "main").stdout == git(writer, "rev-parse", "HEAD").stdout
+    assert (repo / "index.html").read_text() == "must not leak into the winning bundle"
+
+
+@pytest.mark.parametrize("retains_basic", [False, True])
+def test_advanced_basic_is_covered_before_extended_replay(
+    publication_day, monkeypatch, tmp_path, capsys, retains_basic,
+):
+    repo, origin, writer = race_origin(tmp_path)
+    stage_winner(writer, "basic")
+    calls = record_pushes(monkeypatch, writer)
+    urls = ["https://example.org/more"]
+    if retains_basic:
+        urls.append("https://example.org/story?utm_source=local")
+    write_edition(repo, "extended", urls=urls)
+    result = publish_daily_report.publish(repo, REPORT_DATE, "extended", edition="extended", push=True, require_quality=True)
+    if retains_basic:
+        assert result == 0 and len(calls) == 2
+        assert remote_log(tmp_path, origin)[:2] == ["extended", "winning publication"]
+        assert git(origin, "show", "main:presentations/auto_daily_report.html").stdout == "extended"
+        assert json.loads(git(origin, "show", "main:daily-news/data.json").stdout) == edition_data("extended", urls=urls)
+        assert "slide" in git(origin, "show", "main:presentations/day_slides/day_slide_2026_07_18.html").stdout
+    else:
+        assert result == 1 and "regenerate" in capsys.readouterr().err
+        assert len(calls) == 1 and remote_log(tmp_path, origin)[0] == "winning publication"
+
+
+@pytest.mark.parametrize("rollover_at", [1, 2])
+def test_jst_midnight_during_validation_blocks_the_next_push(
+    publication_day, monkeypatch, tmp_path, rollover_at,
+):
+    repo, origin, _ = race_origin(tmp_path)
+    write_edition(repo, "basic")
+    calls = record_pushes(monkeypatch)
+    checks = []
+    def validate(*args):
+        checks.append(args)
+        if len(checks) == rollover_at:
+            monkeypatch.setattr(publish_daily_report, "edition_day", lambda: REPORT_DATE + timedelta(days=1))
+        return []
+    monkeypatch.setattr(publish_daily_report, "_check_daily_publication", validate)
+    result = publish_daily_report.publish(repo, REPORT_DATE, "report", edition="basic", push=True, require_quality=True)
+    assert result == 1 and len(checks) == rollover_at and len(calls) == rollover_at - 1
+    assert remote_log(tmp_path, origin) == ["feat(slides): publish day slide", "baseline"]
+
+
+def test_upgrade_does_not_discard_an_independent_homepage_edit(publication_day, tmp_path):
+    repo, _ = create_repo(tmp_path, initial_daily=edition_data("basic"))
+    origin = create_remote_with_unrelated_commit(tmp_path, repo)
+    writer = tmp_path / "slide-writer"
+    (writer / "index.html").write_text("operator's new home page")
+    git(writer, "commit", "-am", "operator edit")
+    git(writer, "push", "origin", "main")
+    write_edition(repo, "extended", urls=("https://example.org/story", "https://example.org/more"))
+    (repo / "index.html").write_text("stale generated home page")
+    result = publish_daily_report.publish(repo, REPORT_DATE, "extended", edition="extended", push=True, require_quality=True)
+    assert result == 1
+    assert git(origin, "show", "main:index.html").stdout == "operator's new home page"
+    assert (repo / "index.html").read_text() == "stale generated home page"
+    assert not git(repo, "status", "--porcelain").stdout
