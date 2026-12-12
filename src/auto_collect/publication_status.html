@@ -1,0 +1,38 @@
+<div class="publication-status">
+  <strong id="edition">対象日 {{REPORT_DATE}}</strong>
+  <span>更新 <time id="generated-at" datetime="{{GENERATED_ISO}}">{{GENERATED_AT}} JST</time><span id="elapsed"></span></span>
+  <a id="latest-edition" data-path="{{LATEST_PATH}}" hidden>最新版を確認 →</a>
+</div>
+<script>
+(function () {
+  const edition = document.getElementById('edition');
+  const stamp = document.getElementById('generated-at');
+  const elapsed = document.getElementById('elapsed');
+  const latest = document.getElementById('latest-edition');
+  const archived = /\/(?:daily_reports|daily-news\/archive)\//.test(location.pathname);
+  const date = document.querySelector('meta[name="report:date"]')?.content || '';
+  const day = Date.parse(date + 'T00:00:00Z');
+  const validDay = Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === date;
+  const generated = /(?:Z|[+-]\d\d:\d\d)$/.test(stamp.dateTime) ? Date.parse(stamp.dateTime) : NaN;
+  if (archived) {
+    latest.href = latest.dataset.path;
+    latest.hidden = false;
+  }
+  function refresh() {
+    const now = Date.now();
+    const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+    const label = !validDay ? '対象日不明' : date === today ? '本日分' : date < today ? '過去号' : '対象日が未来です';
+    edition.textContent = (archived ? 'アーカイブ · ' : '') + label + (validDay ? ' ' + date : '');
+    if (!Number.isFinite(generated) || generated > now) {
+      elapsed.textContent = '（経過時間不明）';
+      if (!Number.isFinite(generated)) stamp.textContent = '時刻不明';
+      return;
+    }
+    const minutes = Math.floor((now - generated) / 60000);
+    const age = minutes < 1 ? '1分未満' : minutes < 60 ? minutes + '分' : Math.floor(minutes / 60) + '時間';
+    elapsed.textContent = '（更新から' + age + '）';
+  }
+  refresh();
+  setInterval(refresh, 60000);
+})();
+</script>

@@ -14,7 +14,7 @@ def get_template_string() -> str:
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }}</title>
-    <meta name="description" content="{{ title }}（{{ period_start }} 〜 {{ period_end }}）。AIテクノロジーの注目ランキングを整理したレポートです。" />
+    <meta name="description" content="{{ title }}（{{ period_start }} 〜 {{ period_end }}）。AIニュースのスコア、掲載日、出典を確認できます。" />
     <meta property="og:type" content="article" />
     <meta property="og:site_name" content="AI Intelligence Hub" />
     <meta property="og:title" content="{{ title }}" />
@@ -28,8 +28,6 @@ def get_template_string() -> str:
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet" />
-    <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js"></script>
     <style>
         :root {
             --navy: #070F26;
@@ -142,7 +140,7 @@ def get_template_string() -> str:
 
         .main-content { padding: 0 0 40px; background: var(--light); }
         section { scroll-margin-top: 84px; }
-        .section-wrap { padding: 46px 0; }
+        .site-footer { padding:32px 0; background:var(--navy); color:white; }
         .section-wrap + .section-wrap { border-top: 1px solid var(--border); }
 
         h1 { font-size: 2rem; color: var(--primary); font-family: var(--serif); }
@@ -178,60 +176,6 @@ def get_template_string() -> str:
         .feature-card {
             background: #fffdf2;
             border-left: 3px solid var(--yellow);
-        }
-
-        .tier-card {
-            border-left: 4px solid var(--success);
-            background: linear-gradient(to right, rgba(16, 185, 129, 0.05), transparent);
-        }
-
-        .tier-card.tier-1 {
-            border-left-color: var(--danger);
-            background: linear-gradient(to right, rgba(239, 68, 68, 0.05), transparent);
-        }
-
-        .tier-card.tier-2 {
-            border-left-color: var(--warning);
-            background: linear-gradient(to right, rgba(245, 158, 11, 0.05), transparent);
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 16px 0;
-        }
-
-        th {
-            background: var(--navy);
-            color: white;
-            padding: 11px 13px;
-            text-align: left;
-            font-size: 0.88rem;
-            font-weight: 700;
-        }
-
-        td {
-            padding: 10px 12px;
-            border-bottom: 1px solid var(--border);
-            font-size: 0.9rem;
-        }
-
-        .badge {
-            padding: 3px 8px;
-            border-radius: 12px;
-            font-size: 0.8rem;
-            font-weight: bold;
-        }
-
-        .badge.high { background: var(--danger); color: white; }
-        .badge.medium { background: var(--warning); color: var(--navy); }
-        .badge.low { background: var(--success); color: white; }
-        .badge.score { background: var(--accent); color: white; }
-
-        .chart-container {
-            position: relative;
-            height: 350px;
-            margin: 20px 0;
         }
 
         .stats-grid {
@@ -293,7 +237,7 @@ def get_template_string() -> str:
         }
 
         .score-eng { background: #e7f0ff; color: var(--accent-d); }
-        .score-biz { background: #e8f6ee; color: var(--success); }
+        .score-biz { background: #e8f6ee; color: #126037; }
         .score-total { background: var(--navy); color: var(--yellow); }
 
         .section-header {
@@ -304,33 +248,21 @@ def get_template_string() -> str:
         .section-header h2 { margin: 0 0 4px; }
         .section-header p { color: var(--text-secondary); font-size: 0.92rem; }
 
-        .trend-indicator {
-            display: inline-block;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 0.8rem;
-            font-weight: bold;
+        .ranking-item { overflow-wrap:anywhere; margin:14px 0; padding:20px; }
+        .ranking-title { margin-top:0; }
+        .ranking-scores { flex-wrap:wrap; }
+        .source { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-size:.9rem; }
+        .source a, .feature-card a { color:var(--accent-d); text-decoration:underline; text-underline-offset:3px; }
+        .feature-card p + p { margin-top:8px; }
+        .section-wrap { padding:24px 0; }
+        .distribution { display:flex; flex-wrap:wrap; gap:8px 18px; }
+        .distribution b { color:var(--accent-d); }
+        .text-secondary { color:var(--text-secondary); }
+        @media (max-width:560px) {
+            .ranking-item { padding:14px; }
+            .report-hero h1 { font-size:1.7rem; }
+            .score-pill { font-size:.78rem; }
         }
-
-        .trend-up { background: var(--success); color: white; }
-        .trend-stable { background: var(--warning); color: white; }
-        .trend-down { background: var(--danger); color: white; }
-
-        .mermaid {
-            text-align: center;
-            margin: 20px 0;
-        }
-
-        .text-secondary { color: var(--text-secondary); }
-        .card { border-radius: 12px; }
-        .card h3, .card h4 { font-family: var(--sans); }
-        .chart-container {
-            background: var(--panel);
-            border-radius: 10px;
-        }
-        ul { padding-left: 1.2em; }
-        li { margin: 4px 0; }
-
         @media (max-width: 900px) {
             .nav { display: none; }
             .report-hero { padding: 40px 0 44px; }
@@ -352,11 +284,8 @@ def get_template_string() -> str:
             </a>
             <nav class="nav" aria-label="セクション">
                 <a href="#overview">概要</a>
-                <a href="#rankings">ランキング</a>
-                <a href="#analysis">分析</a>
-                <a href="#categories">カテゴリ別</a>
-                <a href="#trends">トレンド</a>
-                <a href="#recommendations">推奨</a>
+                <a href="#rankings">記事一覧</a>
+                <a href="news_archive.html">アーカイブ</a>
             </nav>
             <a class="cta" href="../index.html"><span aria-hidden="true">←</span> TOPページ</a>
         </div>
@@ -364,7 +293,7 @@ def get_template_string() -> str:
 
     <div class="report-hero">
         <div class="container">
-            <span class="eyebrow">AI Technology Ranking</span>
+            <span class="eyebrow">VisionHub • AI News</span>
             <h1>{{ title }}</h1>
             <p class="period"><span class="dot"></span>{{ period_start }} 〜 {{ period_end }}　|　生成 {{ generation_timestamp }}</p>
         </div>
@@ -376,7 +305,7 @@ def get_template_string() -> str:
             <div class="stats-grid">
                 <div class="card stats-card">
                     <div class="stats-value">{{ total_items }}</div>
-                    <div>分析対象技術</div>
+                    <div>掲載記事数</div>
                 </div>
                 <div class="card stats-card">
                     <div class="stats-value">{{ "%.1f"|format(score_stats.avg_total_score) }}</div>
@@ -384,340 +313,68 @@ def get_template_string() -> str:
                 </div>
                 <div class="card stats-card">
                     <div class="stats-value">{{ "%.1f"|format(score_stats.avg_eng_score) }}</div>
-                    <div>平均エンジニアスコア</div>
+                    <div>Eng 平均</div>
                 </div>
                 <div class="card stats-card">
                     <div class="stats-value">{{ "%.1f"|format(score_stats.avg_biz_score) }}</div>
-                    <div>平均ビジネススコア</div>
+                    <div>Biz 平均</div>
                 </div>
             </div>
 
             <div class="card feature-card">
-                <h3>📋 レポートサマリー</h3>
-                <p>直近1ヶ月間のAI技術トレンドを、エンジニア活用度とビジネス効率化の2軸で評価・ランキング化。</p>
-                <p><strong>生成日時:</strong> {{ generation_timestamp }}</p>
-            </div>
-
-            <div class="card">
-                <h3>🔍 キーポイント</h3>
-                <ul>
-                    {% for point in key_points %}
-                    <li>{{ point }}</li>
-                    {% endfor %}
-                </ul>
+                {% if total_items == 1 %}
+                <h2>掲載記事は1件です</h2>
+                {% elif tied %}
+                <h2>全{{ total_items }}件が{{ ranking_items[0].total_score }}点で同点です</h2>
+                <p>同点のため順位は付けていません。先頭の記事が最も重要という意味はありません。</p>
+                {% else %}
+                <h2>合計点の分布</h2>
+                <div class="distribution">{% for score, count in score_counts %}<span>{{ score }}点　<b>{{ count }}件</b></span>{% endfor %}</div>
+                <p>合計点の高い順に表示し、同点は同じ順位とします。</p>
+                {% endif %}
+                {% if from_archives %}
+                <p><strong>選び方</strong>　期間中に取得できた日次資料からAI関連の記事を抽出し、類似記事をまとめて最大30件を掲載します。合計点が同じ場合は、星の数、まとめた類似記事数、要約の文字数の順に多いものを先に表示します。すべて同じ場合は資料の読み込み順です。</p>
+                <p><strong>点数の読み方</strong>　日次レポートの点数を20で割って四捨五入し、星1〜5に換算します。旧ニュース資料は元の星を使います。通常は開発寄りのEngに星の数、業務寄りのBizに星の数から1を引いた値を割り当てます。ビジネス・企業・政策の分類では逆にし、各項目の最低点は1点です。</p>
+                <p>例として技術分野の星4はEng 4＋Biz 3で合計7点です。どちらも星と分類から計算した目安で、製品の性能や導入効果を測定した値ではありません。</p>
+                {% else %}
+                <p>旧資料に記載されたEng・Biz・合計点を表示しています。同点の記事は元の資料の順に並びます。</p>
+                {% endif %}
+                <p><a href="#rankings">記事一覧へ ↓</a></p>
             </div>
         </section>
-
         <section id="rankings" class="section-wrap">
             <div class="section-header">
-                <h2>🏆 AIニューステクノロジーランキング Top 30</h2>
-                <p>エンジニア活用度 + ビジネス効率化度の総合評価</p>
+                <h2>注目{{ total_items }}件</h2>
+                <p>掲載日は当サイトで取り上げた日です。見出しと要約には自動生成を含みます。詳細は各記事の出典で確認してください。</p>
             </div>
-
             {% for item in ranking_items %}
-            <div class="ranking-item">
-                <div style="display: flex; align-items: flex-start;">
-                    <div class="ranking-number">{{ item.rank }}</div>
-                    <div style="flex: 1;">
-                        <div class="ranking-title">{{ item.name }}</div>
-                        <p class="text-secondary">{{ item.description }}</p>
-                        <div class="ranking-scores">
-                            <span class="score-pill score-eng">Eng: {{ item.eng_tool }}/5</span>
-                            <span class="score-pill score-biz">Biz: {{ item.biz_eff }}/5</span>
-                            <span class="score-pill score-total">Total: {{ item.total_score }}/10</span>
-                        </div>
-                        <p><strong>活用ポイント:</strong> {{ item.benefits }}</p>
-                    </div>
+            <article class="ranking-item">
+                <h3 class="ranking-title">{% if not tied %}<span class="ranking-number">{{ item.rank }}</span>{% endif %}{{ item.name }}</h3>
+                <p>{{ item.description }}</p>
+                <div class="ranking-scores">
+                    {% if item.stars %}<span class="score-pill">★{{ item.stars }}</span>{% endif %}
+                    <span class="score-pill score-eng">Eng {{ item.eng_tool }}</span>
+                    <span class="score-pill score-biz">Biz {{ item.biz_eff }}</span>
+                    <span class="score-pill score-total">合計 {{ item.total_score }}点</span>
                 </div>
-            </div>
+                <div class="source">
+                    {% if item.report_date %}<span>掲載日 <time datetime="{{ item.report_date }}">{{ item.report_date }}</time></span>{% endif %}
+                    <span>{{ item.benefits }}</span>
+                    {% if item.source_url %}<a href="{{ item.source_url }}" rel="noopener noreferrer">出典を読む ↗</a>{% endif %}
+                </div>
+            </article>
             {% endfor %}
         </section>
-
-        <section id="analysis" class="section-wrap">
-            <div class="section-header">
-                <h2>📈 詳細分析</h2>
-            </div>
-
-            <div class="card">
-                <h3>📊 スコア分布分析</h3>
-                <div class="chart-container">
-                    <canvas id="scoreDistributionChart"></canvas>
-                </div>
-            </div>
-
-            <div class="card">
-                <h3>⚖️ エンジニア vs ビジネス スコア比較 (Top 10)</h3>
-                <div class="chart-container">
-                    <canvas id="comparisonChart"></canvas>
-                </div>
-            </div>
-        </section>
-
-        <section id="categories" class="section-wrap">
-            <div class="section-header">
-                <h2>🏷️ カテゴリ別分析</h2>
-            </div>
-
-            <div class="card">
-                <h3>📋 技術カテゴリ分布</h3>
-                <div class="chart-container">
-                    <canvas id="categoryChart"></canvas>
-                </div>
-            </div>
-
-            {% for category, items in categories.items() %}
-            <div class="card tier-card">
-                <h3>{{ category }} ({{ items|length }}件)</h3>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
-                    {% for item in items[:6] %}
-                    <div style="padding: 12px; background: white; border-radius: 6px; border: 1px solid var(--border);">
-                        <h4>{{ loop.index }}. {{ item.name }}</h4>
-                        <div class="ranking-scores" style="margin-top: 8px;">
-                            <span class="score-pill score-total">{{ item.total_score }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endfor %}
-        </section>
-
-        <section id="trends" class="section-wrap">
-            <div class="section-header">
-                <h2>📊 トレンド分析</h2>
-            </div>
-
-            <div class="card feature-card">
-                <h3>🚀 高インパクト技術 (8-9点)</h3>
-                <p><strong>{{ impact_distribution.high|length }}件</strong> - 即座に実用導入を検討すべき技術</p>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 16px;">
-                    {% for item in impact_distribution.high %}
-                    <div class="ranking-item">
-                        <div class="ranking-title">{{ item.name }}</div>
-                        <span class="badge high">HIGH IMPACT</span>
-                        <div class="ranking-scores">
-                            <span class="score-pill score-total">{{ item.total_score }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="card">
-                <h3>⚡ 中インパクト技術 (7点)</h3>
-                <p><strong>{{ impact_distribution.medium|length }}件</strong> - 導入検討・PoC実施を推奨</p>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 8px; margin-top: 16px;">
-                    {% for item in impact_distribution.medium %}
-                    <div style="padding: 12px; background: #f8f9fa; border-radius: 6px; border-left: 3px solid var(--warning);">
-                        <strong>{{ item.name }}</strong>
-                        <span class="badge medium">MEDIUM</span>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-        </section>
-
-        <section id="insights" class="section-wrap">
-            <div class="section-header">
-                <h2>💡 インサイト・洞察</h2>
-            </div>
-
-            <div class="card feature-card">
-                <h3>🎯 エンジニア向けトップ技術</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>順位</th>
-                            <th>技術名</th>
-                            <th>Engスコア</th>
-                            <th>活用領域</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for item in top_performers.engineering[:5] %}
-                        <tr>
-                            <td>{{ loop.index }}</td>
-                            <td><strong>{{ item.name }}</strong></td>
-                            <td><span class="badge score">{{ item.eng_tool }}/5</span></td>
-                            <td>{{ item.benefits[:50] }}...</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-
-            <div class="card feature-card">
-                <h3>💼 ビジネス向けトップ技術</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>順位</th>
-                            <th>技術名</th>
-                            <th>Bizスコア</th>
-                            <th>効率化効果</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for item in top_performers.business[:5] %}
-                        <tr>
-                            <td>{{ loop.index }}</td>
-                            <td><strong>{{ item.name }}</strong></td>
-                            <td><span class="badge score">{{ item.biz_eff }}/5</span></td>
-                            <td>{{ item.benefits[:50] }}...</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-
-            {% if sectors %}
-            <div class="card">
-                <h3>🏢 セクター別パフォーマンス</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>セクター</th>
-                            <th>代表技術</th>
-                            <th>件数</th>
-                            <th>平均スコア</th>
-                            <th>活用例</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for sector in sectors %}
-                        <tr>
-                            <td><strong>{{ sector.name }}</strong></td>
-                            <td>{{ sector.representative }}</td>
-                            <td>{{ sector.count }}</td>
-                            <td><span class="badge score">{{ sector.avg_score }}</span></td>
-                            <td>{{ sector.use_case }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            {% endif %}
-        </section>
-
-        <section id="recommendations" class="section-wrap">
-            <div class="section-header">
-                <h2>🎯 推奨事項・アクションプラン</h2>
-            </div>
-
-            <div class="card tier-card tier-1">
-                <h3>⚡ 即時導入推奨 (スコア8-9)</h3>
-                <p><strong>優先度: 最高</strong> - 今週〜来月での導入検討</p>
-                <ul>
-                    {% for item in impact_distribution.high %}
-                    <li><strong>{{ item.name }}:</strong> {{ item.benefits[:100] }}...</li>
-                    {% endfor %}
-                </ul>
-            </div>
-
-            <div class="card tier-card tier-2">
-                <h3>🔍 PoC・検証推奨 (スコア7)</h3>
-                <p><strong>優先度: 高</strong> - 2-3ヶ月での概念実証</p>
-                <ul>
-                    {% for item in impact_distribution.medium[:5] %}
-                    <li><strong>{{ item.name }}:</strong> {{ item.description[:80] }}...</li>
-                    {% endfor %}
-                </ul>
-            </div>
-
-            <div class="card">
-                <h3>📊 活用戦略マトリクス</h3>
-
-                <div class="mermaid">
-                    quadrantChart
-                        title AIテクノロジー活用戦略
-                        x-axis "ビジネス効率化" --> "高効率化"
-                        y-axis "エンジニア活用度" --> "高活用度"
-                        quadrant-1 "戦略的投資領域"
-                        quadrant-2 "優先導入領域"
-                        quadrant-3 "検討領域"
-                        quadrant-4 "ビジネス特化領域"
-                        {% for item in top_performers.overall[:8] %}
-                        "{{ item.name[:10] }}": [{{ item.biz_eff * 20 }}, {{ item.eng_tool * 20 }}]
-                        {% endfor %}
-                </div>
-            </div>
-
-            <div class="card feature-card">
-                <h3>🗓️ 実装ロードマップ</h3>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
-                    <div class="card">
-                        <h4>Phase 1: 即時 (1-2週間)</h4>
-                        <ul>
-                            <li>OpenAI GPT-OSS 評価・導入</li>
-                            <li>Claude 4.1 Opus コーディング支援</li>
-                            <li>Microsoft Copilot Excel統合</li>
-                        </ul>
-                    </div>
-                    <div class="card">
-                        <h4>Phase 2: 短期 (1-3ヶ月)</h4>
-                        <ul>
-                            <li>Google Genie 3 プロトタイプ</li>
-                            <li>DeepSeek V3.1 コスト評価</li>
-                            <li>NVIDIA Nemotron エッジ検証</li>
-                        </ul>
-                    </div>
-                    <div class="card">
-                        <h4>Phase 3: 中期 (3-6ヶ月)</h4>
-                        <ul>
-                            <li>ビジュアル・メディア技術統合</li>
-                            <li>エージェント技術の業務応用</li>
-                            <li>セキュアプラットフォーム構築</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card">
-                <h3>📈 成功指標 (KPI)</h3>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>指標</th>
-                            <th>現状</th>
-                            <th>目標 (3ヶ月)</th>
-                            <th>測定方法</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td>開発生産性</td>
-                            <td>ベースライン</td>
-                            <td>30% 向上</td>
-                            <td>コード生成・デバッグ時間測定</td>
-                        </tr>
-                        <tr>
-                            <td>業務効率化</td>
-                            <td>ベースライン</td>
-                            <td>25% 向上</td>
-                            <td>定型業務処理時間削減</td>
-                        </tr>
-                        <tr>
-                            <td>技術導入率</td>
-                            <td>0%</td>
-                            <td>70%</td>
-                            <td>チーム内AI技術活用率</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
       </div>
     </div>
-
     <footer class="site-footer">
         <div class="container">
             <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
                 <span class="brand-mark">AI</span>
                 <strong style="color:#fff; letter-spacing:0.04em;">AI Intelligence Hub</strong>
             </div>
-            <p style="margin-bottom:6px;">{{ generation_timestamp }} ｜ {{ total_items }} 技術を分析（直近1ヶ月）</p>
-            <p style="margin-bottom:16px; color:#7e8799;"><em>本レポートは直近1ヶ月のAIニュースアーカイブから抽出・スコアリングしたデータに基づきます。</em></p>
+            <p style="margin-bottom:6px;">{{ generation_timestamp }} ｜ {{ total_items }} 件を掲載</p>
+            <p style="margin-bottom:16px; color:#bfc7d7;"><em>本レポートは直近1ヶ月のAIニュースアーカイブから抽出・スコアリングしたデータに基づきます。</em></p>
             <div style="display:flex; gap:18px; flex-wrap:wrap; font-size:13px;">
                 <a href="../index.html" style="color:var(--yellow); font-weight:600;">← TOPページに戻る</a>
                 <a href="day_slides_index.html" style="color:#fff;">日次スライド</a>
@@ -726,101 +383,5 @@ def get_template_string() -> str:
         </div>
     </footer>
 
-    <script>
-        // Mermaid初期化（ブランドテーマ）
-        mermaid.initialize({
-            startOnLoad: true,
-            theme: 'base',
-            themeVariables: {
-                primaryColor: '#070F26',
-                primaryTextColor: '#ffffff',
-                primaryBorderColor: '#FFCC00',
-                lineColor: '#0d6efd',
-                fontFamily: "'Noto Sans JP', sans-serif"
-            }
-        });
-
-        // スコア分布チャート
-        const scoreCtx = document.getElementById('scoreDistributionChart').getContext('2d');
-        new Chart(scoreCtx, {
-            type: 'doughnut',
-            data: {
-                labels: {{ chart_data.score_labels|safe }},
-                datasets: [{
-                    data: {{ chart_data.score_values|safe }},
-                    backgroundColor: ['#FFCC00', '#0d6efd', '#1f9d57', '#94a3b8']
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { position: 'bottom' },
-                    title: { display: true, text: '総合スコア分布' }
-                }
-            }
-        });
-
-        // エンジニア vs ビジネス比較チャート
-        const comparisonCtx = document.getElementById('comparisonChart').getContext('2d');
-        new Chart(comparisonCtx, {
-            type: 'bar',
-            data: {
-                labels: {{ chart_data.comparison_labels|safe }},
-                datasets: [{
-                    label: 'エンジニア活用度',
-                    data: {{ chart_data.eng_scores|safe }},
-                    backgroundColor: '#0d6efd'
-                }, {
-                    label: 'ビジネス効率化',
-                    data: {{ chart_data.biz_scores|safe }},
-                    backgroundColor: '#FFCC00'
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    title: { display: true, text: 'エンジニア vs ビジネス活用度比較' }
-                },
-                scales: {
-                    y: { beginAtZero: true, max: 5 }
-                }
-            }
-        });
-
-        // カテゴリ分布チャート
-        const categoryCtx = document.getElementById('categoryChart').getContext('2d');
-        new Chart(categoryCtx, {
-            type: 'pie',
-            data: {
-                labels: {{ chart_data.category_labels|safe }},
-                datasets: [{
-                    data: {{ chart_data.category_values|safe }},
-                    backgroundColor: ['#0d6efd', '#FFCC00', '#1f9d57', '#8b5cf6']
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { position: 'bottom' },
-                    title: { display: true, text: '技術カテゴリ分布' }
-                }
-            }
-        });
-
-        // ヘッダー内アンカーのスムーススクロール
-        document.querySelectorAll('.nav a[href^="#"]').forEach(item => {
-            item.addEventListener('click', function(e) {
-                const target = this.getAttribute('href');
-                const el = target && target !== '#' ? document.querySelector(target) : null;
-                if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth' }); }
-            });
-        });
-
-        console.log('✅ AI Ranking Report with improved-requirements-doc.html style loaded');
-        console.log('📊 Analyzed {{ total_items }} technologies, Average Score: {{ "%.1f"|format(chart_data.avg_total_score) }}');
-    </script>
 </body>
 </html>'''

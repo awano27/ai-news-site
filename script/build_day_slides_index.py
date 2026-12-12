@@ -96,6 +96,14 @@ def first_match(pattern: re.Pattern, text: str) -> str:
     return html_lib.unescape(m.group(1)).strip() if m else ""
 
 
+def clean_description(text: str) -> str:
+    """Drop navigation chrome from legacy page excerpts, never editorial prose."""
+    text = re.sub(r"^(?:🏠\s*)?TOPに戻る(?:\s+|$)", "", text)
+    text = re.sub(r"←\s*日次スライド一覧\s*🏠\s*ホーム\s*", "", text)
+    text = re.sub(r"←\s*ホームに戻る\s*📅\s*スライド一覧\s*🔍\s*アーカイブ検索\s*", "", text)
+    return re.sub(r"^AI Daily Briefing — [^\n]+? 戻る (?=Issue № )", "", text)
+
+
 def clean_title(title: str) -> str:
     title = TITLE_LEAD_RE.sub("", title).strip()
     while True:
@@ -135,7 +143,7 @@ def extract(path: Path, date: str) -> dict:
         title = html_lib.unescape(strip_tags(m.group(1))) if m else "AI News"
     title = clean_title(title) or "AI News"
 
-    description = first_match(DESC_RE, text) or first_match(OG_DESC_RE, text)
+    description = clean_description(first_match(DESC_RE, text) or first_match(OG_DESC_RE, text))
     section = first_match(SECTION_RE, text)
 
     # Resolve the cover image to a repo-local path so the list page can lazy

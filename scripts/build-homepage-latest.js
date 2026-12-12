@@ -430,6 +430,8 @@ function preserveHomepageWithoutSlides() {
   html = replaceWeekGridWithEmptyState(html);
   html = replaceElementText(html, 'heroDate', '公開スライドなし');
   html = replaceElementText(html, 'todaySlideDate', '公開スライドなし');
+  html = replaceElementText(html, 'heroEdition', '公開スライドはまだありません');
+  html = replaceElementText(html, 'heroDescription', 'ニュースと過去のレポートを検索できます。');
   html = replaceElementText(html, 'heroTwist', '公開スライドはまだありません');
   html = replaceElementText(
     html,
@@ -516,7 +518,7 @@ function updateHomepage(data, slide, slideUrl) {
     'CSP meta'
   );
 
-  html = replaceHrefById(html, 'latestSlideHeroBtn', slideUrl, 'header latest slide CTA');
+  html = replaceHrefById(html, 'latestSlideHeroBtn', slideUrl, 'header latest slide CTA', false);
   html = replaceFirst(
     html,
     /<span id="heroDate"[^>]*>[\s\S]*?<\/span>/,
@@ -546,6 +548,8 @@ function updateHomepage(data, slide, slideUrl) {
   html = replaceElementText(html, 'sitrepAction', '出典と確認条件をスライドで確認。', 'slide reading guide', false);
   html = replaceHrefById(html, 'heroTodayBtn', slideUrl, 'hero today CTA', false);
   html = replaceElementText(html, 'heroTodayLabel', heroTodayLabel(slideDate), 'hero today label', false);
+  html = replaceElementText(html, 'heroEdition', heroTitle || heroTwist);
+  html = replaceElementText(html, 'heroDescription', heroWhy);
   html = replaceElementText(html, 'heroTwist', heroTwist, 'hero twist', false);
   html = replaceElementText(html, 'heroWhy', heroWhy, 'hero explanation', false);
 
@@ -823,6 +827,9 @@ function updateDailyBriefing() {
     return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p><p><strong>誰に関係するか:</strong> ${escapeHtml(short(impact))}</p>${sourceLink}</li>`;
   }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
+  const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';
+  html = replaceElementText(html, 'briefingLink', heading + ' ↓');
+  html = replaceElementText(html, 'briefingHeading', heading);
   html = replaceElementText(html, 'dailyReportDate', date || '未確認');
   html = replaceElementText(html, 'dailyReportStatus', date && date !== new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10) ? '（最新掲載分・本日分ではありません）' : '');
   html = replaceHrefById(html, 'dailyReportLink', reportUrl, 'daily report', false);
@@ -961,7 +968,7 @@ function syncResourcesAndClock() {
   if (date) {
     html = replaceElementText(html, 'footerUpdated', 'UPDATED ' + date);
     const knownClock = /(?:Z|[+-]\d{2}:\d{2})$/.test(data.generated_at || '');
-    html = replaceElementText(html, 'heroUpdatedAt', knownClock ? jstTimeFromIso(data.generated_at) : `${data.news_date || date}（生成時刻未記録）`);
+    html = replaceElementText(html, 'heroUpdatedAt', knownClock && data.news_date ? jstTimeFromIso(data.generated_at) : data.news_date || '未確認');
     fs.writeFileSync(INDEX_HTML, html, 'utf8');
   }
 }

@@ -4,7 +4,9 @@
 Legacy dated files are aggregates, not a complete recoverable source corpus.
 The published index is therefore the preservation baseline. New daily capture
 identities use edition date + canonical URL; legacy rows are never collapsed
-or rewritten. Only explicitly managed capture/slide rows may refresh metadata.
+or rewritten by an incremental build. Only explicitly managed capture/slide
+rows may refresh metadata. The separate --clean-slide-navigation migration
+requires an exact match with the curated archive after removing menu text.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from script.build_day_slides_index import clean_description
 from src.auto_collect.publication_priority import prefer_existing
 
 NEWS = ROOT / "public-pages" / "news"
@@ -210,8 +213,9 @@ def extract_slide_record(path: Path) -> dict | None:
     description = _SlideDescriptionParser()
     description.feed(html)
     description.close()
-    if description.description:
-        row["summary"] = description.description[:240]
+    summary = clean_description(description.description)
+    if summary:
+        row["summary"] = summary[:240]
     return row
 
 
@@ -394,12 +398,37 @@ def write_index(root: Path = ROOT) -> list[dict]:
     return result
 
 
+def clean_slide_navigation(root: Path) -> list[dict]:
+    """Clean legacy slide summaries only, without re-importing or sorting news."""
+    output = root / "public-pages/news/search_index.json"
+    rows = load_json(output)
+    archive = load_json(root / "presentations/day_slides/meta_index.json")
+    summaries = {
+        (issue["date"], "/presentations/day_slides/" + issue["file"]): issue["description"]
+        for issue in archive["issues"]
+    }
+    changed = 0
+    for row in rows:
+        if row.get("type") != "slide" or not isinstance(row.get("summary"), str):
+            continue
+        cleaned = clean_description(row["summary"])
+        if cleaned and cleaned != row["summary"] and cleaned == summaries.get((row["date"], row["url"])):
+            row["summary"] = cleaned
+            changed += 1
+    if changed:
+        atomic_write(output, json_bytes(rows))
+    print(f"[build_search_index] cleaned {changed} archived slide summaries")
+    return rows
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--clean-slide-navigation", action="store_true",
+                        help="Only remove confirmed navigation text from existing slide summaries")
     args = parser.parse_args(argv)
     try:
-        result = write_index(args.root)
+        result = clean_slide_navigation(args.root) if args.clean_slide_navigation else write_index(args.root)
     except (ValueError, OSError) as exc:
         print(f"[build_search_index] ERROR: {exc}", file=sys.stderr)
         return 1

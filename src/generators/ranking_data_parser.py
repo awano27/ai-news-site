@@ -7,8 +7,45 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
+from urllib.parse import urlsplit
 from collections import defaultdict
 from typing import Dict, Any, List
+
+
+def safe_source_url(value: object) -> str:
+    """Only absolute HTTP(S) links without credentials or markup."""
+    if not isinstance(value, str) or re.search(r"""[\s\x00-\x1f\x7f<>"'\\]""", value):
+        return ""
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme in {"https", "http"} and parsed.hostname and parsed.username is None:
+            _ = parsed.port  # reject invalid or out-of-range ports
+            return value
+    except ValueError:
+        pass
+    return ""
+
+
+def _source_fields(raw: str) -> dict:
+    if not raw:
+        return {}
+    try:
+        metadata = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(metadata, dict):
+        return {}
+    try:
+        report_date = date.fromisoformat(metadata.get("date", "")).isoformat()
+    except (ValueError, TypeError):
+        report_date = ""
+    stars = metadata.get("stars")
+    return {
+        "source_url": safe_source_url(metadata.get("url")),
+        "report_date": report_date,
+        "stars": stars if type(stars) is int and 1 <= stars <= 5 else None,
+    }
 
 
 def parse_ranking_data(file_path: str) -> Dict[str, Any]:
@@ -27,6 +64,7 @@ def parse_ranking_data(file_path: str) -> Dict[str, Any]:
 
         for match in matches:
             rank, name, description, eng_tool, biz_eff, total, benefits = match
+            benefits, _, raw = benefits.partition("\t")
             ranking_items.append(
                 {
                     "rank": int(rank),
@@ -36,12 +74,13 @@ def parse_ranking_data(file_path: str) -> Dict[str, Any]:
                     "biz_eff": int(biz_eff),
                     "total_score": int(total),
                     "benefits": benefits.strip(),
+                    **_source_fields(raw),
                 }
             )
 
         period_match = re.search(r"直近1ヶ月（(.+?)から(.+?)）", content)
-        period_start = period_match.group(1) if period_match else "2025年7月27日"
-        period_end = period_match.group(2) if period_match else "2025年8月27日"
+        period_start = period_match.group(1) if period_match else "期間不明"
+        period_end = period_match.group(2) if period_match else "期間不明"
 
         key_points: List[str] = []
         if "**キー points:**" in content:

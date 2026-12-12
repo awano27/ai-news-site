@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI デイリー・ダッシュボード — 2026-12-11</title>
-<meta name="description" content="2026-12-11のAI動向ダッシュボード。今日の中心は「製品・サービス」4件（直近7日平均 1件）。次いでモデル 3件・その他 3件。一次情報・論文は 5/15件。モデル監視：主要4社に新モデル・更新なし。">
+<meta name="description" content="2026-12-11のAI動向ダッシュボード。最も多いのは「製品・サービス」4件（直近7日平均 1件）。次いでモデル 3件・その他 3件。一次情報・論文は 5/15件。モデル監視：主要4社に新モデル・更新なし。">
 <meta property="og:type" content="article">
 <meta property="og:title" content="AI デイリーレポート — 2026-12-11">
-<meta property="og:description" content="本日のAI業界シグナル25件、重要記事4件を一望。">
+<meta property="og:description" content="AI業界シグナル25件、重要記事4件を一望。">
 <meta property="og:image" content="https://visionhub.jp/presentations/daily_reports/og/default.png">
 <meta property="og:url" content="https://visionhub.jp/presentations/auto_daily_report.html">
 <link rel="canonical" href="https://visionhub.jp/presentations/auto_daily_report.html">
@@ -595,19 +595,14 @@ body::after {
 }
 .ft-hq:hover { background: var(--amber-dim); border-color: var(--amber); letter-spacing: 2.2px; }
 
-/* ═══ STALE BANNER ═══ */
-.stale {
-  display: none;
-  background: linear-gradient(90deg, rgba(217,97,89,.15), rgba(217,97,89,.05));
-  border-bottom: 1px solid var(--red);
-  color: var(--red);
-  font-family: var(--mono);
-  font-size: .82rem; letter-spacing: 1.1px;
-  padding: 12px 20px; text-align: center;
-  position: sticky; top: 52px; z-index: 99;
+/* Publication date and elapsed time */
+.publication-status {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px;
+  padding: 10px 14px; text-align: center; font-size: .85rem; color: var(--t2);
+  border-bottom: 1px solid rgba(160,160,160,.2);
 }
-.stale.show { display: block; }
-.stale b { color: var(--cream); font-weight: 600; }
+.publication-status strong { color: var(--cream); }
+.publication-status a { color: var(--amber); text-decoration: underline; }
 
 /* ═══ TOP 3 HERO ═══ */
 .top3 { margin: 36px 0 20px; }
@@ -751,7 +746,6 @@ body::after {
   .charts { grid-template-columns: 1fr; gap: 22px; padding: 16px 14px; }
   .chart-canvas-wrap { height: 200px; }
   .row-tldr { padding: 0 12px 10px 40px; font-size: .84rem; }
-  .stale { top: 48px; padding: 10px 14px; font-size: .76rem; letter-spacing: .8px; }
 }
 @media (max-width: 480px) {
   .d-ev-r { grid-template-columns: 1fr; gap: 4px; }
@@ -880,11 +874,44 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
   </nav>
 </header>
 
-<div class="stale" id="stale-banner" hidden>
-  <b>このレポートは更新が遅れている可能性があります。</b>
-  generated <span id="stale-age"></span> ago — 最新は
-  <a href="/presentations/auto_daily_report.html" style="color:var(--amber);text-decoration:underline">こちら</a>
+<div class="publication-status">
+  <strong id="edition">対象日 2026-12-11</strong>
+  <span>更新 <time id="generated-at" datetime="2026-12-11T08:36+09:00">2026-12-11 08:36 JST</time><span id="elapsed"></span></span>
+  <a id="latest-edition" data-path="/presentations/auto_daily_report.html" hidden>最新版を確認 →</a>
 </div>
+<script>
+(function () {
+  const edition = document.getElementById('edition');
+  const stamp = document.getElementById('generated-at');
+  const elapsed = document.getElementById('elapsed');
+  const latest = document.getElementById('latest-edition');
+  const archived = /\/(?:daily_reports|daily-news\/archive)\//.test(location.pathname);
+  const date = document.querySelector('meta[name="report:date"]')?.content || '';
+  const day = Date.parse(date + 'T00:00:00Z');
+  const validDay = Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === date;
+  const generated = /(?:Z|[+-]\d\d:\d\d)$/.test(stamp.dateTime) ? Date.parse(stamp.dateTime) : NaN;
+  if (archived) {
+    latest.href = latest.dataset.path;
+    latest.hidden = false;
+  }
+  function refresh() {
+    const now = Date.now();
+    const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+    const label = !validDay ? '対象日不明' : date === today ? '本日分' : date < today ? '過去号' : '対象日が未来です';
+    edition.textContent = (archived ? 'アーカイブ · ' : '') + label + (validDay ? ' ' + date : '');
+    if (!Number.isFinite(generated) || generated > now) {
+      elapsed.textContent = '（経過時間不明）';
+      if (!Number.isFinite(generated)) stamp.textContent = '時刻不明';
+      return;
+    }
+    const minutes = Math.floor((now - generated) / 60000);
+    const age = minutes < 1 ? '1分未満' : minutes < 60 ? minutes + '分' : Math.floor(minutes / 60) + '時間';
+    elapsed.textContent = '（更新から' + age + '）';
+  }
+  refresh();
+  setInterval(refresh, 60000);
+})();
+</script>
 
 <div class="wrap">
   <section class="hero">
@@ -895,18 +922,18 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
       <span>Daily AI Dashboard</span>
     </div>
     <h1 class="hero-headline" id="hero-date">2026-12-11</h1>
-    <p class="hero-sub">今日の中心は「製品・サービス」4件（直近7日平均 1件）。次いでモデル 3件・その他 3件。一次情報・論文は 5/15件。モデル監視：主要4社に新モデル・更新なし。</p>
-    <p class="hero-how">上段で今日の傾向をつかみ、下の「シグナル一覧」で根拠となる記事を確認できます。</p>
+    <p class="hero-sub">最も多いのは「製品・サービス」4件（直近7日平均 1件）。次いでモデル 3件・その他 3件。一次情報・論文は 5/15件。モデル監視：主要4社に新モデル・更新なし。</p>
+    <p class="hero-how">上段でこの日の傾向をつかみ、下の「シグナル一覧」で根拠となる記事を確認できます。</p>
   </section>
 
-  <section class="dash" id="dashboard" aria-label="今日のダッシュボード">
-  <div class="dash-kpi"><div class="dk"><div class="dk-l">注目シグナル</div><div class="dk-n">15</div><div class="dk-s">新規 14 · 継続 1</div></div><div class="dk"><div class="dk-l">主役テーマ</div><div class="dk-n dk-n-text">製品・サービス</div><div class="dk-s">4件 / 全体の27%</div></div><div class="dk"><div class="dk-l">一次情報・論文</div><div class="dk-n">5<small>/15</small></div><div class="dk-s">最多ソース TechCrunch AI 6件</div></div><div class="dk"><div class="dk-l">今日試せる</div><div class="dk-n">10</div><div class="dk-s">GitHub・モデル（下段）</div></div></div>
+  <section class="dash" id="dashboard" aria-label="日次ダッシュボード">
+  <div class="dash-kpi"><div class="dk"><div class="dk-l">注目シグナル</div><div class="dk-n">15</div><div class="dk-s">新規 14 · 継続 1</div></div><div class="dk"><div class="dk-l">主役テーマ</div><div class="dk-n dk-n-text">製品・サービス</div><div class="dk-s">4件 / 全体の27%</div></div><div class="dk"><div class="dk-l">一次情報・論文</div><div class="dk-n">5<small>/15</small></div><div class="dk-s">最多ソース TechCrunch AI 6件</div></div><div class="dk"><div class="dk-l">試せるツール</div><div class="dk-n">10</div><div class="dk-s">GitHub・モデル（下段）</div></div></div>
   <div class="dash-h" id="model-watch"><span>フロンティアモデル監視</span><small>OpenAI・Anthropic・Google・xAI の公式発表と OpenRouter のモデル一覧 · 12-10〜12-11</small></div>
   <div class="mw-grid"><div class="mw mw-quiet"><div class="mw-top"><span class="mw-name">OpenAI</span><span class="mw-st">動きなし</span></div><ul class="mw-list"><li class="mw-ev mw-none">直近2日のモデル関連発表なし<span class="mw-last">最後の発表: GPT-6 models demonstrate intrinsic protein-design capabiliti（17日前）</span></li></ul><div class="mw-latest">最新モデル <code>gpt-6.2-sol-pro</code> <span>24日前</span></div><div class="mw-src"><a href="https://openai.com/news/rss.xml" target="_blank" rel="noopener">公式ニュース</a></div></div><div class="mw mw-quiet"><div class="mw-top"><span class="mw-name">Anthropic</span><span class="mw-st">動きなし</span></div><ul class="mw-list"><li class="mw-ev mw-none">直近2日のモデル関連発表なし<span class="mw-last">最後の発表: We’ve retired the Claude Sonnet 4.5 model ( claude-sonnet-4-（11日前）</span></li></ul><div class="mw-latest">最新モデル <code>claude-mythos-5.2</code> <span>32日前</span></div><div class="mw-src"><a href="https://www.anthropic.com/news" target="_blank" rel="noopener">公式ニュース</a> · <a href="https://docs.anthropic.com/en/release-notes/api" target="_blank" rel="noopener">API リリースノート</a></div></div><div class="mw mw-quiet"><div class="mw-top"><span class="mw-name">Google</span><span class="mw-st">動きなし</span></div><ul class="mw-list"><li class="mw-ev mw-none">直近2日のモデル関連発表なし<span class="mw-last">最後の発表: Create and edit images in Search with Nano Banana 3, our bes（3日前）</span></li></ul><div class="mw-latest">最新モデル <code>gemini-nano-banana-3</code> <span>3日前</span></div><div class="mw-err" title="Gemini API 変更履歴: 日付付きの項目を読み取れません">一部の情報源を取得できませんでした</div><div class="mw-src"><a href="https://blog.google/technology/ai/rss/" target="_blank" rel="noopener">Google AI ブログ</a> · <a href="https://ai.google.dev/gemini-api/docs/changelog" target="_blank" rel="noopener">Gemini API 変更履歴</a></div></div><div class="mw mw-quiet"><div class="mw-top"><span class="mw-name">xAI (Grok)</span><span class="mw-st">動きなし</span></div><ul class="mw-list"><li class="mw-ev mw-none">直近2日のモデル関連発表なし<span class="mw-last">最後の発表: Introducing Grok 4.7（81日前）</span></li></ul><div class="mw-latest">最新モデル <code>grok-4.7</code> <span>81日前</span></div><div class="mw-src"><a href="https://x.ai/news" target="_blank" rel="noopener">公式ニュース</a></div></div></div>
   <div class="dash-h"><span>テーマ・ボード</span><small>件数 · 直近7日平均との差 · 推移</small></div>
-  <div class="tc-grid"><div class="tc" style="--tc:var(--cream)"><div class="tc-top"><span class="tc-label">製品・サービス</span><button class="tc-filter" data-theme="products" aria-label="製品・サービスで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">4</span><span class="tc-meta"><span class="dl dl-up">▲ 3 vs 平均</span><span class="tc-avg">直近平均 1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,22.5 35.6,29.0 51.9,16.0 68.1,22.5 84.4,9.5 100.7,29.0 117.0,3.0" fill="none" stroke="var(--cream)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="3.0" r="2.6" fill="var(--cream)"/></svg></div><ul class="tc-list"><li><a href="#sig-06">SynthID DetectorのアップデートとVerify AI APIの発表</a></li><li><a href="#sig-12">インスタントAI、GoogleメッセージにRCS連携で拡張</a></li><li class="tc-more">ほか 2件</li></ul></div><div class="tc" style="--tc:var(--blue)"><div class="tc-top"><span class="tc-label">モデル</span><button class="tc-filter" data-theme="models" aria-label="モデルで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">3</span><span class="tc-meta"><span class="dl dl-flat">平常</span><span class="tc-avg">直近平均 3.1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,3.0 19.3,22.5 35.6,22.5 51.9,29.0 68.1,19.2 84.4,19.2 100.7,16.0 117.0,19.2" fill="none" stroke="var(--blue)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="19.2" r="2.6" fill="var(--blue)"/></svg></div><ul class="tc-list"><li><a href="#sig-03">2026年、App StoreでChatGPTが2年連続1位</a></li><li><a href="#sig-08">AIによる分子構造再構築</a></li><li class="tc-more">ほか 1件</li></ul></div><div class="tc" style="--tc:var(--t3)"><div class="tc-top"><span class="tc-label">その他</span><button class="tc-filter" data-theme="other" aria-label="その他で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">3</span><span class="tc-meta"><span class="dl dl-down">▼ 1.1 vs 平均</span><span class="tc-avg">直近平均 4.1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,19.2 19.3,3.0 35.6,16.0 51.9,9.5 68.1,16.0 84.4,19.2 100.7,25.8 117.0,19.2" fill="none" stroke="var(--t3)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="19.2" r="2.6" fill="var(--t3)"/></svg></div><ul class="tc-list"><li><a href="#sig-01">Nvidia、AIクラウドシステム所有権を維持し、チップ密輸に対抗</a></li><li><a href="#sig-07">Google Playgroundがグローバル展開を拡大</a></li><li class="tc-more">ほか 1件</li></ul></div><div class="tc" style="--tc:var(--t2)"><div class="tc-top"><span class="tc-label">規制・社会</span><button class="tc-filter" data-theme="policy" aria-label="規制・社会で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">2</span><span class="tc-meta"><span class="dl dl-up">▲ 1.3 vs 平均</span><span class="tc-avg">直近平均 0.7</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,29.0 35.6,29.0 51.9,16.0 68.1,3.0 84.4,16.0 100.7,16.0 117.0,3.0" fill="none" stroke="var(--t2)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="3.0" r="2.6" fill="var(--t2)"/></svg></div><ul class="tc-list"><li><a href="#sig-04">マイクロソフト、AIの安全性に関する5つの政策提言 - AI同士の通信問題と政府規制の必要性を訴える</a></li><li><a href="#sig-10">Googleエンジニア、AI開発の「無謀なペース」を理由に退職</a></li></ul></div><div class="tc" style="--tc:var(--orange)"><div class="tc-top"><span class="tc-label">ビジネス・資金</span><button class="tc-filter" data-theme="business" aria-label="ビジネス・資金で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">2</span><span class="tc-meta"><span class="dl dl-up">▲ 1 vs 平均</span><span class="tc-avg">直近平均 1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,20.3 19.3,29.0 35.6,20.3 51.9,20.3 68.1,20.3 84.4,29.0 100.7,3.0 117.0,11.7" fill="none" stroke="var(--orange)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="11.7" r="2.6" fill="var(--orange)"/></svg></div><ul class="tc-list"><li><a href="#sig-05">サンフランシスコへの投資</a></li><li><a href="#sig-15">Palantir出身者による企業向けAIコードツール投資で13.5億ドル評価額獲得</a></li></ul></div><div class="tc" style="--tc:var(--red)"><div class="tc-top"><span class="tc-label">セキュリティ・不正</span><button class="tc-filter" data-theme="security" aria-label="セキュリティ・不正で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">1</span><span class="tc-meta"><span class="dl dl-down">▼ 1.3 vs 平均</span><span class="tc-avg">直近平均 2.3</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,16.0 19.3,16.0 35.6,3.0 51.9,16.0 68.1,16.0 84.4,16.0 100.7,16.0 117.0,22.5" fill="none" stroke="var(--red)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="22.5" r="2.6" fill="var(--red)"/></svg></div><ul class="tc-list"><li><a href="#sig-02">.NET Frameworkの緊急脆弱性、Windowsの更新を</a></li></ul></div><div class="tc tc-zero" style="--tc:var(--amber)"><div class="tc-top"><span class="tc-label">エージェント</span><button class="tc-filter" data-theme="agents" aria-label="エージェントで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">0</span><span class="tc-meta"><span class="dl dl-down">▼ 1.7 vs 平均</span><span class="tc-avg">直近平均 1.7</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,11.7 35.6,29.0 51.9,3.0 68.1,20.3 84.4,3.0 100.7,3.0 117.0,29.0" fill="none" stroke="var(--amber)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="29.0" r="2.6" fill="var(--amber)"/></svg></div><ul class="tc-list"><li class="tc-more">今日は該当なし</li></ul></div></div>
+  <div class="tc-grid"><div class="tc" style="--tc:var(--cream)"><div class="tc-top"><span class="tc-label">製品・サービス</span><button class="tc-filter" data-theme="products" aria-label="製品・サービスで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">4</span><span class="tc-meta"><span class="dl dl-up">▲ 3 vs 平均</span><span class="tc-avg">直近平均 1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,22.5 35.6,29.0 51.9,16.0 68.1,22.5 84.4,9.5 100.7,29.0 117.0,3.0" fill="none" stroke="var(--cream)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="3.0" r="2.6" fill="var(--cream)"/></svg></div><ul class="tc-list"><li><a href="#sig-06">SynthID DetectorのアップデートとVerify AI APIの発表</a></li><li><a href="#sig-12">インスタントAI、GoogleメッセージにRCS連携で拡張</a></li><li class="tc-more">ほか 2件</li></ul></div><div class="tc" style="--tc:var(--blue)"><div class="tc-top"><span class="tc-label">モデル</span><button class="tc-filter" data-theme="models" aria-label="モデルで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">3</span><span class="tc-meta"><span class="dl dl-flat">平常</span><span class="tc-avg">直近平均 3.1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,3.0 19.3,22.5 35.6,22.5 51.9,29.0 68.1,19.2 84.4,19.2 100.7,16.0 117.0,19.2" fill="none" stroke="var(--blue)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="19.2" r="2.6" fill="var(--blue)"/></svg></div><ul class="tc-list"><li><a href="#sig-03">2026年、App StoreでChatGPTが2年連続1位</a></li><li><a href="#sig-08">AIによる分子構造再構築</a></li><li class="tc-more">ほか 1件</li></ul></div><div class="tc" style="--tc:var(--t3)"><div class="tc-top"><span class="tc-label">その他</span><button class="tc-filter" data-theme="other" aria-label="その他で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">3</span><span class="tc-meta"><span class="dl dl-down">▼ 1.1 vs 平均</span><span class="tc-avg">直近平均 4.1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,19.2 19.3,3.0 35.6,16.0 51.9,9.5 68.1,16.0 84.4,19.2 100.7,25.8 117.0,19.2" fill="none" stroke="var(--t3)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="19.2" r="2.6" fill="var(--t3)"/></svg></div><ul class="tc-list"><li><a href="#sig-01">Nvidia、AIクラウドシステム所有権を維持し、チップ密輸に対抗</a></li><li><a href="#sig-07">Google Playgroundがグローバル展開を拡大</a></li><li class="tc-more">ほか 1件</li></ul></div><div class="tc" style="--tc:var(--t2)"><div class="tc-top"><span class="tc-label">規制・社会</span><button class="tc-filter" data-theme="policy" aria-label="規制・社会で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">2</span><span class="tc-meta"><span class="dl dl-up">▲ 1.3 vs 平均</span><span class="tc-avg">直近平均 0.7</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,29.0 35.6,29.0 51.9,16.0 68.1,3.0 84.4,16.0 100.7,16.0 117.0,3.0" fill="none" stroke="var(--t2)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="3.0" r="2.6" fill="var(--t2)"/></svg></div><ul class="tc-list"><li><a href="#sig-04">マイクロソフト、AIの安全性に関する5つの政策提言 - AI同士の通信問題と政府規制の必要性を訴える</a></li><li><a href="#sig-10">Googleエンジニア、AI開発の「無謀なペース」を理由に退職</a></li></ul></div><div class="tc" style="--tc:var(--orange)"><div class="tc-top"><span class="tc-label">ビジネス・資金</span><button class="tc-filter" data-theme="business" aria-label="ビジネス・資金で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">2</span><span class="tc-meta"><span class="dl dl-up">▲ 1 vs 平均</span><span class="tc-avg">直近平均 1</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,20.3 19.3,29.0 35.6,20.3 51.9,20.3 68.1,20.3 84.4,29.0 100.7,3.0 117.0,11.7" fill="none" stroke="var(--orange)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="11.7" r="2.6" fill="var(--orange)"/></svg></div><ul class="tc-list"><li><a href="#sig-05">サンフランシスコへの投資</a></li><li><a href="#sig-15">Palantir出身者による企業向けAIコードツール投資で13.5億ドル評価額獲得</a></li></ul></div><div class="tc" style="--tc:var(--red)"><div class="tc-top"><span class="tc-label">セキュリティ・不正</span><button class="tc-filter" data-theme="security" aria-label="セキュリティ・不正で一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">1</span><span class="tc-meta"><span class="dl dl-down">▼ 1.3 vs 平均</span><span class="tc-avg">直近平均 2.3</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,16.0 19.3,16.0 35.6,3.0 51.9,16.0 68.1,16.0 84.4,16.0 100.7,16.0 117.0,22.5" fill="none" stroke="var(--red)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="22.5" r="2.6" fill="var(--red)"/></svg></div><ul class="tc-list"><li><a href="#sig-02">.NET Frameworkの緊急脆弱性、Windowsの更新を</a></li></ul></div><div class="tc tc-zero" style="--tc:var(--amber)"><div class="tc-top"><span class="tc-label">エージェント</span><button class="tc-filter" data-theme="agents" aria-label="エージェントで一覧を絞り込む">一覧で見る</button></div><div class="tc-mid"><span class="tc-n">0</span><span class="tc-meta"><span class="dl dl-down">▼ 1.7 vs 平均</span><span class="tc-avg">直近平均 1.7</span></span><svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><polyline points="3.0,29.0 19.3,11.7 35.6,29.0 51.9,3.0 68.1,20.3 84.4,3.0 100.7,3.0 117.0,29.0" fill="none" stroke="var(--amber)" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity=".75"/><circle cx="117.0" cy="29.0" r="2.6" fill="var(--amber)"/></svg></div><ul class="tc-list"><li class="tc-more">該当なし</li></ul></div></div>
   <div class="dash-side">
-    <div class="dp"><div class="dp-h">今日の変化</div><ul class="chg"><li><span class="dl dl-up">急増</span>製品・サービス：4件（平均 1）</li><li><span class="dl dl-down">沈静</span>エージェント：0件（平均 1.7）</li><li><span class="dl dl-flat">新規</span>初出 14件 · 前日までの続報 1件</li></ul></div>
+    <div class="dp"><div class="dp-h">この日の変化</div><ul class="chg"><li><span class="dl dl-up">急増</span>製品・サービス：4件（平均 1）</li><li><span class="dl dl-down">沈静</span>エージェント：0件（平均 1.7）</li><li><span class="dl dl-flat">新規</span>初出 14件 · 前日までの続報 1件</li></ul></div>
     <div class="dp"><div class="dp-h">情報源ミックス</div><div class="mix"><span class="mix-seg mix-primary" style="flex:5" title="一次情報 5件"></span><span class="mix-seg mix-media" style="flex:10" title="メディア 10件"></span></div><div class="mix-legend"><span><i class="mix-dot mix-primary"></i>一次情報 5</span><span><i class="mix-dot mix-media"></i>メディア 10</span></div><p class="mix-warn">TechCrunch AI が 40% を占めます。重要判断の前に一次情報を確認してください。</p></div>
   </div>
 </section>
@@ -1570,35 +1597,6 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
     });
   }
 
-  // Stale banner: if report date differs from "today" (JST) by 12+ hours, warn.
-  (function staleCheck() {
-    var meta = document.querySelector('meta[name="report:date"]');
-    if (!meta) return;
-    var rd = meta.getAttribute('content');
-    var m = rd && rd.match(/(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return;
-    var reportTs = new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00+09:00').getTime();
-    // Use JST today (UTC + 9h). Browsers in any timezone render the same JST.
-    var nowUtcMs = Date.now();
-    var jstNow = new Date(nowUtcMs + (9 * 3600 * 1000));
-    var jstTodayMid = Date.UTC(jstNow.getUTCFullYear(), jstNow.getUTCMonth(), jstNow.getUTCDate()) - (9 * 3600 * 1000);
-    var diffHrs = (jstTodayMid - reportTs) / 3600000;
-    if (diffHrs >= 12) {
-      var banner = document.getElementById('stale-banner');
-      var age = document.getElementById('stale-age');
-      if (banner) {
-        banner.hidden = false;
-        banner.classList.add('show');
-        if (age) {
-          var hours = Math.round(diffHrs);
-          age.textContent = hours >= 48
-            ? Math.floor(hours / 24) + ' days'
-            : hours + ' hours';
-        }
-      }
-    }
-  })();
-
   // Day navigation — link to archived reports
   var titleMatch = document.title.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (titleMatch) {
@@ -1640,15 +1638,6 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
       dateLabel.style.cssText = 'font-family:var(--mono);font-size:.78rem;color:var(--t2);padding:8px 0';
       dateLabel.textContent = fmtNav(current);
       dayNav.appendChild(dateLabel);
-
-      // Next / latest link
-      var today = new Date(); today.setHours(0,0,0,0);
-      if (current < today) {
-        var latestLink = document.createElement('a');
-        latestLink.href = '/presentations/auto_daily_report.html';
-        latestLink.textContent = '最新へ →';
-        dayNav.appendChild(latestLink);
-      }
     }
   }
 })();

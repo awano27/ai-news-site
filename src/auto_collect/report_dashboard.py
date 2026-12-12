@@ -175,7 +175,7 @@ def brief_sentence(dash: Dict, watch: Optional[Dict] = None) -> str:
     if not dash["lead"]:
         return f"{dash['date']} のAIシグナル{dash['total']}件。"
     lead = themes[dash["lead"]]
-    parts = [f"今日の中心は「{lead['label']}」{lead['count']}件"]
+    parts = [f"最も多いのは「{lead['label']}」{lead['count']}件"]
     if dash["history_days"]:
         parts[0] += f"（直近{dash['history_days']}日平均 {lead['avg']:g}件）"
     others = [t for t in dash["themes"] if t["key"] != dash["lead"] and t["count"]][:2]
@@ -226,7 +226,7 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
          f"{lead['count']}件 / 全体の{round(lead['count'] * 100 / total)}%" if lead else ""),
         (f"{dash['primary']}<small>/{dash['total']}</small>", "一次情報・論文",
          f"最多ソース {dash['top_outlet']['name']} {dash['top_outlet']['count']}件"),
-        (str(dash["tools"]), "今日試せる", "GitHub・モデル（下段）"),
+        (str(dash["tools"]), "試せるツール", "GitHub・モデル（下段）"),
     ]
     kpi_html = "".join(
         f'<div class="dk"><div class="dk-l">{_esc(l)}</div>'
@@ -242,7 +242,7 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
         )
         more = len(t["items"]) - 2
         more_html = f'<li class="tc-more">ほか {more}件</li>' if more > 0 else ""
-        empty = '<li class="tc-more">今日は該当なし</li>' if not t["items"] else ""
+        empty = '<li class="tc-more">該当なし</li>' if not t["items"] else ""
         cards.append(
             f'<div class="tc{" tc-zero" if not t["count"] else ""}" style="--tc:var({t["color"]})">'
             f'<div class="tc-top"><span class="tc-label">{_esc(t["label"])}</span>'
@@ -280,13 +280,13 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
         f'重要判断の前に一次情報を確認してください。</p>' if concentration >= 0.4 else ""
     )
 
-    return f"""<section class="dash" id="dashboard" aria-label="今日のダッシュボード">
+    return f"""<section class="dash" id="dashboard" aria-label="日次ダッシュボード">
   <div class="dash-kpi">{kpi_html}</div>
   {render_model_watch(watch) if watch else ""}
   <div class="dash-h"><span>テーマ・ボード</span><small>件数 · 直近{dash['history_days']}日平均との差 · 推移</small></div>
   <div class="tc-grid">{''.join(cards)}</div>
   <div class="dash-side">
-    <div class="dp"><div class="dp-h">今日の変化</div><ul class="chg">{''.join(changes)}</ul></div>
+    <div class="dp"><div class="dp-h">この日の変化</div><ul class="chg">{''.join(changes)}</ul></div>
     <div class="dp"><div class="dp-h">情報源ミックス</div><div class="mix">{src_bar}</div><div class="mix-legend">{src_legend}</div>{warn}</div>
   </div>
 </section>"""
@@ -345,7 +345,7 @@ def _days_ago(iso: str, today: str) -> str:
         n = (date.fromisoformat(today) - date.fromisoformat(iso)).days
     except ValueError:
         return iso
-    return "今日" if n <= 0 else f"{n}日前"
+    return "対象日" if n <= 0 else f"{n}日前"
 
 
 def render_model_watch(watch: Dict) -> str:

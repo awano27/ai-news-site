@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import html as htmllib
+from bs4 import BeautifulSoup
 import json
 import re
 import sys
@@ -46,6 +46,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from src.generators.ranking_data_parser import safe_source_url
 from src.auto_collect.dedup import _entity_jaccard, _norm_title
 
 NEWS_DIR = REPO_ROOT / "news"
@@ -371,18 +372,6 @@ def _collect_archive_files(as_of: date | None = None) -> list[Path]:
     return files
 
 
-# Matches one headline card in auto_daily_report_*.html. The markup is
-# machine-generated and stable: row-trend/row-label chips between the title
-# and the category are optional, hence the non-greedy gaps.
-ROW_RE = re.compile(
-    r'<span class="row-title">(?P<title>.*?)</span>'
-    r'.*?<span class="row-cat[^"]*">(?P<cat>.*?)</span>'
-    r'.*?<span class="row-src">(?P<src>.*?)</span>'
-    r'.*?<span class="row-score[^"]*">(?P<score>\d+)</span>'
-    r'.*?<div class="row-tldr">(?P<tldr>.*?)</div>',
-    re.DOTALL,
-)
-
 _CATEGORY_NORM = {
     "ai model": "tech",
     "model": "tech",
@@ -397,10 +386,6 @@ _CATEGORY_NORM = {
 }
 
 
-def _strip_tags(s: str) -> str:
-    return htmllib.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
-
-
 def _items_from_report_html(path: Path) -> list[dict]:
     try:
         text = path.read_text(encoding="utf-8")
@@ -408,20 +393,25 @@ def _items_from_report_html(path: Path) -> list[dict]:
         print(f"skip {path.name}: {e}")
         return []
     items: list[dict] = []
-    for m in ROW_RE.finditer(text):
-        title = _strip_tags(m.group("title"))
-        if not title:
+    day = path.stem.removeprefix("auto_daily_report_").replace("_", "-")
+    for row in BeautifulSoup(text, "html.parser").select(".row"):
+        def field(selector: str) -> str:
+            node = row.select_one(selector)
+            return node.get_text(strip=True) if node else ""
+
+        title, raw_cat, score = field(".row-title"), field(".row-cat"), field(".row-score")
+        if not title or not score.isdecimal():
             continue
-        score = int(m.group("score"))
-        raw_cat = _strip_tags(m.group("cat"))
-        cat = raw_cat.lower()
+        link = row.select_one(".d-url a[href], a.d-url[href], a.row-title[href], .row-title a[href]")
         items.append({
             "title": title,
-            "blurb": _strip_tags(m.group("tldr")),
-            "stars": max(1, min(5, int(score / 20 + 0.5))),
-            "category": _CATEGORY_NORM.get(cat, cat),
+            "blurb": field(".row-tldr"),
+            "stars": max(1, min(5, int(int(score) / 20 + 0.5))),
+            "category": _CATEGORY_NORM.get(raw_cat.lower(), raw_cat.lower()),
             "raw_category": raw_cat,
-            "source": {"name": _strip_tags(m.group("src")) or "—"},
+            "report_date": day,
+            "source": {"name": field(".row-src") or "—",
+                       "url": safe_source_url(link["href"]) if link else ""},
         })
     return items
 
@@ -447,6 +437,7 @@ def _load_items(files: list[Path]) -> list[dict]:
                 "stars": int(hl.get("stars") or 5),
                 "category": str(raw_cat).lower(),
                 "raw_category": raw_cat,
+                "report_date": f.stem,
                 "source": (hl.get("sources") or [{}])[0],
             })
 
@@ -461,6 +452,7 @@ def _load_items(files: list[Path]) -> list[dict]:
                     "stars": int(raw.get("stars") or 0),
                     "category": str(raw_cat).lower(),
                     "raw_category": raw_cat,
+                    "report_date": f.stem,
                     "source": raw.get("source") or {},
                 })
     return items
@@ -498,11 +490,17 @@ def _build_ranking_section(items: list[dict]) -> tuple[str, list[dict]]:
             desc = name
         src_name = (it.get("source") or {}).get("name") or "—"
         cat_jp = _category_jp(it["category"])
-        benefits = _benefits_text(f"活用領域: {cat_jp}。出典: {src_name}")
+        benefits = _benefits_text(f"分類: {cat_jp}。出典: {src_name}")
+        # A tab-separated extension keeps the original score line readable.
+        metadata = json.dumps({
+            "url": safe_source_url((it.get("source") or {}).get("url")),
+            "date": it.get("report_date", ""),
+            "stars": max(1, min(5, int(it["stars"] or 0))),
+        }, ensure_ascii=False)
         lines.append(
             f"{i}. **{name}**: {desc}. "
             f"Eng Tool: {it['eng_tool']}, Biz Eff: {it['biz_eff']}, 合計: {it['total']}. "
-            f"{benefits}."
+            f"{benefits}.\t{metadata}"
         )
     return "\n".join(lines), top
 
@@ -516,7 +514,7 @@ def _build_key_points(top: list[dict]) -> list[str]:
     return [
         f"トップカテゴリ: {top_cats}",
         f"平均スコア(Eng+Biz): {avg:.1f}",
-        f"期間内件数: {len(top)}（候補から上位{TOP_N}件を抽出）",
+        f"掲載件数: {len(top)}（重複を整理した候補から最大{TOP_N}件を抽出）",
     ]
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict
 
@@ -224,7 +224,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     """Generate HTML from template + data.  Returns (html_str, report_data_dict)."""
     from .html_report_parser import build_report_data
 
-    report_date = data["date"] or date.today().isoformat()
+    generated = datetime.now(timezone(timedelta(hours=9)))
+    report_date = data["date"] or generated.date().isoformat()
     headlines = data["headlines"]
     funding = data["funding"]
     # Filter GitHub section to only include github.com URLs
@@ -270,8 +271,13 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
 
     # Read template
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    status = Path(__file__).with_name("publication_status.html").read_text(encoding="utf-8").strip()
+    template = (template.replace("{{PUBLICATION_STATUS}}", status)
+                .replace("{{LATEST_PATH}}", "/presentations/auto_daily_report.html")
+                .replace("{{GENERATED_ISO}}", generated.isoformat())
+                .replace("{{GENERATED_AT}}", generated.strftime("%Y-%m-%d %H:%M")))
 
-    now = datetime.now().strftime("%Y-%m-%d %H:%M JST")
+    now = generated.strftime("%Y-%m-%d %H:%M JST")
 
     cat_tags = _dash.render_theme_tags(dashboard)
 

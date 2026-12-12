@@ -46,7 +46,7 @@ import json
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -97,6 +97,10 @@ def _newest_dated_file(directory: str, pattern: re.Pattern) -> str | None:
         m = pattern.search(name)
         if m:
             d = "-".join(m.groups())
+            try:
+                date.fromisoformat(d)
+            except ValueError:
+                continue
             if best is None or d > best:
                 best = d
     return best
@@ -144,7 +148,6 @@ def _days_between(a: str, b: str) -> int:
 def _gap_check(expected: str, idx: str, sm: str, gap_days: int) -> dict:
     """Every calendar day in the ``gap_days`` window ending at ``expected`` must have
     a slide file on disk AND be present in the index AND in the sitemap."""
-    from datetime import timedelta
     y, m, d = (int(x) for x in expected.split("-"))
     end = date(y, m, d)
     missing_file, missing_index, missing_sitemap = [], [], []
@@ -245,7 +248,7 @@ def run(max_lag: int, gap_days: int = 14, strict_analytics: bool = False) -> dic
         ("daily report index.json", _json_date("presentations/daily_reports/index.json")),
         ("daily-news archive", _newest_dated_file("daily-news/archive", DASH_RE)),
         ("ranking report", _newest_dated_file("presentations", re.compile(r"ai_ranking_report_(\d{4})(\d{2})(\d{2})"))),
-        ("news/latest.json", _json_date("news/latest.json", "date", "last_updated", "generated")),
+        ("news/latest.json", _json_date("news/latest.json", "news_date", "date", "last_updated", "generated")),
         ("public-pages version.json", _json_date("public-pages/news/version.json", "last_updated", "date")),
         ("public-pages news editions", _newest_news_edition()),
     ]
@@ -259,6 +262,24 @@ def run(max_lag: int, gap_days: int = 14, strict_analytics: bool = False) -> dic
             "name": name, "latest": d, "lag_days": lag,
             "stale": lag > max_lag,
             "detail": f"newest={d} (lag {lag}d vs slide {expected})",
+        })
+
+    # Distinguish a missing edition inside the archive from the newest issue's lag.
+    # Use 30 complete dates up to the last issue, not an unfinished publication day.
+    for name, pattern, last in (
+        ("daily report", "presentations/daily_reports/auto_daily_report_%Y_%m_%d.html", siblings[0][1]),
+        ("daily-news", "daily-news/archive/%Y-%m-%d.html", siblings[2][1]),
+    ):
+        if not last:
+            continue
+        end = min(date.fromisoformat(last), date.fromisoformat(expected))
+        days = [end - timedelta(days=i) for i in reversed(range(30))]
+        missing = [d.isoformat() for d in days if not os.path.isfile(_p(d.strftime(pattern)))]
+        report["warn"].append({
+            "name": name + " edition coverage",
+            "latest": last, "lag_days": None, "stale": bool(missing), "missing": missing,
+            "detail": f"{30-len(missing)}/30 days through {end}" +
+                      ("; missing " + ", ".join(missing) if missing else ""),
         })
 
     analytics_item = _analytics_config_item()
@@ -306,7 +327,9 @@ def main() -> int:
         print(f"  [{mark}] {c['name']}\n         {c['detail']}")
     print("\nSIBLING PIPELINES (informational):")
     for w in rep["warn"]:
-        if w.get("latest") is None:
+        if "missing" in w and w["missing"]:
+            mark = "GAP"
+        elif w.get("latest") is None:
             mark = "?  "
         elif w.get("stale"):
             mark = "LAG"

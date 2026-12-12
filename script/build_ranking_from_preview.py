@@ -9,7 +9,6 @@ Outputs:
 """
 import argparse
 import sys
-from datetime import datetime
 from pathlib import Path
 
 # Add repo root to path so `src.*` imports resolve as a package.
@@ -40,21 +39,13 @@ def main(argv=None) -> int:
         output_dir=str(ROOT / "presentations"),
     )
     title = REPORT_TITLE
-    out = gen.generate_ranking_report(str(input_file), title)
+    out = gen.generate_ranking_report(str(input_file), title, output_date=args.output_date)
     if not out:
         print("Failed to generate report")
         return 2
 
-    out_path = Path(out)
-    wanted_date = args.output_date or datetime.now().strftime("%Y%m%d")
-    wanted = ROOT / "presentations" / f"ai_ranking_report_{wanted_date}.html"
-    html = out_path.read_text(encoding="utf-8")
-    if out_path.resolve() != wanted.resolve():
-        html = html.replace(out_path.name, wanted.name)
-        wanted.write_text(html, encoding="utf-8")
-        print("Renamed dated report to:", wanted)
-    else:
-        wanted.write_text(html, encoding="utf-8")
+    wanted = Path(out)
+    html = wanted.read_text(encoding="utf-8")
 
     # Copy to latest alias with self-canonical (never keep dated canonical/og:url)
     latest = ROOT / "presentations" / "ai_ranking_report_latest.html"

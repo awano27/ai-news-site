@@ -22,6 +22,29 @@
     .search-panel { margin:32px 0 56px;padding:24px;background:var(--ntt-navy-3);border:1px solid var(--ntt-line);border-radius:6px; }
     .search-controls { display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(130px,1fr));gap:12px; }
     .search-controls input,.search-controls select { width:100%;min-height:44px;padding:10px 12px;color:var(--ntt-on-dark);background:var(--ntt-navy-2);border:1px solid var(--ntt-line-2);border-radius:4px; }
+    .search-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px; }
+    .search-tools button,.search-help button { min-height:40px; padding:8px 14px; color:var(--ntt-yellow); border:1px solid var(--ntt-line-2); border-radius:5px; background:var(--ntt-navy-2); cursor:pointer; }
+    .search-tools button:hover,.search-help button:hover { border-color:var(--ntt-yellow); }
+    .search-tools input { min-width:0; width:100%; padding:8px; }
+    .search-help { margin-bottom:24px; line-height:1.8; }
+    .search-help p { margin:0 0 10px; }
+    .search-controls > *, .result-card { min-width:0; overflow-wrap:anywhere; }
+    .result-card details { margin-top:10px; font-size:13px; color:var(--ntt-on-dark-mu); }
+    .result-card summary { cursor:pointer; color:var(--ntt-yellow); padding:5px 0; }
+    .result-card li { margin-top:6px; }
+    .result-card ul { padding-left:1.4em; }
+    #searchAssist { margin:16px 0; padding:14px; background:var(--ntt-navy-2); border:1px solid var(--ntt-line-2); border-radius:6px; overflow-wrap:anywhere; }
+    #searchAssist summary { cursor:pointer; font-weight:700; }
+    #searchAssist p { margin:10px 0; line-height:1.7; font-size:14px; }
+    #searchAssist form { display:flex; gap:10px; flex-wrap:wrap; }
+    #searchAssist form input { flex:1 1 260px; min-width:0; background:var(--ntt-navy-3); color:var(--ntt-on-dark); border:1px solid var(--ntt-line-2); border-radius:4px; padding:10px; min-height:44px; }
+    #searchAssist button { min-height:44px; padding:9px 15px; background:var(--ntt-yellow); color:var(--ntt-navy-2); border:none; border-radius:4px; font-weight:700; cursor:pointer; }
+    #searchAssist button:disabled { opacity:.65; cursor:wait; }
+    #searchAssist ol { padding-left:1.6em; }
+    #searchAssist li { padding:8px 0; border-top:1px solid var(--ntt-line-2); }
+    #searchAssist a { color:var(--ntt-yellow); text-decoration:underline; text-underline-offset:3px; }
+    #searchAssist small { display:block; margin-top:6px; color:var(--ntt-on-dark-mu); }
+    #answerSummary { border-left:3px solid var(--ntt-yellow); padding-left:12px; }
     .search-status { min-height:24px;margin:18px 0;color:var(--ntt-on-dark-mu); }
     .search-results { display:grid;gap:12px; }
     .result-card { padding:18px;background:var(--ntt-navy-2);border-left:3px solid var(--ntt-yellow); }
@@ -141,7 +164,32 @@
           <input id="newsFrom" type="date" aria-label="開始日">
           <input id="newsTo" type="date" aria-label="終了日">
         </div>
+        <div class="search-tools">
+          <button id="shareSearch" type="button">検索条件のURLをコピー</button>
+          <button id="resetSearch" type="button">条件をクリア</button>
+          <span id="shareStatus" role="status"></span>
+          <input id="shareUrl" aria-label="共有用URL" readonly hidden>
+        </div>
         <div id="searchStatus" class="search-status" role="status">検索データを読み込み中…</div>
+        <div id="searchHelp" class="search-help" hidden>
+          <p id="searchHint"></p>
+          <button id="moveQuestion" type="button" hidden>キーワードを質問として調べる</button>
+          <button id="widenSearch" type="button">カテゴリと期間を解除</button>
+          <a href="../daily-news/">Daily Newsを見る</a>
+        </div>
+        <details id="searchAssist" hidden>
+          <summary>検索結果に質問する</summary>
+          <p>現在の検索結果から、質問に関連する見出しや要約を最大4件抜き出します。質問は端末内で処理し、共有URLには含めません。</p>
+          <form id="answerForm">
+            <input id="answerQuestion" type="text" maxlength="180" aria-label="検索結果への質問" placeholder="例：GPT-6.3 Astraの持続モードとは？" required>
+            <button type="submit">根拠を探す</button>
+          </form>
+          <p id="answerState" role="status"></p>
+          <div id="answerSummary" hidden></div>
+          <ol id="answerEvidence"></ol>
+          <button id="summarizeEvidence" type="button" hidden>端末のAIで要約する</button>
+          <p id="answerNote" hidden>AI要約は日本語に対応した端末内モデルを導入済みの場合のみ利用できます。内容はリンク先でご確認ください。</p>
+        </details>
         <div id="searchResults" class="search-results"></div>
         <button id="loadMore" class="load-more" type="button">さらに表示</button>
       </section>
@@ -170,7 +218,7 @@
         <div class="feature-card">
           <span class="feature-num">05</span>
           <div class="feature-title">日次ニュースの集約</div>
-          <div class="feature-desc">日次ニュースデータをまとめて確認できます。</div>
+          <div class="feature-desc">日次ニュースデータをまとめて確認できます。同じURLの記事は、掲載履歴から日付ごとの見出しを読めます。</div>
         </div>
         <div class="feature-card">
           <span class="feature-num">06</span>
@@ -214,13 +262,17 @@
       </div>
     </div>
   </footer>
+  <script src="../assets/js/archive-answers.js"></script>
   <script>
   (function(){
-    var all=[],filtered=[],shown=50;
-    var q=document.getElementById('newsQuery'),cat=document.getElementById('newsCategory'),from=document.getElementById('newsFrom'),to=document.getElementById('newsTo'),results=document.getElementById('searchResults'),status=document.getElementById('searchStatus'),more=document.getElementById('loadMore');
-    function esc(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML}
-    function fmt(n){return Number(n).toLocaleString('ja-JP')}
-    function slideCount(){return all.filter(function(x){return x.type==='slide'}).length}
+    const byId = id => document.getElementById(id);
+    const q = byId('newsQuery'), cat = byId('newsCategory');
+    const from = byId('newsFrom'), to = byId('newsTo');
+    const status = byId('searchStatus'), results = byId('searchResults'), more = byId('loadMore');
+    const shareStatus = byId('shareStatus'), shareUrl = byId('shareUrl');
+    const controls = {q, category: cat, from, to};
+    const fmt = n => n.toLocaleString('ja-JP');
+    let all = [], index = [], shown = 50, slides = 0;
     function coverageLabel(rows){
       function range(slides){
         var dates=(Array.isArray(rows)?rows:[]).filter(function(x){return x&&(x.type==='slide')===slides}).map(function(x){return x.date}).filter(function(d){var t=Date.parse(d+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d}).sort();
@@ -228,10 +280,163 @@
       }
       return 'ニュース収録: '+range(false)+' / スライド収録: '+range(true);
     }
-    function corpusLabel(){return fmt(all.length)+'件（うちスライド'+fmt(slideCount())+'件）から検索'}
-    function render(){var term=q.value.trim().toLowerCase();filtered=all.filter(function(x){var catOk=!cat.value||(cat.value==='__slide__'?x.type==='slide':x.category===cat.value);return (!term||(x.title+' '+(x.summary||'')+' '+x.source).toLowerCase().indexOf(term)>=0)&&catOk&&(!from.value||x.date>=from.value)&&(!to.value||x.date<=to.value)});var page=filtered.slice(0,shown);results.innerHTML=page.map(function(x){var badge=x.type==='slide'?'<span class="result-badge">SLIDE</span>':'';return '<article class="result-card" data-type="'+(x.type==='slide'?'slide':'news')+'"><div class="result-meta">'+esc(x.date)+' · '+esc(x.category)+' · '+esc(x.source)+badge+'</div><a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.title)+'</a>'+(x.summary?'<p class="result-summary">'+esc(x.summary)+'</p>':'')+'</article>'}).join('');status.textContent=filtered.length?filtered.length+'件中 '+page.length+'件を表示 · '+corpusLabel():'条件に一致するニュースはありません。'+corpusLabel();more.style.display=shown<filtered.length?'block':'none'}
-    [q,cat,from,to].forEach(function(el){el.addEventListener('input',function(){shown=50;render()})});more.addEventListener('click',function(){shown+=50;render()});
-    fetch('../public-pages/news/search_index.json').then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(data){if(!Array.isArray(data))throw new Error('invalid search index');all=data;document.getElementById('archiveCoverage').textContent=coverageLabel(all);Array.from(new Set(all.filter(function(x){return x.type!=='slide'}).map(function(x){return x.category}).filter(Boolean))).sort().forEach(function(c){var o=document.createElement('option');o.value=c;o.textContent=c;cat.appendChild(o)});try{var initial=new URLSearchParams(location.search).get('q');if(initial)q.value=initial;}catch(e){}render()}).catch(function(){status.textContent='検索データを読み込めませんでした。時間をおいて再度お試しください。'});
+    function corpusLabel() {
+      return '検索対象は全掲載' + fmt(all.length) + '件（うちスライド' + fmt(slides) + '件）';
+    }
+
+    function normalize(text) {
+      return String(text || '').normalize('NFKC').toLowerCase().replace(/[\s\u200b\u00ad‐‑‒–—―−-]+/gu, '');
+    }
+
+    const aliases = new Map([
+      ['business','Business'], ['product','Product'], ['tools','Product'], ['software','Product'],
+      ['posts','posts'], ['x','posts'], ['スライド','__slide__']
+    ]);
+    const labels = new Map([
+      ['Business','ビジネス'], ['Product','製品・ツール'], ['posts','SNS投稿'], ['AI Model','AIモデル'],
+      ['AI Technology','AI技術'], ['Research','研究'], ['Hardware','ハードウェア'],
+      ['Cybersecurity','セキュリティ'], ['__slide__','スライド']
+    ]);
+    function category(value) {
+      return aliases.get(normalize(value)) || value;
+    }
+
+    function restore() {
+      const params = new URLSearchParams(location.search);
+      for (const [key, control] of Object.entries(controls)) {
+        const value = params.get(key) || '';
+        control.value = control === cat ? category(value) : value;
+        if (control === cat && cat.selectedIndex < 0) cat.value = '';
+      }
+      changed();
+    }
+
+    function changed() {
+      const url = new URL(location.href);
+      for (const [key, control] of Object.entries(controls)) {
+        if (control.value) url.searchParams.set(key, control.value);
+        else url.searchParams.delete(key);
+      }
+      if (url.href !== location.href) history.replaceState(null, '', url);
+      shareStatus.textContent = '';
+      shareUrl.hidden = true;
+      shown = 50;
+      render();
+    }
+
+    function element(tag, text, cls) {
+      const el = document.createElement(tag);
+      if (text) el.textContent = text;
+      if (cls) el.className = cls;
+      return el;
+    }
+
+    function card(group) {
+      const {row, key} = group[0];
+      const article = element('article', '', 'result-card');
+      article.dataset.type = row.type === 'slide' ? 'slide' : 'news';
+      const meta = element('div', [row.date, labels.get(key) || key, row.source].filter(Boolean).join(' · '), 'result-meta');
+      if (row.type === 'slide') meta.append(element('span', 'SLIDE', 'result-badge'));
+      const link = element('a', row.title);
+      link.href = row.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      article.append(meta, link);
+      if (row.summary) article.append(element('p', row.summary, 'result-summary'));
+      if (group.length > 1) {
+        const history = element('details');
+        history.append(element('summary', '掲載履歴（' + fmt(group.length) + '件）'));
+        history.addEventListener('toggle', () => {
+          if (!history.open || history.querySelector('ul')) return;
+          const list = element('ul');
+          for (const {row} of group) {
+            list.append(element('li', [row.date, row.source, row.title].filter(Boolean).join(' · ')));
+          }
+          history.append(list);
+        });
+        article.append(history);
+      }
+      return article;
+    }
+
+    function render() {
+      const term = normalize(q.value);
+      const groups = new Map();
+      let count = 0;
+      for (const item of index) {
+        const {row, key, fields} = item;
+        if ((cat.value && cat.value !== key) || (from.value && row.date < from.value) ||
+            (to.value && row.date > to.value) || (term && !fields.some(text => text.includes(term)))) continue;
+        if (!groups.has(row.url)) groups.set(row.url, []);
+        groups.get(row.url).push(item);
+        count++;
+      }
+      const matches = Array.from(groups.values());
+      const page = matches.slice(0, shown);
+      results.replaceChildren(...page.map(card));
+      status.textContent = (count
+        ? '掲載' + fmt(count) + '件を' + fmt(matches.length) + '件のURLに集約し、' + fmt(page.length) + '件を表示'
+        : '一致する記事・スライドは0件です。') + ' · ' + corpusLabel();
+      byId('searchHelp').hidden = count !== 0;
+      byId('moveQuestion').hidden = !q.value.trim() || !byId('moveQuestion').onclick;
+      byId('widenSearch').hidden = !cat.value && !from.value && !to.value;
+      byId('searchHint').textContent = from.value && to.value && from.value > to.value
+        ? '終了日を開始日以降にしてください。'
+        : 'キーワードを短くするか、カテゴリや期間を広げてみてください。';
+      more.style.display = shown < matches.length ? 'block' : 'none';
+      results.dispatchEvent(new CustomEvent('archive:results', {bubbles: true, detail: {
+        query: q.value, category: cat.value, from: from.value, to: to.value,
+        rows: matches.map(group => group[0].row)
+      }}));
+    }
+
+    byId('shareSearch').addEventListener('click', async () => {
+      const url = location.href;
+      try {
+        await navigator.clipboard.writeText(url);
+        shareStatus.textContent = 'URLをコピーしました。';
+      } catch {
+        shareStatus.textContent = '下のURLを選択してコピーしてください。';
+        shareUrl.value = url;
+        shareUrl.hidden = false;
+        shareUrl.select();
+      }
+    });
+    byId('resetSearch').onclick = () => {
+      q.value = cat.value = from.value = to.value = '';
+      changed();
+      q.focus();
+    };
+    byId('widenSearch').onclick = () => {
+      cat.value = from.value = to.value = '';
+      changed();
+      q.focus();
+    };
+    more.onclick = () => { shown += 50; render(); };
+    window.addEventListener('popstate', restore);
+    for (const control of Object.values(controls)) control.addEventListener('input', changed);
+
+    fetch('../public-pages/news/search_index.json').then(r => {
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(data => {
+      if (!Array.isArray(data)) throw new Error('invalid search index');
+      all = data;
+      document.getElementById('archiveCoverage').textContent=coverageLabel(all);
+      slides = all.filter(row => row.type === 'slide').length;
+      index = all.filter(row => row && /^(?:https?:\/\/|\/(?!\/))\S/i.test(row.url)).map(row => ({
+        row, key: row.type === 'slide' ? '__slide__' : category(row.category),
+        fields: [row.title, row.summary, row.source].map(normalize)
+      })).sort((a, b) => b.row.date.localeCompare(a.row.date));
+      const categories = new Set(index.map(item => item.key));
+      categories.delete('__slide__');
+      for (const key of [...categories].filter(Boolean).sort()) {
+        cat.add(new Option(labels.get(key) || key, key));
+      }
+      restore();
+    }).catch(() => {
+      status.textContent = '検索データを読み込めませんでした。時間をおいて再度お試しください。';
+    });
   })();
   </script>
 </body>

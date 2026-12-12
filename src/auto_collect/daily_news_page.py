@@ -386,8 +386,8 @@ def generate_daily_news(
     source_counts = Counter(i["source"] for i in timeline if i.get("source"))
 
     report_date = today.isoformat()
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    generated_iso = datetime.now().isoformat()
+    generated = datetime.now(timezone(timedelta(hours=9)))
+    generated_iso = generated.isoformat()
 
     # Trim source chart to top-8 for legibility
     top_sources = dict(source_counts.most_common(8))
@@ -420,7 +420,12 @@ def generate_daily_news(
             return DAILY_NEWS_DIR / "index.html"
 
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    timeline_html = _render_timeline(timeline) or '<div class="empty">本日の項目はまだありません</div>'
+    status = Path(__file__).with_name("publication_status.html").read_text(encoding="utf-8").strip()
+    template = (template.replace("{{PUBLICATION_STATUS}}", status)
+                .replace("{{LATEST_PATH}}", "/daily-news/")
+                .replace("{{GENERATED_ISO}}", generated.isoformat())
+                .replace("{{GENERATED_AT}}", generated.strftime("%Y-%m-%d %H:%M")))
+    timeline_html = _render_timeline(timeline) or '<div class="empty">掲載項目はありません</div>'
 
     html_out = (template
                 .replace("{{REPORT_DATE}}", report_date)
@@ -430,7 +435,6 @@ def generate_daily_news(
                 .replace("{{HIGH_COUNT}}", str(high_count))
                 .replace("{{TAB_BUTTONS}}", _build_tab_buttons(category_counts))
                 .replace("{{TIMELINE_HTML}}", timeline_html)
-                .replace("{{GENERATED_AT}}", generated_at)
                 .replace("{{REPORT_DATA_JSON}}", json.dumps(report_data, ensure_ascii=False).replace("<", "\\u003c")))
 
     out_path = DAILY_NEWS_DIR / "index.html"

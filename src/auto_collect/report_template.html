@@ -7,7 +7,7 @@
 <meta name="description" content="{{REPORT_DATE}}のAI動向ダッシュボード。{{BRIEF}}">
 <meta property="og:type" content="article">
 <meta property="og:title" content="AI デイリーレポート — {{REPORT_DATE}}">
-<meta property="og:description" content="本日のAI業界シグナル{{TOTAL}}件、重要記事{{HIGH}}件を一望。">
+<meta property="og:description" content="AI業界シグナル{{TOTAL}}件、重要記事{{HIGH}}件を一望。">
 <meta property="og:image" content="{{OG_IMAGE}}">
 <meta property="og:url" content="{{CANONICAL_URL}}">
 <link rel="canonical" href="{{CANONICAL_URL}}">
@@ -595,19 +595,14 @@ body::after {
 }
 .ft-hq:hover { background: var(--amber-dim); border-color: var(--amber); letter-spacing: 2.2px; }
 
-/* ═══ STALE BANNER ═══ */
-.stale {
-  display: none;
-  background: linear-gradient(90deg, rgba(217,97,89,.15), rgba(217,97,89,.05));
-  border-bottom: 1px solid var(--red);
-  color: var(--red);
-  font-family: var(--mono);
-  font-size: .82rem; letter-spacing: 1.1px;
-  padding: 12px 20px; text-align: center;
-  position: sticky; top: 52px; z-index: 99;
+/* Publication date and elapsed time */
+.publication-status {
+  display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px;
+  padding: 10px 14px; text-align: center; font-size: .85rem; color: var(--t2);
+  border-bottom: 1px solid rgba(160,160,160,.2);
 }
-.stale.show { display: block; }
-.stale b { color: var(--cream); font-weight: 600; }
+.publication-status strong { color: var(--cream); }
+.publication-status a { color: var(--amber); text-decoration: underline; }
 
 /* ═══ TOP 3 HERO ═══ */
 .top3 { margin: 36px 0 20px; }
@@ -751,7 +746,6 @@ body::after {
   .charts { grid-template-columns: 1fr; gap: 22px; padding: 16px 14px; }
   .chart-canvas-wrap { height: 200px; }
   .row-tldr { padding: 0 12px 10px 40px; font-size: .84rem; }
-  .stale { top: 48px; padding: 10px 14px; font-size: .76rem; letter-spacing: .8px; }
 }
 @media (max-width: 480px) {
   .d-ev-r { grid-template-columns: 1fr; gap: 4px; }
@@ -880,11 +874,7 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
   </nav>
 </header>
 
-<div class="stale" id="stale-banner" hidden>
-  <b>このレポートは更新が遅れている可能性があります。</b>
-  generated <span id="stale-age"></span> ago — 最新は
-  <a href="/presentations/auto_daily_report.html" style="color:var(--amber);text-decoration:underline">こちら</a>
-</div>
+{{PUBLICATION_STATUS}}
 
 <div class="wrap">
   <section class="hero">
@@ -896,7 +886,7 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
     </div>
     <h1 class="hero-headline" id="hero-date">{{REPORT_DATE}}</h1>
     <p class="hero-sub">{{BRIEF}}</p>
-    <p class="hero-how">上段で今日の傾向をつかみ、下の「シグナル一覧」で根拠となる記事を確認できます。</p>
+    <p class="hero-how">上段でこの日の傾向をつかみ、下の「シグナル一覧」で根拠となる記事を確認できます。</p>
   </section>
 
   {{DASHBOARD}}
@@ -1105,35 +1095,6 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
     });
   }
 
-  // Stale banner: if report date differs from "today" (JST) by 12+ hours, warn.
-  (function staleCheck() {
-    var meta = document.querySelector('meta[name="report:date"]');
-    if (!meta) return;
-    var rd = meta.getAttribute('content');
-    var m = rd && rd.match(/(\d{4})-(\d{2})-(\d{2})/);
-    if (!m) return;
-    var reportTs = new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00+09:00').getTime();
-    // Use JST today (UTC + 9h). Browsers in any timezone render the same JST.
-    var nowUtcMs = Date.now();
-    var jstNow = new Date(nowUtcMs + (9 * 3600 * 1000));
-    var jstTodayMid = Date.UTC(jstNow.getUTCFullYear(), jstNow.getUTCMonth(), jstNow.getUTCDate()) - (9 * 3600 * 1000);
-    var diffHrs = (jstTodayMid - reportTs) / 3600000;
-    if (diffHrs >= 12) {
-      var banner = document.getElementById('stale-banner');
-      var age = document.getElementById('stale-age');
-      if (banner) {
-        banner.hidden = false;
-        banner.classList.add('show');
-        if (age) {
-          var hours = Math.round(diffHrs);
-          age.textContent = hours >= 48
-            ? Math.floor(hours / 24) + ' days'
-            : hours + ' hours';
-        }
-      }
-    }
-  })();
-
   // Day navigation — link to archived reports
   var titleMatch = document.title.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (titleMatch) {
@@ -1175,15 +1136,6 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
       dateLabel.style.cssText = 'font-family:var(--mono);font-size:.78rem;color:var(--t2);padding:8px 0';
       dateLabel.textContent = fmtNav(current);
       dayNav.appendChild(dateLabel);
-
-      // Next / latest link
-      var today = new Date(); today.setHours(0,0,0,0);
-      if (current < today) {
-        var latestLink = document.createElement('a');
-        latestLink.href = '/presentations/auto_daily_report.html';
-        latestLink.textContent = '最新へ →';
-        dayNav.appendChild(latestLink);
-      }
     }
   }
 })();

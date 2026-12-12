@@ -212,6 +212,8 @@ def empty_homepage_state(body: str) -> str:
     body = replace_element_text(body, "heroTodayLabel", HERO_EMPTY_LABEL)
     body = replace_element_text(body, "heroDate", "公開スライドなし")
     body = replace_element_text(body, "todaySlideDate", "公開スライドなし")
+    body = replace_element_text(body, "heroEdition", "公開スライドはまだありません")
+    body = replace_element_text(body, "heroDescription", "ニュースと過去のレポートを検索できます。")
     body = replace_element_text(body, "heroTwist", "公開スライドはまだありません")
     body = replace_element_text(
         body,
@@ -351,8 +353,10 @@ def main(argv: list[str] | None = None) -> int:
     # The new trends card keeps these IDs in its own markup. Update them by ID
     # as a narrow fallback even if the surrounding card is not marker-wrapped.
     if slide_twist:
+        updated = replace_element_text(updated, "heroEdition", slide_title or slide_twist)
         updated = replace_element_text(updated, "heroTwist", slide_twist)
     if open_loop:
+        updated = replace_element_text(updated, "heroDescription", open_loop)
         updated = replace_element_text(updated, "heroWhy", open_loop)
     if args.dry_run:
         print(f"[update_home_fallback] dry-run latest={iso} changed={updated != old}")

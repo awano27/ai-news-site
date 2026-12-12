@@ -21,8 +21,14 @@ from __future__ import annotations
 import json
 import re
 from html import escape
+from io import BytesIO
 from datetime import date as date_cls
 from pathlib import Path
+
+try:
+    from PIL import Image
+except ImportError:  # Pages builds use the standard library and committed thumbnails.
+    Image = None
 
 ROOT = Path(__file__).resolve().parents[1]
 META = ROOT / "presentations" / "day_slides" / "meta_index.json"
@@ -43,6 +49,44 @@ CATS = {
 }
 WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
 OPEN_MONTHS = 3  # newest months rendered expanded
+THUMBNAIL_COUNT = 18
+THUMBNAIL_DIR = Path("day_slides/thumbnails")
+
+
+def prepare_newsstand(data: dict, base: Path) -> tuple[str, dict[Path, bytes]]:
+    """Prepare small list-only images without modifying metadata or writing on dry runs."""
+    issues = list(data["issues"])
+    thumbnails = {}
+    image_root = (base / "day_slides/images").resolve()
+    for index, issue in enumerate(issues[:THUMBNAIL_COUNT]):
+        cover = issue.get("cover")
+        if not cover or not cover.startswith("day_slides/images/"):
+            continue
+        source = (base / cover).resolve()
+        if not source.is_relative_to(image_root) or not source.is_file():
+            issues[index] = {**issue, "cover": None}
+            continue
+        if source.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+            continue
+        stamp = date_cls.fromisoformat(issue["date"]).isoformat()
+        target = THUMBNAIL_DIR / f"{stamp}.webp"
+        if Image is None:
+            if (base / target).is_file():
+                issues[index] = {**issue, "thumbnail": target.as_posix()}
+            continue
+        try:
+            with Image.open(source) as image:
+                image.thumbnail((640, 640), Image.Resampling.LANCZOS)
+                output = BytesIO()
+                image.save(output, format="WEBP", quality=70)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"skip thumbnail for {source.name}: {exc}")
+            continue
+        if output.tell() >= source.stat().st_size:
+            continue
+        thumbnails[target] = output.getvalue()
+        issues[index] = {**issue, "thumbnail": target.as_posix()}
+    return render({**data, "issues": issues}), thumbnails
 
 
 def wd(iso: str) -> str:
@@ -123,10 +167,9 @@ def chip(cat: str, small: bool = False) -> str:
 
 def cover_media(issue: dict, *, cls: str) -> str:
     if issue["cover"]:
-        return (
-            f'<img class="{cls}" src="{escape(issue["cover"], quote=True)}" alt="" '
-            f'loading="lazy" decoding="async">'
-        )
+        src = issue.get("thumbnail") or issue["cover"]
+        loading = 'loading="eager" fetchpriority="high"' if cls == "hero-cover" else 'loading="lazy"'
+        return f'<img class="{cls}" src="{escape(src, quote=True)}" alt="" {loading} decoding="async">'
     _, color = CATS[issue["cat"]]
     mm_dd = issue["date"][5:7] + "." + issue["date"][8:10]
     return (
@@ -318,6 +361,7 @@ def render(data: dict) -> str:
     .fchip .sw { width: 8px; height: 8px; border-radius: 2px; }
     .fchip:hover { color: var(--ink-white); }
     .fchip.on { color: var(--bg); font-weight: 700; background: var(--c, var(--cyan)); border-color: var(--c, var(--cyan)); }
+    #showCompact { color: var(--cyan); white-space: nowrap; font-size: 14px; }
     .hitcount { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-muted); }
     .hitcount b { color: var(--green); font-weight: 500; }
 
@@ -389,7 +433,7 @@ def render(data: dict) -> str:
         <a href="/#this-week" class="is-active">最新スライド</a>
         <a href="/#archive">アーカイブ</a>
         <a href="/#resources">リソース</a>
-        <a class="ntt-cta" href="/presentations/day_slides_index.html">今日のスライド →</a>
+        <a class="ntt-cta" href="{escape(latest['url'], quote=True)}">最新のスライド →</a>
       </nav>
     </div>
   </header>
@@ -435,7 +479,8 @@ def render(data: dict) -> str:
       <div class="fchips" id="nbChips">
         <button class="fchip on" data-cat="all">ALL</button>
 {chips_html}      </div>
-      <span class="hitcount"><b id="nbHit">{total}</b> / {total} issues</span>
+      <a id="showCompact" href="day_slides_index.html#archive">簡易一覧</a>
+      <span class="hitcount" role="status"><b id="nbHit">{total}</b> / {total} issues</span>
     </div>
   </div>
 
@@ -455,7 +500,7 @@ def render(data: dict) -> str:
       </div>
       <div class="foot-links">
         <h3>MORE</h3>
-        <a href="/presentations/day_slides_index.html">今日のスライド</a>
+        <a href="/presentations/day_slides_index.html#archive">簡易一覧</a>
         <a href="/presentations/day_slides/list.json">JSON (ナビ用 list.json)</a>
         <a href="/presentations/day_slides/meta_index.json">JSON (メタデータ meta_index.json)</a>
       </div>
@@ -470,11 +515,15 @@ def render(data: dict) -> str:
     var groups = Array.prototype.slice.call(document.querySelectorAll('.month-group'));
     var hit = document.getElementById('nbHit');
     var input = document.getElementById('nbSearch');
+    var switchView = document.getElementById('showCompact');
+    var initialQuery = new URLSearchParams(location.search).get('q');
+    if (initialQuery) input.value = initialQuery;
     var activeCat = 'all';
     var openSnapshot = null;
 
     function applyFilter() {
       var term = input.value.trim().toLowerCase();
+      switchView.href = 'day_slides_index.html' + (term ? '?q=' + encodeURIComponent(input.value.trim()) : '') + '#archive';
       var filtering = term !== '' || activeCat !== 'all';
       if (filtering && openSnapshot === null) {
         openSnapshot = groups.map(function (g) { return g.open; });
@@ -486,7 +535,9 @@ def render(data: dict) -> str:
       var visible = 0;
       cards.forEach(function (c) {
         var okCat = activeCat === 'all' || c.getAttribute('data-cat') === activeCat;
-        var okTerm = !term || (c.getAttribute('data-text') || '').indexOf(term) !== -1;
+        var text = c.getAttribute('data-text') || '';
+        if (/^[0-9]{2}[/][0-9]{2}$/.test(term)) text += ' ' + text.slice(-5).replace('-', '/');
+        var okTerm = !term || text.indexOf(term) !== -1;
         var show = okCat && okTerm;
         c.style.display = show ? '' : 'none';
         if (show) visible++;
@@ -501,6 +552,7 @@ def render(data: dict) -> str:
     }
 
     input.addEventListener('input', applyFilter);
+    if (input.value) applyFilter();
     document.getElementById('nbChips').addEventListener('click', function (e) {
       var btn = e.target.closest('.fchip');
       if (!btn) return;
@@ -524,7 +576,14 @@ def render(data: dict) -> str:
 
 def main() -> int:
     data = json.loads(META.read_text(encoding="utf-8"))
-    OUT.write_text(render(data), encoding="utf-8")
+    page, thumbnails = prepare_newsstand(data, OUT.parent)
+    for rel, content in thumbnails.items():
+        path = OUT.parent / rel
+        if not path.is_file() or path.read_bytes() != content:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+    if not OUT.is_file() or OUT.read_bytes() != page.encode("utf-8"):
+        OUT.write_text(page, encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({data['generated_from']} issues, latest {data['latest']})")
     return 0
 
