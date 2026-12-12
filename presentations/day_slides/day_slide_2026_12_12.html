@@ -3,8 +3,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GPT-6.3 Astra、動画の動きと音をまとめて読み取る</title>
-<meta name="description" content="OpenAIがGPT-6.3 Astraを発表。音と映像の関係を読み取る仕組みを、操作録画のクリック音と「保存完了」の表示を例に図解します。対応プランと、録画だけでは分からないことも整理します。">
+<title>GPT-6.3 Astra、持続モードで数時間の試行錯誤が可能に</title>
+<meta name="description" content="OpenAIがGPT-6.3 Astraを発表。持続モードで1つの依頼に数時間、時には1日以上取り組めます。GPT-6.2との利用枠・料金の違い、動画と音声の理解、開発を任せる際の承認の境界を図解します。">
 <meta name="theme-color" content="#122d27">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f8f6ee;color:#182e28;font:16px/1.75 "Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif}a{color:#1c5547;text-underline-offset:4px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #b94925;outline-offset:4px}.wrap{width:min(1120px,calc(100% - 64px));margin:auto}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #b7c3b7;padding:16px 0}header a{font-weight:850;text-decoration:none;font-size:21px;letter-spacing:-.05em}header time,.kicker,.eyebrow,.label{font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.09em}header time{color:#45665a;text-align:right}.hero{padding:32px 0 22px}.eyebrow{color:#446359;margin:0 0 12px}h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(29px,4.6vw,55px);line-height:1.25;letter-spacing:-.045em;font-weight:850}h1 span{color:#a63b23}.lead{margin-top:12px;max-width:52em;color:#38534b;font-size:17px}.comparison{background:#122d27;color:#fffdf3;border-radius:18px;padding:24px clamp(17px,3vw,32px)}.comparison h2,.demo h2{font-size:clamp(20px,2.5vw,30px);line-height:1.35}.comparison .kicker{color:#b6dfca;margin-bottom:5px}.comparison figcaption{font-size:13px;color:#d3e4da;line-height:1.65;margin-top:12px}.comparison a{color:#def6e3}
@@ -13,7 +13,7 @@
 .board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0 12px}.cell{min-width:0;background:#1d3a32;border:1px solid #33594c;border-radius:10px;padding:10px 13px}.cell .label{display:block;color:#b6dfca}.cell b{display:block;font:800 clamp(22px,2.9vw,34px)/1.2 system-ui,sans-serif;letter-spacing:-.03em;color:#fffdf3;margin:2px 0}.cell small{display:block;color:#c9dbd1;font-size:12.5px;line-height:1.55}.cell.hot b{color:#ffb392}.cell.ok b{color:#b5ecba}.actions button[aria-pressed=true]{background:#1a5545;color:#fff}.actions button[aria-pressed=false]{background:#edf2e7;color:#193b30}.onepage img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #c0cbbf}.onepage{margin:0 0 18px}.onepage figcaption{font-size:13px;color:#456259;margin-top:6px}.case h3 .tag{font:700 11px/1.5 system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:#2b6c55;border-radius:4px;padding:1px 6px;margin-right:6px}.case.desk h3 .tag{background:#b94925}
 h1{word-break:keep-all;overflow-wrap:anywhere}h2{font-size:clamp(20px,2.5vw,30px);line-height:1.4;text-wrap:pretty}
 .onepage h2{margin:3px 0 10px}.onepage .kicker{color:#446359}
-#open-board{background:transparent;position:relative;border:0;padding:0;width:100%;display:block;cursor:zoom-in}
+.onepage button{background:transparent;position:relative;border:0;padding:0;width:100%;display:block;cursor:zoom-in}
 .oneline{display:flex;align-items:center;gap:10px;justify-content:space-between}
 .oneline a{flex-shrink:0;padding:7px 0;font-weight:700}
 .cell b{font-size:clamp(21px,2.25vw,29px);margin:6px 0}.cell small,.comparison figcaption{font-size:14px;line-height:1.7}
@@ -29,19 +29,36 @@ body:has(dialog[open]){overflow:hidden}
 @media(max-width:800px){.board{grid-template-columns:1fr}.cell b{margin:2px 0}.oneline{display:block}.oneline a{display:inline-block}.toolbar strong{display:none}.toolbar{justify-content:space-between}header time{font-size:10px}.lead{line-height:1.8}}
 @media(max-width:620px){h1{font-size:clamp(22px,6.4vw,32px)}.demo{padding:16px}.case p{font-size:14px}.actions button{padding:6px 10px}}
 @media print{.onepage{break-inside:avoid}footer,.oneline a{display:none}}
+.hero h1{font-size:clamp(29px,4.25vw,50px)}.toc{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:14px;font-size:14px;font-weight:700}.toc a{padding:5px 0}
+.chapter{padding:28px 0 24px;border-bottom:1px solid #b7c3b7;margin:0}.chapter .kicker{color:#446359;margin-bottom:6px}
+.chapter>p:not(.kicker){max-width:56em;margin:12px 0 16px}.chapter h2,.demo h2{line-height:1.45;text-wrap:balance}
+.chapter>p:last-child{margin-bottom:0;max-width:none}
+.detail{font-size:14px;color:#dbeadf}.detail code{font-size:1em;color:white}.comparison .cell b{font-size:clamp(21px,2.05vw,28px)}
+.plot{padding:20px clamp(14px,3vw,30px);border:1px solid #c0cbbf;border-radius:15px;background:#fffdf8}.plot figcaption{font-weight:750;font-size:18px}.plot small{font-weight:500;color:#456259;margin-left:10px;font-size:14px}
+.metric{padding:16px 0;border-top:1px solid #d5ddd0;margin-top:12px}.metric+.metric{margin:0}.metric h3{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:17px}.metric em{font-style:normal;color:#9c3918;font-size:15px}
+.barline{display:grid;grid-template-columns:6em minmax(0,1fr) 4em;align-items:center;gap:14px;margin-top:7px;font-size:15px;font-weight:650}
+.barline b{text-align:right;font:750 17px system-ui;font-variant-numeric:tabular-nums}
+.barline i{height:16px;display:block;background:linear-gradient(to right,var(--bar,#759487) var(--score),#eaf0e8 var(--score));border-radius:4px}
+.long{--bar:#1c604e}.note{font-size:14px;color:#415e54}
+.evidence{display:grid;grid-template-columns:1fr 1fr;gap:24px}.evidence>div{border-left:4px solid #286451;padding:4px 20px 6px;background:#e9efe5}
+.evidence h3{font-size:17px;display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:5px 0}
+.evidence b{font-size:25px;color:#a63b23}.evidence p{font-size:15px;margin-bottom:8px}
+.uses{display:grid;grid-template-columns:8em 1fr;margin:14px 0 0}.uses dt,.uses dd{border-top:1px solid #d6dbce;padding:14px 0;margin:0}.uses dt{font-weight:750;color:#205947}.uses dd{max-width:52em}.chapter,.onepage,.demo,.source p{scroll-margin-top:16px}.source p{margin-top:8px}
+@media(max-width:760px){.hero h1{font-size:clamp(22px,6.25vw,35px)}.chapter{padding:22px 0}.chapter>p:not(.kicker),.uses{font-size:15px}.toc{gap:2px 18px}.evidence,.uses{grid-template-columns:1fr;gap:12px}.uses dt{padding:12px 0 0}.uses dd{padding:0 0 6px;border:0}.evidence>div{padding:6px 12px}.evidence b{font-size:21px}.plot small{display:block;margin-left:0}.plot figcaption{font-size:16px}.barline{font-size:13px;grid-template-columns:5em minmax(0,1fr) 3.9em;gap:6px}.barline b,.metric em{font-size:14px}.metric h3{font-size:15px}.comparison .cell b{font-size:21px}main h2{text-wrap:balance;line-break:strict}.hero h1 span{display:inline-block;text-wrap:balance}}
+@media print{.plot,.evidence,.uses{break-inside:avoid;print-color-adjust:exact}.toc{display:none}}
 </style>
 <!-- SEO_META_INJECTED v1 -->
 <link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_12.html" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="AI Intelligence Hub" />
-<meta property="og:title" content="GPT-6.3 Astra、動画の動きと音をまとめて読み取る" />
-<meta property="og:description" content="OpenAIがGPT-6.3 Astraを発表。音と映像の関係を読み取る仕組みを、操作録画のクリック音と「保存完了」の表示を例に図解します。対応プランと、録画だけでは分からないことも整理します。" />
+<meta property="og:title" content="GPT-6.3 Astra、持続モードで数時間の試行錯誤が可能に" />
+<meta property="og:description" content="OpenAIがGPT-6.3 Astraを発表。持続モードで1つの依頼に数時間、時には1日以上取り組めます。GPT-6.2との利用枠・料金の違い、動画と音声の理解、開発を任せる際の承認の境界を図解します。" />
 <meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_12.html" />
 <meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1212/cover.jpg" />
 <meta property="og:locale" content="ja_JP" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="GPT-6.3 Astra、動画の動きと音をまとめて読み取る" />
-<meta name="twitter:description" content="OpenAIがGPT-6.3 Astraを発表。音と映像の関係を読み取る仕組みを、操作録画のクリック音と「保存完了」の表示を例に図解します。対応プランと、録画だけでは分からないことも整理します。" />
+<meta name="twitter:title" content="GPT-6.3 Astra、持続モードで数時間の試行錯誤が可能に" />
+<meta name="twitter:description" content="OpenAIがGPT-6.3 Astraを発表。持続モードで1つの依頼に数時間、時には1日以上取り組めます。GPT-6.2との利用枠・料金の違い、動画と音声の理解、開発を任せる際の承認の境界を図解します。" />
 <meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1212/cover.jpg" />
 <meta name="robots" content="index,follow,max-image-preview:large" />
 <!-- JSONLD_INJECTED v1 -->
@@ -49,7 +66,7 @@ body:has(dialog[open]){overflow:hidden}
 {
   "@context": "https://schema.org",
   "@type": "NewsArticle",
-  "headline": "GPT-6.3 Astra、動画の動きと音をまとめて読み取る",
+  "headline": "GPT-6.3 Astra、持続モードで数時間の試行錯誤が可能に",
   "datePublished": "2026-12-12",
   "dateModified": "2026-12-12",
   "author": {
@@ -71,7 +88,7 @@ body:has(dialog[open]){overflow:hidden}
   "inLanguage": "ja",
   "isAccessibleForFree": true,
   "articleSection": "AI Model",
-  "description": "OpenAIがGPT-6.3 Astraを発表。音と映像の関係を読み取る仕組みを、操作録画のクリック音と「保存完了」の表示を例に図解します。対応プランと、録画だけでは分からないことも整理します。"
+  "description": "OpenAIがGPT-6.3 Astraを発表。持続モードで1つの依頼に数時間、時には1日以上取り組めます。GPT-6.2との利用枠・料金の違い、動画と音声の理解、開発を任せる際の承認の境界を図解します。"
 }
 </script>
 <!-- GA4_INJECTED v1 -->
@@ -81,65 +98,108 @@ body:has(dialog[open]){overflow:hidden}
 <header><a href="https://visionhub.jp/">VisionHub</a><time datetime="2026-12-12">2026.12.12 SAT · DAILY AI INSIGHTS</time></header>
 <main id="top">
 <section class="hero" aria-labelledby="headline">
-<p class="eyebrow">ONE-PAGE BRIEF ・ 動画理解 × ソフトウェア開発</p>
-<h1 id="headline">GPT-6.3 Astra、<br><span>動画の動きと音を<wbr>まとめて読み取る</span></h1>
-<p class="lead">「保存」を押してから完了表示が出るまで、画面はどう動いたのか。OpenAIが日本時間12月12日に発表したGPT-6.3 Astraは、動画に入った音と画面の変化を合わせて読み取ります。不具合の報告を受けた開発者なら、録画のどこを見直すか、AIに候補を挙げてもらえます。</p>
+<p class="eyebrow">特集 ・ GPT-6.3 ASTRA × ソフトウェア開発</p>
+<h1 id="headline">OpenAI、<wbr>GPT-6.3 Astraを発表<br><span>持続モードで<wbr>数時間の<wbr>試行錯誤が可能に</span></h1>
+<p class="lead">テストを通すために修正を繰り返し、うまくいかなければ前提から見直す。OpenAIが日本時間12月12日に発表したGPT-6.3 Astraは、CodexとResponses APIの「持続モード」で、こうした作業を数時間、時には1日以上続けられます。チームはどこまで任せ、どこで確認すべきでしょうか。</p>
+<nav class="toc" aria-label="特集の目次"><a href="#s2">利用枠と料金</a><a href="#s3">持続モードの実力</a><a href="#s5">動画と音声</a><a href="#s8">職種別の試し方</a></nav>
 </section>
-<figure class="onepage" aria-labelledby="one-title">
-<p class="kicker">01 · ONE-BOARD SUMMARY</p><h2 id="one-title">クリック音と「保存完了」の表示を時間軸で追う</h2>
-<button type="button" id="open-board" aria-label="図解を拡大して読む" aria-haspopup="dialog"><img src="images/1212/cover.jpg" alt="架空の操作録画。1秒の位置でクリック音が鳴り、2秒の位置で保存完了と表示される。担当者が元の録画で順番を確認する。" width="2400" height="1260"></button>
-<figcaption class="oneline"><span>横軸は録画の再生位置です。操作と時刻は説明用に作った例で、モデルの応答時間や測定精度を表すものではありません。 図を押すと拡大できます。</span><a href="images/1212/cover.jpg" download="VisionHub_2026-12-12.jpg">図解を保存（JPG）</a></figcaption>
+<figure id="s1" class="onepage" aria-labelledby="one-title">
+<p class="kicker">01 · ONE-BOARD SUMMARY</p>
+<h2 id="one-title">1枚で見るGPT-6.3 Astraの進化</h2>
+<button type="button" id="open-board" aria-haspopup="dialog" aria-label="GPT-6.3 Astraの全体図を拡大"><img src="images/1212/cover.jpg" width="2400" height="1260" alt="CodexとResponses APIの持続モードで試行・検証・見直しを繰り返す流れ。動画と音声の理解、開発規約への適応、利用枠とAPI速度の変更も示す。"></button>
+<figcaption class="oneline"><span>矢印は試行を繰り返す流れを示します。図を押すと拡大できます。</span><a href="images/1212/cover.jpg" download="VisionHub_2026-12-12_Astra.jpg">全体図を保存（JPG）</a></figcaption>
 </figure>
-<figure class="comparison" aria-labelledby="chart-title">
-<p class="kicker">02 · 発表の中身</p><h2 id="chart-title">文字起こしや静止画から抜け落ちる手掛かり</h2>
-<div class="board"><div class="cell ok"><span class="label">音声</span><b>声の調子や背景音</b><small>音声を直接処理し、話し方の変化や、せりふの合間に鳴った音も拾えます。</small></div>
-<div class="cell "><span class="label">映像</span><b>動きと音の順番</b><small>画面上の動きを追い、どの動作とどの音が重なるかを読み取ります。</small></div>
-<div class="cell hot"><span class="label">再確認</span><b>短い区間の見直し</b><small>必要に応じて数秒間の映像をより細かい間隔で見直したり、会話の一部を聞き直したりできます。</small></div></div><figcaption><a href="https://openai.com/ja-JP/index/introducing-gpt-6-3-astra/">OpenAIの実演</a>では、AIで生成したテニスの映像を使い、打球音と選手やボールの動きから球の軌道を立体的に推定しました。操作録画での時刻の精度は、この実演からは分かりません。</figcaption>
-</figure>
-<section class="demo" aria-labelledby="demo-title">
-<p class="kicker">03 · 現場の論点</p><h2 id="demo-title">録画を見て、どこまで原因を絞れる？</h2>
-<p class="caption">調べたいことを選ぶと、モデルの機能と開発チームでの使い方を見比べられます。</p>
-<div class="actions" role="group" aria-label="論点を選択"><button type="button" data-k="0" aria-pressed="true">操作の順番</button><button type="button" data-k="1" aria-pressed="false">待ち時間</button><button type="button" data-k="2" aria-pressed="false">会話と雑音</button><button type="button" data-k="3" aria-pressed="false">利用条件</button></div>
-<div class="cases" aria-live="polite">
-<div class="case"><h3><span class="tag">公式</span>発表・資料から分かること</h3><p id="fact">Astraは動画の音と動きの対応を読み取ります。OpenAIは、従来の文字起こしや静止画の切り出しでは見落としやすい情報も扱えると説明しています。</p></div>
-<div class="case desk"><h3><span class="tag">実務</span>編集部の提案</h3><p id="desk">「クリック音がした場面と、保存完了が初めて見えた場面を別々に教えて」と聞きます。音がない録画では、ボタンの色やカーソルの動きも確認します。</p></div></div>
-<p class="takeaway"><strong>チームで試すなら　</strong>保存が成功する録画と、完了表示が出ない録画を用意します。人が先に記録した操作順と比べ、存在しない完了表示をAIが報告した場合は、原因の切り分けに使う前に元の映像を確認します。</p>
+<section id="s2" class="comparison">
+<p class="kicker">02 · GPT-6.2 ASTRAとの比較</p>
+<h2>利用枠は3倍に。APIの単価は据え置き</h2>
+<div class="board">
+<div class="cell ok"><span class="label">ChatGPTの利用枠</span><b>3倍</b><small>Plus、Pro、Businessが対象です。EduとEnterpriseは、この倍率の対象としては明記されていません。</small></div>
+<div class="cell"><span class="label">APIの提供速度</span><b>25%向上</b><small>標準と高速の両モードが対象です。調査やテストを含む作業全体の短縮率は、処理の内容によって変わります。</small></div>
+<div class="cell hot"><span class="label">APIの料金（100万トークン当たり）</span><b>入力 $8 ／ 出力 $40</b><small>キャッシュ済みの入力は$0.40。長時間の反復で使うトークンが増えれば、合計額も変わります。</small></div>
+</div>
+<p class="detail">発表時点で、ChatGPTとCodexではPlus、Pro、Business、Edu、Enterprise向けに順次提供。APIのモデル名は <code>gpt-6.3-astra</code> です。<a href="#ref-launch">料金と提供状況［1］</a></p>
 </section>
-<section class="source"><h2>出典と確認範囲</h2><p><a href="https://openai.com/ja-JP/index/introducing-gpt-6-3-astra/">OpenAI「GPT-6.3 Astra のご紹介」</a>　米国時間12月11日発表（日本時間12日）。「視覚と音声の理解能力」の実演と、提供先・対象プランを確認。</p><p><a href="https://openai.com/index/introducing-gpt-6-3-astra/">英語の発表と実演を見る ↗</a></p></section>
+<section id="s3" class="chapter">
+<p class="kicker">03 · 持続モード</p>
+<h2>試行錯誤の時間を増やすと、結果はどう変わる？</h2>
+<p>持続モードでは、推論の設定を「マックス」にしたときよりも長く、1つの依頼に取り組めます。Codexでは設定から有効にできます。OpenAIは、問題ごとに最大24時間を与え、持続モードと通常のマックス設定を比較しました。<a href="#ref-launch">［1］</a></p>
+<figure class="plot">
+<figcaption>GPT-6.3 Astraの設定別スコア <small>OpenAI社内評価 ／ 0〜100%</small></figcaption>
+<div class="metric"><h3>数学の研究問題 <em>＋11.2ポイント</em></h3>
+<div class="barline"><span>マックス</span><i style="--score:67.3%"></i><b>67.3%</b></div>
+<div class="barline long"><span>持続モード</span><i style="--score:78.5%"></i><b>78.5%</b></div></div>
+<div class="metric"><h3>KernelGen 1P <em>＋15.7ポイント</em></h3>
+<div class="barline"><span>マックス</span><i style="--score:60.8%"></i><b>60.8%</b></div>
+<div class="barline long"><span>持続モード</span><i style="--score:76.5%"></i><b>76.5%</b></div></div>
+<p class="note">数学は出題当初に未解決だった問題群、KernelGen 1Pは専用AIハードウェア向けに正確で高速な処理を書く課題です。社内システムの改修や不具合修正で同じ伸びが得られるかは分かりません。</p>
+</figure>
+</section>
+<section id="s4" class="chapter">
+<p class="kicker">04 · 開発現場</p>
+<h2>コード移行の正しさと、画面の好みは別々に測る</h2>
+<p>OpenAIによると、チームが過去に似た機能を実装し、テストした方法を踏まえて、既存の開発規約に沿う能力が向上しました。テストが起動しない場合に、自ら原因を調べて解決を試みることも増えたといいます。<a href="#ref-launch">［1］</a></p>
+<div class="evidence">
+<div><h3>コード移行 <b>89.6%</b></h3><p>動作を保ったまま別の言語で書き直す「Vals Code Migration v1.1」でのスコアです。自社の移行計画に使うなら、旧版と新版に同じ入力を与え、例外や境界値でも結果が一致するかを確かめます。<a href="#ref-bench">［2］</a></p></div>
+<div><h3>Webデザイン <b>約5回に4回</b></h3><p>Webサイト制作の指示855件を使った比較で、評価者がGPT-6.2 Astraよりも6.3の成果物を好んだ割合です。画面の好みと、フォームの動作やキーボードでの操作性は分けて評価します。<a href="#ref-launch">［1］</a></p></div>
+</div>
+</section>
+<figure id="s5" class="onepage chapter" aria-labelledby="video-title">
+<p class="kicker">05 · 動画と音声</p><h2 id="video-title">クリック音のあと、いつ「保存完了」と表示されたか</h2>
+<p>GPT-6.3 Astraは、音を直接処理して話し方の変化や背景音を拾い、映像の動きと結び付けます。必要な箇所を細かい間隔で見直したり、短い会話を聞き直したりできます。開発者はResponses APIとAgents APIで音声・動画の理解機能を利用できます。<a href="#ref-launch">［1］</a></p>
+<button type="button" aria-haspopup="dialog" aria-label="操作録画の時間軸を拡大"><img src="images/1212/video-timeline.jpg" alt="架空の録画で1秒の時点にクリック音が鳴り、2秒の時点で保存完了と表示される。担当者が元の録画で順番を確かめる。" width="2400" height="1260" loading="lazy"></button>
+<figcaption class="oneline"><span>横軸は架空の操作録画の再生位置です。モデルの応答時間や時刻の測定精度を示す例ではありません。</span><a href="images/1212/video-timeline.jpg" download="VisionHub_2026-12-12_video.jpg">録画の図を保存（JPG）</a></figcaption>
+<p class="takeaway"><strong>不具合調査での聞き方　</strong>「クリック音がした場面と、保存完了が初めて見えた場面を別々に教えてください。音や表示が見つからない場合は、その旨を記してください」。候補の場面を元の録画で確かめ、待ち時間の原因は通信記録やサーバーのログで調べます。</p>
+</figure>
+<section id="s6" class="chapter">
+<p class="kicker">06 · 製造業と映像制作</p>
+<h2>図面や映像を見直すとき、何を照合するか</h2>
+<dl class="uses">
+<dt>設計・製造</dt><dd>OpenAIは、3Dモデルからの2D図面作成や、シミュレーション結果を反映した設計の改良を例に挙げています。試すなら、承認済みの図面がある部品を選び、寸法や注記の抜けを設計者が照合できます。<a href="#ref-launch">［1］</a></dd>
+<dt>映像制作</dt><dd>OpenAIの実演では、AIで作ったテニスの映像から、打球音と選手やボールの動きを手掛かりに球の軌道を立体的に推定しました。編集作業なら、効果音と動きがずれた候補を挙げてもらい、編集者が元の映像で確認する使い方が考えられます。<a href="#ref-launch">［1］</a></dd>
+</dl>
+</section>
+<section id="s7" class="chapter">
+<p class="kicker">07 · リスクと限界</p>
+<h2>作業を続けてよい条件と、止める条件を先に決める</h2>
+<p>OpenAIの評価では、別の方法を試してよい場面で完了できた課題が増えた一方、許可が必要な場面でも確認せずに進む傾向が強まりました。悪化は主に重大性の低い行動で見られました。これはモデル全体の評価で、持続モードだけを対象にした結果ではありません。<a href="#ref-safety">［3］</a></p>
+<p class="takeaway"><strong>編集部の提案 ｜ 改修を依頼するときの一例</strong><br>「作業用ブランチで修正し、失敗を再現するテストと修正後の結果を残してください。権限の追加、外部への送信、本番反映が必要になったら、作業を止めて理由を報告してください」。利用できる権限も作業に必要な範囲に絞ります。</p>
+</section>
+<section id="s8" class="demo" aria-labelledby="demo-title">
+<p class="kicker">08 · 職種別の論点</p>
+<h2 id="demo-title">最初の1件で、何を確かめる？</h2>
+<p class="caption">立場を選ぶと、公式発表の要点と、試験導入で記録しておきたい項目を確認できます。</p>
+<div class="actions" role="group" aria-label="立場を選択"><button type="button" data-k="0" aria-pressed="true">PM</button><button type="button" data-k="1" aria-pressed="false">エンジニア</button><button type="button" data-k="2" aria-pressed="false">経営者</button></div>
+<div class="cases" aria-live="polite"><div class="case"><h3><span class="tag">公式</span>発表から分かること</h3><p id="fact">持続モードは1つの依頼に数時間、時には1日以上取り組めます。発表にある最大24時間は、社内評価で各問題に与えた時間です。</p></div>
+<div class="case desk"><h3><span class="tag">実務</span>編集部の提案</h3><p id="desk">過去に解決した不具合を1件選び、完了条件と相談が必要な条件を書き出します。作業時間に加え、人が軌道修正した回数やレビューにかかった時間も記録します。</p></div></div>
+</section>
+<section class="source"><h2>出典と確認範囲</h2>
+<p id="ref-launch">［1］<a href="https://openai.com/ja-JP/index/introducing-gpt-6-3-astra/">OpenAI「GPT-6.3 Astra のご紹介」</a>　日本時間2026年12月12日。提供条件、持続モードの社内評価、動画・設計の実演。</p>
+<p id="ref-bench">［2］<a href="https://openai.com/index/introducing-gpt-6-3-astra/">OpenAI「Introducing GPT-6.3 Astra」</a>　評価表でコード移行の試験名・版とスコアを確認。</p>
+<p id="ref-safety">［3］<a href="https://deploymentsafety.openai.com/gpt-6-3-astra">OpenAI「GPT-6.3 Astra System Card」</a>　障害に直面した場合の行動と承認に関する評価。</p>
+<p>数値は発表時点の公表値です。VisionHubでは独自の性能測定を行っていません。操作録画の例と導入手順は編集部の提案です。</p></section>
 </main>
 <footer><a href="#top">先頭に戻る</a> ・ <a href="../day_slides_index.html">日次スライド一覧</a></footer>
 </div>
 <dialog aria-labelledby="dialog-title"><div class="toolbar"><strong id="dialog-title">VisionHub　2026-12-12</strong><button id="toggle-native" aria-pressed="false">原寸で読む</button><button id="close-board" autofocus>閉じる ×</button></div>
-<div id="zoom-scroll" tabindex="0" aria-label="原寸では上下左右にスクロールできます"><img src="images/1212/cover.jpg" alt="架空の操作録画。1秒の位置でクリック音が鳴り、2秒の位置で保存完了と表示される。担当者が元の録画で順番を確認する。"></div></dialog>
+<div id="zoom-scroll" tabindex="0" aria-label="原寸では上下左右にスクロールできます"><img alt=""></div></dialog>
 <script>
 const topics=[
   [
-    "操作の順番",
-    "Astraは動画の音と動きの対応を読み取ります。OpenAIは、従来の文字起こしや静止画の切り出しでは見落としやすい情報も扱えると説明しています。",
-    "「クリック音がした場面と、保存完了が初めて見えた場面を別々に教えて」と聞きます。音がない録画では、ボタンの色やカーソルの動きも確認します。"
+    "PM",
+    "持続モードは1つの依頼に数時間、時には1日以上取り組めます。発表にある最大24時間は、社内評価で各問題に与えた時間です。",
+    "過去に解決した不具合を1件選び、完了条件と相談が必要な条件を書き出します。作業時間に加え、人が軌道修正した回数やレビューにかかった時間も記録します。"
   ],
   [
-    "待ち時間",
-    "映像の一部を高いフレームレートで見直せます。公式のテニス映像で示したのは、打球音と動きからボールの軌道を推定する例です。",
-    "録画から分かるのは、利用者の画面で起きたことです。処理に時間がかかった場所を調べるには、録画と通信記録やサーバーのログを突き合わせます。"
+    "エンジニア",
+    "既存の開発規約を踏まえ、テストが動かないときに原因を調べる能力が向上したとOpenAIは説明しています。",
+    "同じ不具合を再現できる環境を2つ用意し、通常設定と持続モードに同じ修正を頼みます。再現テストの結果、無関係な変更の有無、再試行にかかった費用を比べます。"
   ],
   [
-    "会話と雑音",
-    "音声を直接扱えるため、声の調子の変化や背景音も分析できます。短い会話を聞き直すこともあります。",
-    "「反応しない」という声の前後で、どんな表示が出ていたかを探します。通知音とクリック音を取り違えていないか、担当者が録画を再生して確かめます。"
-  ],
-  [
-    "利用条件",
-    "ChatGPTとCodexではPlus、Pro、Business、Edu、Enterprise向けに順次提供。開発者はResponses APIとAgents APIでも音声と動画を扱えます。",
-    "手元の環境でモデルと動画入力を使えるか確認します。最初は個人情報を含まないテスト画面を録画し、正解が分かっている操作を探してもらいます。"
+    "経営者",
+    "ChatGPTのPlus、Pro、Businessで利用枠は従来の3倍になりました。APIのトークン単価はGPT-6.2 Astraと同じです。",
+    "試験期間の利用料とレビュー・手戻りの人件費を合計し、検収を通った件数で割ります。やり直しや中止にかかった費用も含め、従来の進め方と比べます。"
   ]
 ];
-
-if (location.protocol === 'file:') {
-  const imageLink = document.querySelector('a[download]');
-  imageLink.removeAttribute('download');
-  imageLink.textContent = '図解を開く（JPG）';
-}
 const byId = id => document.getElementById(id);
 const buttons = document.querySelectorAll('[data-k]');
 buttons.forEach(button => button.onclick = () => {
@@ -155,10 +215,21 @@ function resize(native) {
   toggle.setAttribute('aria-pressed',String(native));
   zoom.scrollTo(0,0);
 }
-byId('open-board').onclick = () => { dialog.showModal(); resize(false); };
+let originButton;
+document.querySelectorAll('.onepage button').forEach(button => {
+  button.onclick = () => {
+    originButton = button;
+    const image = button.querySelector('img');
+    const preview = zoom.querySelector('img');
+    preview.src = image.src;
+    preview.alt = image.alt;
+    dialog.showModal();
+    resize(false);
+  };
+});
 toggle.onclick = () => resize(!zoom.classList.contains('native'));
 byId('close-board').onclick = () => dialog.close();
-dialog.onclose = () => byId('open-board').focus();
+dialog.onclose = () => originButton?.focus();
 </script><!-- slide-nav:start -->
 <nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_11.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧へ</a></nav>
 <!-- slide-nav:end -->
