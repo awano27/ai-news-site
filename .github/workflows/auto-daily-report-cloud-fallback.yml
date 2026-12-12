@@ -25,6 +25,8 @@ concurrency:
 jobs:
   primary:
     if: github.event.repository.visibility == 'public'
+    outputs:
+      generated: ${{ steps.plan.outputs.generate }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -139,3 +141,17 @@ jobs:
             logs/auto_collect/provider_preflight.json
           if-no-files-found: warn
           retention-days: 3
+
+  # A Safety Net dispatch uses the repository token. Its bot push may not
+  # trigger another event. Make deployment and HTTP verification part of
+  # this run. Manual publish can repair delivery without regenerating copy.
+  pages:
+    needs: primary
+    if: >-
+      needs.primary.result == 'success' && github.ref == 'refs/heads/main' &&
+      (inputs.mode == 'publish' || (github.event_name == 'schedule' && needs.primary.outputs.generated == 'true'))
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

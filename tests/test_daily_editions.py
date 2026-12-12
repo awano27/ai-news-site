@@ -114,9 +114,17 @@ def test_basic_provider_has_a_fixed_local_endpoint_and_structured_output(monkeyp
     ("公開したと発表しました。", True), ("モデル３.５を発表しました。", True),
     ("3.5%向上しました。", False), ("利用者は900万人です。", False),
     ("<script>リンク</script>", False), ("紹介 https://invalid.example", False),
+    ("業界内の競争 pressures が強まった。", False),
 ])
 def test_basic_copy_cannot_introduce_figures_urls_or_markup(text, ok):
     assert _supported_basic_copy({"title_ja": "新モデル", "summary": text}, "release 3.5") is ok
+
+
+def test_basic_copy_distinguishes_nationalization_from_internationalization():
+    copy = {"title_ja": "AIの国際化", "summary": "検討しています。"}
+    assert not _supported_basic_copy(copy, "U.S. officials are exploring soft nationalization of AI.")
+    assert _supported_basic_copy(copy, "Internationalization of AI")
+    assert _supported_basic_copy({**copy, "title_ja": "AIの国有化"}, "Nationalizing AI")
 
 
 @pytest.fixture

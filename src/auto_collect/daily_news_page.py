@@ -125,6 +125,7 @@ def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
             "type": "news",
             "processing_status": a.get("processing_status", "unverified"),
             **({"summary_model": a["summary_model"]} if a.get("summary_model") else {}),
+            **({"reviewed_summary": a["reviewed_summary"]} if a.get("reviewed_summary") else {}),
             "published_at": a.get("published_at") or a.get("date") or "",
             "title": title,
             "url": url,

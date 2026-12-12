@@ -65,10 +65,19 @@ def test_cloud_daily_validates_quality_before_publish_and_keeps_diagnostics():
 def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     data = workflow('pages.yml')
     triggers = events(data)
-    assert 'Auto Daily Report — Cloud Primary' in triggers['workflow_run']['workflows']
+    assert 'workflow_call' in triggers
+    assert 'Auto Daily Report — Cloud Primary' not in triggers['workflow_run']['workflows']
     assert triggers['workflow_run']['types'] == ['completed']
     assert 'success' in data['jobs']['build']['if']
-    assert "display_title != 'Daily report preview'" in data['jobs']['build']['if']
+    cloud = workflow('auto-daily-report-cloud-fallback.yml')['jobs']
+    pages = cloud['pages']
+    assert pages['uses'] == './.github/workflows/pages.yml' and pages['needs'] == 'primary'
+    assert "needs.primary.result == 'success'" in pages['if']
+    assert "github.ref == 'refs/heads/main'" in pages['if']
+    assert "inputs.mode == 'publish'" in pages['if'] and "github.event_name == 'schedule'" in pages['if']
+    assert "needs.primary.outputs.generated == 'true'" in pages['if']
+    assert "steps.plan.outputs.generate" in cloud['primary']['outputs']['generated']
+    assert pages['permissions'] == {'contents': 'read', 'pages': 'write', 'id-token': 'write'}
     steps = data['jobs']['build']['steps']
     checkout = next(s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
     assert checkout['with']['ref'] == 'main'

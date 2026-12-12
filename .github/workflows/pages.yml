@@ -1,14 +1,15 @@
 name: Deploy to GitHub Pages
 
-# workflow_run explicitly deploys successful bot-generated daily commits.
+# Cloud Primary calls this workflow directly, including during bot recovery.
+# The other two publishers still complete through workflow_run.
 # Push/manual/cron remain general structural deployments of current main.
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+  workflow_call:
   workflow_run:
     workflows:
-      - 'Auto Daily Report — Cloud Primary'
       # GITHUB_TOKEN pushes never fire the push trigger, so follow the bot publishers too.
       - 'Daily Archive and Build'
       - 'Generate Daily News JSON'
@@ -29,7 +30,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.display_title != 'Daily report preview')
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     outputs:
       revision: ${{ steps.revision.outputs.sha }}
     runs-on: ubuntu-latest
