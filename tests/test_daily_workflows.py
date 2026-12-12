@@ -67,6 +67,7 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     assert 'deploy' in verify['needs']
     assert '--base-url' in str(verify)
     assert '--require-quality' in str(verify)
+    assert '--require-archive' in runs and '--require-archive' in str(verify)
     assert 'git push' not in str(data)
 
 
@@ -77,12 +78,29 @@ def test_watchdogs_validate_content_reserve_attempt_then_dispatch(name, mode):
     assert data['permissions']['contents'] == 'read'
     assert data['concurrency']['cancel-in-progress'] is False
     text = str(data)
-    assert 'check_daily_publication.py' in text
+    assert 'check_daily_publication.py' in text and '--require-archive' in text
     assert f'--kind {mode}' in text
     assert '--plan' in text and '--dispatch' in text
     assert 'actions/upload-artifact@v4' in text
     assert '|| true' not in text
     assert '/pages/builds' not in text
+
+
+def test_morning_alert_verifies_today_without_triggering_cloud_generation():
+    data = workflow('auto-daily-report-safety.yml')
+    assert {'cron': '30 0 * * *'} in events(data)['schedule']
+    job = data['jobs']['check-and-heal']
+    assert job['env']['TZ'] == 'Asia/Tokyo'
+    steps = job['steps']
+    probe = next(s for s in steps if s.get('id') == 'publication')['run']
+    assert 'GITHUB_EVENT_NAME' in probe and 'date +%H%M' in probe and '"0930"' in probe
+    assert 'date +%F' in probe and '--require-quality --require-archive' in probe
+    assert 'GITHUB_STEP_SUMMARY' in probe and '::error' in probe
+    alert = next(s for s in steps if s.get('run') == 'exit 1')
+    plan = next(s for s in steps if s.get('id') == 'recovery')
+    assert "github.event.schedule == '30 0 * * *'" in alert['if']
+    assert "github.event.schedule != '30 0 * * *'" in plan['if']
+    assert "healthy == 'false'" in alert['if'] and "healthy == 'false'" in plan['if']
 
 
 def marker(number, minute=0, day='2026-10-10'):

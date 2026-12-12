@@ -75,7 +75,7 @@ def make_runtime(tmp_path: Path) -> tuple[Path, Path, Path]:
     return origin, source, runtime
 
 
-def run_runner(repo: Path, log_path: Path) -> subprocess.CompletedProcess[str]:
+def run_runner(repo: Path, log_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return run(
         POWERSHELL,
         "-NoProfile",
@@ -89,6 +89,7 @@ def run_runner(repo: Path, log_path: Path) -> subprocess.CompletedProcess[str]:
         sys.executable,
         "-LogPath",
         str(log_path),
+        *args,
         cwd=ROOT,
         check=False,
     )
@@ -129,15 +130,17 @@ def test_installer_plan_only_emits_the_required_scheduled_task_contract(tmp_path
     assert plan["action"]["execute"] == "cmd.exe"
     action_arguments = plan["action"]["arguments"]
     assert action_arguments.startswith("/d /s /c ")
-    assert action_arguments.endswith(f'""{checkout.resolve() / "scripts" / "run_daily_override.bat"}""')
+    assert action_arguments.endswith(f'""{checkout.resolve() / "scripts" / "run_daily_override.bat"}" 08:00"')
     assert plan["action"]["workingDirectory"] == str(checkout.resolve())
-    assert plan["trigger"] == {"dailyAt": "08:00"}
+    assert plan["trigger"] == {"dailyAt": "08:00", "atUserLogOn": True, "logOnDelay": "PT2M"}
     assert plan["principal"] == {"logonType": "InteractiveToken"}
     assert plan["settings"] == {
         "startWhenAvailable": True,
         "wakeToRun": False,
         "multipleInstances": "IgnoreNew",
-        "executionTimeLimit": "PT1H",
+        "executionTimeLimit": "PT1H30M",
+        "restartCount": 3,
+        "restartInterval": "PT15M",
         "disallowStartIfOnBatteries": False,
         "stopIfGoingOnBatteries": False,
     }
@@ -483,4 +486,78 @@ def test_runner_blocks_generation_and_publish_when_preflight_fails(tmp_path, mon
     assert result.returncode != 0
     assert (runtime / "preflight_args.json").exists()
     assert not (runtime / "pipeline_args.json").exists()
+    assert not (runtime / "publisher_args.json").exists()
+
+
+def install_checker(source: Path) -> None:
+    (source / "scripts/check_daily_publication.py").write_text(
+        "import os, pathlib, sys\n"
+        "live = '--base-url' in sys.argv\n"
+        "assert '--require-quality' in sys.argv and '--require-archive' in sys.argv\n"
+        "assert '--root' in sys.argv and '--date' in sys.argv\n"
+        "with pathlib.Path('.git/checks').open('a') as f:\n"
+        "    f.write('live\\n' if live else 'local\\n')\n"
+        "if live: sys.exit(int(os.environ.get('LIVE_STATUS', '0')))\n"
+        "sys.exit(0 if os.environ.get('ALREADY_DONE') or pathlib.Path('pipeline_args.json').exists() else 1)\n",
+        encoding="utf-8",
+    )
+    git(source, "add", "-f", "scripts/check_daily_publication.py")
+    git(source, "commit", "-m", "checker")
+    git(source, "push")
+
+
+@pytest.mark.parametrize("live_status", ["0", "1"])
+def test_scheduled_run_rechecks_pages_without_republishing_current_main(tmp_path, monkeypatch, live_status):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    monkeypatch.setenv("ALREADY_DONE", "1")
+    monkeypatch.setenv("LIVE_STATUS", live_status)
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == int(live_status), result.stderr
+    assert (runtime / ".git/checks").read_text().splitlines() == ["local", "live"]
+    assert not (runtime / "pipeline_args.json").exists()
+    assert not (runtime / "publisher_args.json").exists()
+
+
+def test_scheduled_run_generates_missing_edition_then_checks_live(tmp_path):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == 0, result.stderr
+    assert (runtime / ".git/checks").read_text().splitlines() == ["local", "local", "live"]
+    assert (runtime / "publisher_args.json").exists()
+
+
+def test_logon_before_daily_time_does_not_touch_checkout(tmp_path):
+    from datetime import datetime
+    if datetime.now().strftime("%H:%M") == "23:59":
+        pytest.skip("No later minute today")
+    _, _, runtime = make_runtime(tmp_path)
+    (runtime / "local.txt").write_text("untouched")
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "23:59")
+    assert result.returncode == 0, result.stderr
+    assert (runtime / "local.txt").exists()
+    assert not (runtime / "pipeline_args.json").exists()
+
+
+@pytest.mark.parametrize("reason,retry", [("japanese_quality_failed", False), ("network_error", True)])
+def test_scheduled_retry_distinguishes_quality_from_transient_errors(tmp_path, reason, retry):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    (source / "src/auto_collect/main.py").write_text(
+        "import pathlib, datetime, json\n"
+        "with pathlib.Path('.git/calls').open('a') as f: f.write('run\\n')\n"
+        "directory = pathlib.Path('logs/auto_collect')\n"
+        "directory.mkdir(parents=True, exist_ok=True)\n"
+        "path = directory / f'daily_quality_{datetime.date.today()}.json'\n"
+        f"path.write_text(json.dumps(dict(status='failed', failure_reason='{reason}')))\n"
+        "raise SystemExit(1)\n", encoding="utf-8")
+    (source / ".gitignore").write_text("logs/\n")
+    git(source, "add", ".")
+    git(source, "commit", "-m", "failing generation")
+    git(source, "push")
+    for _ in range(2):
+        result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+        assert result.returncode != 0
+    assert (runtime / ".git/calls").read_text().splitlines() == ["run"] * (2 if retry else 1)
     assert not (runtime / "publisher_args.json").exists()

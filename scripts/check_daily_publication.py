@@ -214,7 +214,7 @@ def report_sections(report):
     return sections
 
 
-def verify(source, expected_date, require_quality=False, expected=None, check_urls=False):
+def verify(source, expected_date, require_quality=False, expected=None, check_urls=False, require_archive=False):
     daily = source.json('daily-news/data.json')
     report = source.json('presentations/auto_daily_report.json')
     api = source.json('public-pages/api/auto_daily_report/latest.json')
@@ -268,13 +268,26 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                 require(is_japanese_summary(item.get('summary') or item.get('tldr')), f'Japanese report {section} summary missing')
                 if section not in {'github', 'models'}:
                     require(is_japanese(item.get('title')), f'Japanese report {section} title missing')
-    for relative, data, label in [('daily-news/index.html', daily, 'daily HTML'), ('presentations/auto_daily_report.html', report, 'report HTML')]:
+    pages = [('daily-news/index.html', daily, 'daily HTML'),
+             ('presentations/auto_daily_report.html', report, 'report HTML')]
+    if require_archive:
+        filename = f"auto_daily_report_{expected_date.replace('-', '_')}.html"
+        archive_path = f'presentations/daily_reports/{filename}'
+        index = source.json('presentations/daily_reports/index.json')
+        entries = index.get('reports') if isinstance(index, dict) else None
+        require(isinstance(entries, list) and entries and isinstance(entries[0], dict)
+                and entries[0].get('date') == expected_date and entries[0].get('file') == filename,
+                f'archive index must start with {expected_date} and {filename}')
+        pages.append((archive_path, report, 'archived report HTML'))
+    for relative, data, label in pages:
         page_text = source.text(relative)
         page = Page(page_text)
         if require_quality and (daily.get('quality') or {}).get('mode') == 'editorial_review':
             validate_editorial_notice(page, daily['items'], label)
         require(page.meta.get('report:date') == expected_date, f'{label} date mismatch')
         require(page.meta.get('report:total') == str(data.get('total')), f'{label} total mismatch')
+        if require_archive and relative == archive_path:
+            require(plain(page.elements.get('hero-date')) == expected_date, f'{label} heading date mismatch')
         wanted = data.get('items', report_items)
         require(set(rows_by_url(wanted)) <= page.links, f'{label} is missing item URLs')
         if require_quality:
@@ -285,6 +298,12 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                     validate_rendered(page, rows, False, name)
     home_text = source.text('index.html')
     homepage = Page(home_text)
+    if require_archive:
+        buttons = [node for node in homepage.nodes if node['id'] == 'dailyReportLink'
+                   and node['tag'] == 'a' and not node['hidden']]
+        targets = {archive_path, '/' + archive_path, 'https://visionhub.jp/' + archive_path}
+        require(len(buttons) == 1 and bool(buttons[0]['links'] & targets),
+                f'homepage dailyReportLink must point to {archive_path}')
     if require_quality and (daily.get('quality') or {}).get('mode') == 'editorial_review':
         from scripts.publish_editorial_recovery import CONTENT_FIELDS, validate_editorial_quality
         validate_editorial_notice(homepage, daily['items'], 'homepage')
@@ -324,6 +343,8 @@ def main(argv=None):
     parser.add_argument('--base-url')
     parser.add_argument('--date', required=True, type=lambda value: date.fromisoformat(value).isoformat())
     parser.add_argument('--require-quality', action='store_true')
+    parser.add_argument('--require-archive', action='store_true',
+                        help='Also check the dated report HTML, archive index and homepage report link')
     parser.add_argument('--check-urls', action='store_true')
     parser.add_argument('--attempts', type=int, default=1)
     parser.add_argument('--delay', type=float, default=15)
@@ -336,7 +357,7 @@ def main(argv=None):
     expected = Source(args.root) if args.root and args.base_url else None
     for attempt in range(args.attempts):
         try:
-            print(verify(source, args.date, args.require_quality, expected, args.check_urls))
+            print(verify(source, args.date, args.require_quality, expected, args.check_urls, args.require_archive))
             return 0
         except (PublicationError, KeyError, TypeError, ValueError) as error:
             print(f'Publication verification failed: {error}', file=sys.stderr)

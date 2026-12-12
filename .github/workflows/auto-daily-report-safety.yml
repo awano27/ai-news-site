@@ -4,6 +4,7 @@ name: Auto Daily Report — Safety Net
 # never promise an exact delivery time, and reserve at most two retries per JST day.
 on:
   schedule:
+    - cron: '30 0 * * *' # 09:30 JST, monitor only; do not spend recovery attempts
     - cron: '30 2 * * *' # 11:30 JST
     - cron: '0 4 * * *'  # 13:00 JST
   workflow_dispatch: {}
@@ -32,14 +33,28 @@ jobs:
       - name: Verify today's public Japanese publication
         id: publication
         run: |
-          if python scripts/check_daily_publication.py --base-url https://visionhub.jp --date "$(date +%F)" --require-quality; then
+          # A queued schedule may land after midnight, before the next local run.
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(date +%H%M)" < "0930" ]]; then
+            echo "::notice::Scheduled check arrived before 09:30 JST. No recovery requested."
+            exit 0
+          fi
+          day=$(date +%F)
+          if python scripts/check_daily_publication.py --base-url https://visionhub.jp --date "$day" --require-quality --require-archive --attempts 3 --delay 20; then
             echo "healthy=true" >> "$GITHUB_OUTPUT"
           else
             echo "healthy=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Today's linked quality-verified publication is unavailable. Recovery eligibility will be checked."
+            echo "::error title=VisionHub daily report::$day (JST) failed live publication checks. See the verification log."
+            {
+              echo "### $day (JST) — 日次レポートの公開確認に失敗"
+              echo "[日付別ページ](https://visionhub.jp/presentations/daily_reports/auto_daily_report_${day//-/_}.html) / [最新版](https://visionhub.jp/presentations/auto_daily_report.html)"
+              echo "main に当日版がない場合は Windows の visionhub-daily-news-override、ある場合は Pages のデプロイと検証ログを確認してください。"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Fail the morning check without triggering cloud generation
+        if: steps.publication.outputs.healthy == 'false' && github.event.schedule == '30 0 * * *'
+        run: exit 1
       - name: Plan bounded recovery
-        if: steps.publication.outputs.healthy != 'true'
+        if: steps.publication.outputs.healthy == 'false' && github.event.schedule != '30 0 * * *'
         id: recovery
         run: python scripts/daily_recovery.py --kind primary --plan
       - name: Reserve this attempt before dispatch

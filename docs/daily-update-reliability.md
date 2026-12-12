@@ -1,6 +1,13 @@
 # Daily publication reliability
 
-The scheduled news producer is `auto-daily-report-cloud-fallback.yml` (`src/auto_collect`). This change proposes 05:53 JST instead of 06:00, avoiding GitHub's documented start-of-hour load. This can reduce the chance of delay; it is not a 07:00 delivery guarantee. The two legacy `script/build_news.py` workflows are retained as manual deprecation notices; they no longer compete with this producer. Manual slide authoring remains independent and the last real slide date can differ from the news date.
+The Windows task `visionhub-daily-news-override` runs the daily collector at 08:00 JST on the Tokyo-time workstation. Cloud Primary's 05:53 JST schedule has been paused since 2026-11-22. The PC must be on and the user signed in for local generation. Slides have their own publication schedule.
+
+## Local task and public monitoring
+
+- Preview the task definition with `powershell.exe -NoProfile -File scripts/register_daily_override_task.ps1 -PlanOnly`. The installer targets the dedicated automation clone. Registration replaces the task definition.
+- A logon trigger waits two minutes for startup. Before the daily start time the scheduled launcher exits without changing the checkout. After that time, both triggers and retries sync main and validate the local edition. A valid edition only needs live verification. This avoids generating twice if Pages is still deploying.
+- Task Scheduler allows 90 minutes per attempt and up to three restarts at 15-minute intervals. A dated hold under `.git/daily-generation-hold-YYYY-MM-DD.txt` blocks repeated generation after configuration, authentication or quality failures. The task continues to report failure until verification succeeds. Inspect `logs/run_daily_override.log` and the diagnostics below. After fixing the cause, an authorized manual run of `scripts/run_daily_override.bat` without arguments bypasses the scheduled skip and can publish. A new day starts without the previous hold.
+- The 09:30 JST Safety Net run checks the live edition without requesting cloud generation. Failures appear in the GitHub Actions summary and annotations. The 11:30 and 13:00 checks retain their existing bounded recovery rules. GitHub schedules can be delayed. Pages checks the edition in the build and after deployment, and Pages self-heal compares the site to main hourly.
 
 ## Publication contract
 
@@ -23,7 +30,7 @@ NVIDIA's current catalog trial terms restrict trial use and generated content to
 
 After collection, failure artifacts contain `logs/auto_collect/daily_quality_YYYY-MM-DD.json` and public raw candidates. Configuration failures before collection retain `logs/auto_collect/provider_preflight.json` instead. Permanent configuration, authentication, retirement and invalid-content failures are not automatically retried. Retryable network/rate-limit/service failures use bounded request retries, then the existing watchdog can reserve at most two recovery dispatches per JST day with a cooldown and overlap check. An acknowledged dispatch is still pending, not proof of publication.
 
-Use `python scripts/check_daily_publication.py --base-url https://visionhub.jp --date YYYY-MM-DD --require-quality` for an honest live daily-health check. Omit `--require-quality` only for an explicitly labeled legacy structural inspection. Use `--root .` as well to compare live content with the checked-out expected edition. The existing safety net and Pages self-heal use these checks; no additional scheduled notification automation is introduced.
+Run `python scripts/check_daily_publication.py --base-url https://visionhub.jp --date YYYY-MM-DD --require-quality --require-archive` to check the daily data, rendered summaries, dated HTML, first archive entry and homepage report link. Include `--root .` to compare live content with the checked-out edition. Omit `--require-quality` only for an explicitly labeled legacy structural inspection.
 
 The scheduled runner uses `requirements-daily.txt`; optional model-training/search dependencies remain in the general requirements file. Offline publication regressions run on relevant pushes and pull requests without provider credentials.
 

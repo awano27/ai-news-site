@@ -167,6 +167,70 @@ def test_complete_linked_publication_passes_with_previous_day_slide(tmp_path):
     assert 'passed' in result.stdout.lower()
 
 
+ARCHIVE_INDEX = 'presentations/daily_reports/index.json'
+ARCHIVE_FILE = 'auto_daily_report_2026_10_09.html'
+ARCHIVE_PATH = f'presentations/daily_reports/{ARCHIVE_FILE}'
+
+
+def site_with_archive(root):
+    fixture_site(root)
+    write_json(root, ARCHIVE_INDEX, {'count': 1, 'reports': [{'date': DATE, 'file': ARCHIVE_FILE}]})
+    report = (root / 'presentations/auto_daily_report.html').read_text()
+    (root / ARCHIVE_PATH).write_text(f'<h1 id="hero-date">{DATE}</h1>' + report)
+    with (root / 'index.html').open('a') as page:
+        page.write(f'<a id="dailyReportLink" href="{ARCHIVE_PATH}">日次レポートを読む</a>')
+    return root
+
+
+def test_archive_check_requires_the_dated_page_even_when_latest_is_valid(tmp_path):
+    root = site_with_archive(tmp_path)
+    result = run_check(root, '--require-quality', '--require-archive')
+    assert result.returncode == 0, result.stderr
+    (root / ARCHIVE_PATH).unlink()
+    result = run_check(root, '--require-quality', '--require-archive')
+    assert result.returncode != 0
+    assert ARCHIVE_FILE in result.stderr
+
+
+@pytest.mark.parametrize(('old', 'new', 'message'), [
+    (f'content="{DATE}"', 'content="2026-10-08"', 'date mismatch'),
+    (f'>{DATE}</h1>', '>2026-10-08</h1>', 'heading'),
+    ('content="1"', 'content="2"', 'total mismatch'),
+    (ITEM['title'], '古い見出し', 'rendered'),
+    (ITEM['summary'], '別の記事の要約', 'rendered'),
+    (ITEM['url'], 'https://example.com/other', 'missing item URLs'),
+])
+def test_archive_html_must_match_report(tmp_path, old, new, message):
+    root = site_with_archive(tmp_path)
+    archive = root / ARCHIVE_PATH
+    archive.write_text(archive.read_text().replace(old, new))
+    result = run_check(root, '--require-archive', '--require-quality')
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+@pytest.mark.parametrize('first', [
+    {'date': '2026-10-08', 'file': ARCHIVE_FILE},
+    {'date': DATE, 'file': 'auto_daily_report_2026_10_08.html'},
+])
+def test_archive_index_must_start_with_expected_date_and_file(tmp_path, first):
+    root = site_with_archive(tmp_path)
+    change_json(root, ARCHIVE_INDEX, lambda index: index['reports'].insert(0, first))
+    result = run_check(root, '--require-archive')
+    assert result.returncode != 0
+    assert 'archive index' in result.stderr
+
+
+def test_homepage_report_button_must_target_archive_even_if_other_links_are_correct(tmp_path):
+    root = site_with_archive(tmp_path)
+    home = root / 'index.html'
+    home.write_text(home.read_text().replace(ARCHIVE_FILE, 'auto_daily_report_2026_10_08.html')
+                    + f'<a href="{ARCHIVE_PATH}">別のリンク</a>')
+    result = run_check(root, '--require-archive')
+    assert result.returncode != 0
+    assert 'dailyReportLink' in result.stderr
+
+
 @pytest.mark.parametrize(('path', 'change', 'message'), [
     ('daily-news/data.json', lambda d: d.update(date='2026-10-08'), 'date'),
     ('daily-news/data.json', lambda d: d.update(total=2), 'total'),
