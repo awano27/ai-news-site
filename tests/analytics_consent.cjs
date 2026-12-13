@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const code=fs.readFileSync(__dirname+'/../assets/js/analytics.js','utf8');
 function run(opts={}) {
- const nodes=[],handlers={},store={},cookieWrites=[]; if(opts.denied)store['visionhub.analytics.optout.v1']='denied'; if(opts.choice)store['visionhub.analytics.v1']=JSON.stringify(opts.choice);
+ const nodes=[],handlers={},store={},cookieWrites=[]; if(opts.denied)store['visionhub.analytics.optout.v1']='denied'; if(opts.choice)store['visionhub.analytics.v1']=JSON.stringify(opts.choice); if(opts.noticeClosed)store['visionhub.analytics.notice.closed.v1']='1';
  function el(tag){const e={tag,style:{},children:[],attrs:{},hidden:false,textContent:'',handlers:{},appendChild(n){this.children.push(n);nodes.push(n);return n},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,f){this.handlers[k]=f},focus(){doc.activeElement=this},remove(){this.removed=true}};return e;}
  const doc={getElementById(){return null},readyState:'complete',cookie:'_ga=old; _ga_X0JJER03G0=old',title:'private title',createElement:el,head:el('head'),body:el('body'),documentElement:{scrollTop:0,scrollHeight:1000,clientHeight:500},addEventListener(k,f){handlers[k]=f}};
  Object.defineProperty(doc,'cookie',{get:()=> '_ga=old; _ga_X0JJER03G0=old',set:v=>cookieWrites.push(v)});
@@ -37,4 +37,21 @@ test('archive metrics never include a query, destination, or arbitrary CTA name'
  assert.deepEqual(events.filter(x=>x[1]==='archive_search').map(x=>x[2].result_band),['zero']);
  assert.equal(events.find(x=>x[1]==='cta_click')[2].placement,'other');
  assert.ok(!JSON.stringify(events).includes('unique-private-text'));
+});
+
+test('notice closes for good but the privacy page keeps its controls',async()=>{
+ const a=run();await tick();
+ const close=a.button('×');
+ assert.equal(close.attrs['aria-label'],'この案内を閉じる');
+ close.handlers.click();
+ assert.equal(a.store['visionhub.analytics.notice.closed.v1'],'1');
+ assert.ok(a.nodes.some(n=>n.removed&&n.attrs.role==='contentinfo'));
+ const b=run({noticeClosed:true});await tick();
+ assert.equal(b.nodes.filter(n=>n.attrs.role==='contentinfo').length,0);
+ assert.equal(b.scripts().length,1);
+ for(const path of ['/privacy-policy.html','/privacy-policy']){
+  const c=run({noticeClosed:true,path});await tick();
+  assert.ok(c.button('このブラウザで計測を停止する'));
+  assert.equal(c.button('×'),undefined);
+ }
 });

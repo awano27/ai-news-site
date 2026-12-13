@@ -263,8 +263,15 @@ def get_template_string() -> str:
             .report-hero h1 { font-size:1.7rem; }
             .score-pill { font-size:.78rem; }
         }
+        /* Narrow screens: brand + CTA on row 1, section links on row 2.
+           The negative top equals row 1 (10 + 36 + 8), so only the link row stays stuck. */
         @media (max-width: 900px) {
-            .nav { display: none; }
+            .site-header { top: -54px; }
+            .header-row { height: auto; flex-wrap: wrap; gap: 8px 0; padding-top: 10px; }
+            .brand { height: 36px; }
+            .cta { order: 1; margin-left: auto; padding: 8px 16px; font-size: 13px; line-height: 1.4; }
+            .nav { order: 2; width: 100%; margin-left: -10px; }
+            .nav a { padding: 11px 10px; font-size: 13px; line-height: 1.4; }
             .report-hero { padding: 40px 0 44px; }
         }
         @media (max-width: 560px) {

@@ -29,6 +29,22 @@ def test_extract_title_strips_trailing_date():
     assert summary == "A summary."
 
 
+def test_extract_title_strips_site_suffix():
+    for raw in (
+        "Astra ships｜VisionHub",
+        "Astra ships | VisionHub",
+        "Astra ships｜VISIONHUB",
+        "Astra ships | 2026-08-21｜VisionHub",
+        "Astra ships｜VisionHub 2026-10-05",
+        "Astra ships｜VisionHub｜2026-10-09",
+        "Astra ships | 2026-09-10 · VisionHub",
+    ):
+        title, _ = extract_slide_meta(f"<html><head><title>{raw}</title></head></html>")
+        assert title == "Astra ships"
+    title, _ = extract_slide_meta("<html><head><title>VisionHub｜年表を読む</title></head></html>")
+    assert title == "VisionHub｜年表を読む"
+
+
 def test_escape_ampersand_and_lt_in_feed_xml():
     xml = build_feed_xml(
         [
