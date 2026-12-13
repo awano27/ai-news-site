@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 # Cloud Primary and the compatibility feed call this workflow directly.
 # Daily Archive still completes through workflow_run.
-# Push/manual/cron remain general structural deployments of current main.
+# Standalone cron and completed archives may already be fully published.
 on:
   push:
     branches: [ main ]
@@ -41,6 +41,7 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     outputs:
       revision: ${{ steps.revision.outputs.sha }}
+      current: ${{ steps.live.outputs.current }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -85,7 +86,25 @@ jobs:
           if [[ "$STRICT_DAILY" = true || -n "$EXPECTED_DAY" ]]; then QUALITY_FLAG+=(--require-quality); fi
           python scripts/check_daily_publication.py --root . --date "${EXPECTED_DAY:-$REPORT_DATE}" --require-archive "${QUALITY_FLAG[@]}"
 
+      # A reusable workflow sees its caller's event, including scheduled runs.
+      # Never skip an explicit publication, a repair or a retry.
+      - name: Check for an identical healthy publication
+        id: live
+        if: >-
+          github.run_attempt == 1 && inputs.expected_day == '' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_run')
+        env:
+          BUILD_REVISION: ${{ steps.revision.outputs.sha }}
+        run: |
+          if python scripts/pages_revision.py verify-current --expect-revision "$BUILD_REVISION"; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "Verified the deployed revision and content. No new deployment needed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice::The current publication could not be confirmed. Deploying the validated build."
+          fi
+
       - name: Stage public site and reject internal paths
+        if: steps.live.outputs.current != 'true'
         # Copy an allowlist into a clean directory. Daily news, reports, and
         # slides are created inside those directories, so they ship without a
         # second edit. Uploading the repo root exposed tasks/, .claude/, ops/,
@@ -93,6 +112,7 @@ jobs:
         run: python scripts/stage_pages_site.py --dest "$RUNNER_TEMP/pages-site"
 
       - name: Record public artifact identity
+        if: steps.live.outputs.current != 'true'
         env:
           BUILD_REVISION: ${{ steps.revision.outputs.sha }}
           BUILD_RUN_ID: ${{ github.run_id }}
@@ -101,14 +121,17 @@ jobs:
             --revision "$BUILD_REVISION" --run-id "$BUILD_RUN_ID"
 
       - name: Setup Pages
+        if: steps.live.outputs.current != 'true'
         uses: actions/configure-pages@v4
 
       - name: Upload artifact
+        if: steps.live.outputs.current != 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/pages-site
 
   deploy:
+    if: needs.build.outputs.current != 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -139,7 +162,7 @@ jobs:
           # Pages can serve the previous identity for a few seconds after deploy.
           for attempt in 1 2 3 4 5 6; do
             python scripts/pages_revision.py resolve --base-url https://visionhub.jp \
-              --expect-revision "$BUILD_REVISION" --expect-run-id "$BUILD_RUN_ID" && break
+              --expect-revision "$BUILD_REVISION" --expect-run-id "$BUILD_RUN_ID" --check-compatibility && break
             [ "$attempt" = 6 ] && exit 1
             sleep 20
           done

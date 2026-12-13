@@ -65,11 +65,6 @@ jobs:
           node scripts/generate-daily-news-json.js
           python tools/check_legacy_archive_bundle.py --base-ref HEAD
 
-      - name: Write version.json (cache buster)
-        run: |
-          mkdir -p public-pages
-          echo "{\n  \"sha\": \"${GITHUB_SHA}\",\n  \"ts\": \"$(date +%Y-%m-%dT%H:%M:%S%z)\"\n}" > public-pages/version.json
-
       - name: Link check (lychee)
         # Report-only: external link rot must not block archiving and the
         # data commit below.
@@ -84,10 +79,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public-pages/news/*.json public-pages/news/*.html public-pages/news/archive_index.json || true
+          # Pages stamps the legacy cache key in its artifact, not in Git.
+          git add public-pages/news/*.json public-pages/news/*.html
           git add presentations/api/daily-news.json presentations/api/daily-news-latest.json
-          git add public-pages/version.json presentations/advanced_intelligence_report_latest.html presentations/day_slides_index.html || true
-          git add presentations/ai_ranking_interactive.html || true
           if ! git diff --cached --quiet; then
             git commit -m "chore: daily archive + Daily AI News data: $(date +%F)"
             git push

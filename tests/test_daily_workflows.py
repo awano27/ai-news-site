@@ -580,6 +580,26 @@ def test_pages_packaging_does_not_hide_cleanup_errors():
     assert '|| true' not in str(workflow('pages.yml'))
 
 
+def test_only_standalone_cron_and_archive_may_skip_a_verified_deployment():
+    pages = workflow('pages.yml')['jobs']
+    build = pages['build']
+    assert "github.event.workflow_run.conclusion == 'success'" in build['if']
+    steps = build['steps']
+    probe = next(step for step in steps if step.get('id') == 'live')
+    assert probe['if'] == ("github.run_attempt == 1 && inputs.expected_day == '' && "
+                           "(github.event_name == 'schedule' || github.event_name == 'workflow_run')")
+    assert probe['env']['BUILD_REVISION'] == '${{ steps.revision.outputs.sha }}'
+    assert 'if python scripts/pages_revision.py verify-current --expect-revision "$BUILD_REVISION"; then' in probe['run']
+    assert 'echo "current=true" >> "$GITHUB_OUTPUT"' in probe['run'].split('else')[0]
+    assert 'current=true' not in probe['run'].split('else')[1]
+    assert any('check_daily_publication.py' in s.get('run', '') for s in steps[:steps.index(probe)])
+    package = steps[steps.index(probe)+1:]
+    assert len(package) >= 4 and all(s.get('if') == "steps.live.outputs.current != 'true'" for s in package)
+    assert build['outputs']['current'] == '${{ steps.live.outputs.current }}'
+    assert pages['deploy']['needs'] == 'build' and pages['deploy']['if'] == "needs.build.outputs.current != 'true'"
+    assert 'deploy' in pages['verify']['needs'] and '--check-compatibility' in str(pages['verify'])
+
+
 def test_diagnostics_artifacts_match_the_actual_writer_log_directory():
     from src.auto_collect.config import LOG_DIR, PROJECT_ROOT
     paths = str(next(s for s in workflow('auto-daily-report-cloud-fallback.yml')['jobs']['primary']['steps'] if s.get('uses', '').startswith('actions/upload-artifact@'))['with']['path'])
@@ -590,6 +610,9 @@ def test_diagnostics_artifacts_match_the_actual_writer_log_directory():
 
 def test_legacy_archive_workflow_preserves_reviews_and_validates_whole_bundle_before_commit():
     workflow = (ROOT / '.github/workflows/daily-archive.yml').read_text(encoding='utf-8')
+    assert 'public-pages/version.json' not in workflow
+    assert 'git diff --cached --quiet' in workflow
+    assert set(json.loads((ROOT / 'public-pages/version.json').read_bytes())) == {'sha', 'ts'}
     assert 'python tools/normalize_archive_json.py --preserve-reviewed' in workflow
     rebuild = workflow.index('node scripts/rebuild-news-indexes.js')
     generate = workflow.index('node scripts/generate-daily-news-json.js')

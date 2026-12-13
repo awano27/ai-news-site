@@ -6,9 +6,11 @@
 
 | 日本時間 | 担当 | 公開内容・動作 |
 | --- | --- | --- |
+| 00:05 | [Daily Archive and Build](../.github/workflows/daily-archive.yml) | 従来形式のアーカイブと互換 API を検証し、データに変更があればコミットする。成功後、Pages が配信の要否を確認する。 |
 | 05:53 | [Cloud Primary](../.github/workflows/auto-daily-report-cloud-fallback.yml) | GitHub Actions の標準 Linux ランナーで公開フィードを日本語に要約し、基本版を公開する。PC の起動やサインインは不要。 |
 | 08:00 またはそれ以降のログオン時 | Windows タスク `visionhub-daily-news-override` | 専用クローンで main を同期し、Ollama を使って拡張版を作る。基本版がまだなければそのまま全体を生成する。 |
 | 09:00 | [互換用 JSON](../.github/workflows/generate-daily-news-json.yml) | 従来の公開データから全件版と最新10日分を点検・再生成する。通常は差分が生じた場合だけコミットと Pages 公開を行う。 |
+| 09:15 | [Pages](../.github/workflows/pages.yml) | main と配信中の版を確認し、差分や検証できない箇所があれば検査済みの版を配信する。 |
 | 09:30 | [Safety Net](../.github/workflows/auto-daily-report-safety.yml) | 公開サイトに当日版があるかを検査する。未確認なら実行結果とジョブの要約にエラーを残す。 |
 | 11:30、13:00 | Safety Net | 当日版が main にもない場合、起動漏れや一時障害に限り基本版の再実行を要求する。 |
 | 毎時17分 | [Pages self-heal](../.github/workflows/pages-heal.yml) | 公開内容と main の差異、主要URLの異常を検査する。06:15から23:00未満の定期チェックでは、基本版の起動漏れも確認する。 |
@@ -60,6 +62,12 @@ Select-String -Path "logs/auto_collect/$day.log" -SimpleMatch "[Timing]"
 6. 互換用 JSON の push 起動は `public-pages/news/YYYY-MM-DD.json` と `YYYY-MM-DD_daily.json` の変更が対象。`input/day/*.txt` の更新だけでは起動しない。データが同じなら `generatedAt` は変えず、`version.json` の `sha` は元データの内容で決める。初回は識別子の移行が発生しうる。差分の公開中は自動復旧が重複して Pages を起動しない。
 
 サイトマップは Pages が配信直前の HTML 一式から生成する。互換用 JSON のジョブはサイトマップをコミットしない。新しい作業環境でファイルを取得しただけで無関係なページの更新日が変わり、配信が重複するのを防ぐ。リポジトリのサイトマップはスライド公開などで更新するため、最新ニュースの掲載状況は [配信中のサイトマップ](https://visionhub.jp/sitemap.xml) で確認する。
+
+### Pages が再配信を省く条件
+
+アーカイブ成功後と Pages 単独の定期起動の初回に限り、ビルドの検査後に配信中の版を照合する。コミットと日付が取得した main と一致し、ホーム、日次記事、検索、品質、アーカイブ、主要 URL、互換 API 2本、旧ニュース一覧の版情報の確認に合格し、照合前後で配信の実行番号も変わらなければ、アップロードと再配信を省く。結果は Pages のビルドの実行概要に残る。照合不能時は通常の配信に進む。push、手動配信、失敗後の再実行、基本版や互換用 JSON から明示的に依頼された配信は従来どおり実行する。
+
+旧ニュース一覧用の [public-pages/version.json](https://visionhub.jp/public-pages/version.json) は、Pages が公開用ファイルに実際の配信コミットと作成時刻を書き込む。リポジトリ内の同名ファイルはローカル表示用の初期値で、公開中のコミットは [publication-revision.json](https://visionhub.jp/publication-revision.json) で確認できる。従来形式のデータ自体の変更を示す `public-pages/news/version.json` とは用途が異なる。
 
 ## 確認と復旧
 

@@ -189,6 +189,49 @@ def test_ci_covers_data_only_changes_and_validates_before_compatibility_commit()
     assert '--base-ref HEAD' in commands
 
 
+def test_archive_commits_data_once_without_committing_a_build_timestamp(tmp_path):
+    """Run the real final step against a bare local origin, without any network."""
+    bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == 'nt' else shutil.which('bash')
+    if not bash or not Path(bash).is_file():
+        pytest.skip('Bash unavailable')
+    steps = workflow('daily-archive.yml')['jobs']['build']['steps']
+    command = next(s['run'] for s in steps if 'git commit' in s.get('run', ''))
+    assert 'public-pages/version.json' not in str(steps)
+    origin = tmp_path / 'origin.git'
+    job = tmp_path / 'archive'
+
+    def git(repo, *args):
+        return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+
+    git(tmp_path, 'init', '--bare', '-b', 'main', str(origin))
+    git(tmp_path, 'init', '-b', 'main', str(job))
+    git(job, 'remote', 'add', 'origin', str(origin))
+    snapshot = 'public-pages/news/2026-12-13.json'
+    api = 'presentations/api/daily-news.json'
+    for name in (snapshot, api, 'presentations/api/daily-news-latest.json',
+                 'public-pages/news/2026-12-13.html', 'public-pages/version.json'):
+        file = job / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text('{}')
+    git(job, 'add', '.')
+    git(job, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'baseline')
+    git(job, 'push', '-u', 'origin', 'main')
+    baseline = git(origin, 'rev-parse', 'main')
+
+    def publish():
+        subprocess.run([str(bash), '-e', '-c', command], cwd=job, capture_output=True, check=True, timeout=40)
+        return git(origin, 'rev-parse', 'main')
+
+    (job / 'public-pages/version.json').write_text('{"ts":"new checkout"}')
+    assert publish() == baseline
+    for name in (snapshot, api):
+        (job / name).write_text('{"changed":true}')
+    published = publish()
+    assert git(origin, 'rev-parse', 'main^') == baseline
+    assert set(git(origin, 'diff', '--name-only', baseline, published).splitlines()) == {snapshot, api}
+    assert publish() == published
+
+
 def test_compatibility_job_rebuilds_after_concurrent_daily_publication(tmp_path):
     """Reproduce schedule and push jobs overlapping, with local-only repositories."""
     bash = Path("C:/Program Files/Git/bin/bash.exe") if os.name == 'nt' else shutil.which('bash')

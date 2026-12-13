@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 import subprocess
 import sys
@@ -103,6 +104,81 @@ def test_record_uses_actual_existing_edition_and_whitelisted_fields(tmp_path):
     assert 'private' not in json.dumps(payload)
     with pytest.raises(ValueError):pages_revision.record(root,root,'a'*40,123)
     assert not (root/pages_revision.FILENAME).exists()
+    legacy = json.loads((site/pages_revision.LEGACY_VERSION).read_bytes())
+    assert legacy.keys() == {'sha', 'ts'} and legacy['sha'] == payload['revision']
+    assert datetime.strptime(legacy['ts'], '%Y-%m-%dT%H:%M:%S%z').utcoffset().total_seconds() == 9*3600
+    assert not (root/pages_revision.LEGACY_VERSION).exists()
+
+
+@pytest.mark.parametrize('link', ['public-pages', 'public-pages/version.json', 'publication-revision.json'])
+def test_stamped_files_cannot_point_outside_the_stage(tmp_path, monkeypatch, link):
+    root = tmp_path / 'repo'
+    site = tmp_path / 'staged'
+    site.mkdir()
+    (root/'daily-news').mkdir(parents=True)
+    (root/'daily-news/data.json').write_text('{"date":"2026-12-13"}')
+    actual = Path.is_symlink
+    monkeypatch.setattr(Path, 'is_symlink', lambda path: path == site/link or actual(path))
+    with pytest.raises(ValueError, match='unexpected link'):
+        pages_revision.record(root, site, 'a'*40, 123)
+    assert not (site / pages_revision.FILENAME).exists()
+    assert not (site / pages_revision.LEGACY_VERSION).exists()
+
+
+@pytest.mark.parametrize('defect', [
+    None, 'old_sha', 'wrong_date', 'moving_run', 'invalid_legacy', 'wrong_legacy', 'missing_legacy',
+    'invalid_stamp', 'full_feed', 'latest_feed', 'home', 'publication', 'offline',
+])
+def test_only_the_same_stable_verified_build_can_skip_publishing(tmp_path, monkeypatch, defect):
+    day = '2026-10-13'
+    (tmp_path/'daily-news').mkdir()
+    (tmp_path/'daily-news/data.json').write_text(json.dumps({'date':day}))
+    (tmp_path/'presentations/api').mkdir(parents=True)
+    full, latest = pages_revision.LEGACY_FEEDS
+    public = {full: b'{"data":[1,2]}', latest: b'{"data":[1]}'}
+    for path, data in public.items():
+        (tmp_path/path).write_bytes(data)
+    legacy = {'sha':'a'*40, 'ts':'2026-12-13T14:52:30+0900'}
+    if defect == 'wrong_legacy':
+        legacy['sha'] = 'b'*40
+    if defect == 'invalid_stamp':
+        legacy['ts'] = 'invalid'
+    public[pages_revision.LEGACY_VERSION] = (br'{\n "sha":"bad"}' if defect == 'invalid_legacy'
+                                             else json.dumps(legacy).encode())
+    if defect == 'full_feed':
+        public[full] = b'{"data":[1,9]}'
+    if defect == 'latest_feed':
+        public[latest] = b'{"data":[9]}'
+    if defect == 'missing_legacy':
+        del public[pages_revision.LEGACY_VERSION]
+    observations = iter([identity(revision='b'*40 if defect=='old_sha' else 'a'*40,
+                                  daily_date='2026-10-12' if defect=='wrong_date' else day),
+                         identity(workflow_run_id=124 if defect=='moving_run' else 123)])
+    checks = []
+
+    def read(base, path, limit=8192):
+        if defect == 'offline':
+            raise OSError('offline')
+        if path == pages_revision.FILENAME:
+            return json.dumps(next(observations)).encode()
+        return public[path]
+
+    def run(command, *, cwd, check, timeout):
+        assert cwd == tmp_path and check and timeout <= 180
+        checks.append(command)
+        if (defect == 'home' and len(checks) == 1) or (defect == 'publication' and len(checks) == 2):
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(pages_revision, '_read_public', read)
+    monkeypatch.setattr(subprocess, 'run', run)
+    result = pages_revision.main(['verify-current', '--root', str(tmp_path), '--expect-revision', 'a'*40])
+    assert result == (0 if defect is None else 1)
+    if not defect:
+        assert len(checks) == 2 and 'scripts/check_homepage_sync.py' in checks[0]
+        assert {'scripts/check_daily_publication.py', day, '--require-quality', '--require-archive',
+                '--check-urls'} <= set(checks[1])
+    if defect in ('old_sha', 'wrong_date', 'invalid_legacy', 'full_feed', 'latest_feed'):
+        assert not checks
 
 
 def test_missing_identity_does_not_export_a_guessed_revision(tmp_path,monkeypatch):
