@@ -30,6 +30,20 @@ from .config import OLLAMA_MODEL, OLLAMA_TIMEOUT, ollama_origin
 
 logger = logging.getLogger(__name__)
 
+# Repository identifiers, categories, scores and statistics come from GitHub.
+# The local model only translates the description that readers will see.
+REPOSITORY_SCHEMA = {
+    "type": "object",
+    "properties": {"summary": {"type": "string", "maxLength": 160}},
+    "required": ["summary"],
+    "additionalProperties": False,
+}
+REPOSITORY_OPTIONS = {
+    "max_tokens": 224, "temperature": 0,
+    "response_format": {"type": "json_schema", "json_schema": {
+        "name": "repository_summary", "strict": True, "schema": REPOSITORY_SCHEMA}},
+}
+
 # Only the short public-source summary is produced by the CPU runner. Source,
 # URL and publication time always come from the feed, never from the model.
 BASIC_SCHEMA = {
@@ -107,6 +121,11 @@ class LLMProvider:
             [{"role": "user", "content": prompt}],
             timeout=self.config.timeout,
         )
+
+    def repository_summary(self, prompt: str) -> Optional[str]:
+        if self.name != "ollama":
+            return self.chat(prompt)
+        return self._call([{"role": "user", "content": prompt}], repository_only=True)
 
     def _ensure_pace(self) -> None:
         if getattr(self, "_pace_lock", None) is None:
@@ -199,6 +218,7 @@ class LLMProvider:
         messages: List[dict],
         max_tokens: Optional[int] = None,
         timeout: Optional[int] = None,
+        repository_only: bool = False,
     ) -> Optional[str]:
         if not self.config.api_key:
             self.last_error = "api_key_missing"
@@ -206,6 +226,8 @@ class LLMProvider:
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
         body = {"model": self.config.model, "messages": messages, "stream": False,
                 "max_tokens": max_tokens if max_tokens is not None else 2048}
+        if repository_only and self.name == "ollama":
+            body.update(REPOSITORY_OPTIONS)
         if self.name == "llama_cpp":
             body.update(temperature=0.2, seed=42, reasoning_effort="none")
             if max_tokens is None:  # The startup health probe asks for a plain OK.

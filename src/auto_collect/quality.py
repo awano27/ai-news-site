@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
+from .model_facts import valid_model_facts
+
 KANA = re.compile(r'[ぁ-ゖァ-ヺー]')
 JAPANESE = re.compile(r'[ぁ-ゖァ-ヺー一-鿿]')
 
@@ -49,6 +51,12 @@ def narrative_title(item):
     return article_source(item).lower() not in LISTING_SOURCES
 
 
+def verified_processing(article: dict) -> bool:
+    if article.get('processing_status') == 'source_metrics' or 'model_metrics' in article:
+        return valid_model_facts(article)
+    return article.get('processing_status') in ('llm', 'source_japanese')
+
+
 def article_errors(article) -> list[str]:
     """Per-article problems. Empty means the article may be published."""
     if not isinstance(article, dict):
@@ -64,7 +72,7 @@ def article_errors(article) -> list[str]:
         errors.append('Japanese headline missing')
     if not is_japanese_summary(article.get('summary')):
         errors.append('Japanese summary missing or invalid')
-    if article.get('processing_status') not in ('llm', 'source_japanese'):
+    if not verified_processing(article):
         errors.append('fallback or unverified processing')
     # News items omit ai_related. X posts (x_curated) must be judged, and a
     # successful summary that is not about AI is still unpublished.
@@ -199,7 +207,7 @@ _HARD_TOKENS = ('URL', 'missing title', 'invalid object', 'missing source')
 
 def failure_reason(articles: list[dict], quality: dict) -> str:
     failed = [row for row in articles if isinstance(row, dict)
-              and row.get('processing_status') not in ('llm', 'source_japanese')
+              and not verified_processing(row)
               and row.get('processing_error') != 'source_context_missing']
     blobs = list(quality.get('errors') or [])
     for row in quality.get('excluded') or []:

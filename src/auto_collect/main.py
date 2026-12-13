@@ -12,8 +12,10 @@ import logging
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import List, Dict
 
 from .config import PROJECT_ROOT, INPUT_DAY_DIR, LOG_DIR
@@ -69,11 +71,15 @@ def parse_args():
     p.add_argument("--edition", choices=EDITIONS)
     p.add_argument("--date", type=date.fromisoformat, help="Stop if the intended JST day has changed")
     p.add_argument("--quality-only", action="store_true", help="Test basic inference without rendering or publishing")
+    p.add_argument("--reuse-repository-summaries", action="store_true",
+                   help="Reuse verified public repository translations on this local Ollama checkout")
     args = p.parse_args()
     if (args.provider == "llama_cpp") != (args.edition == "basic"):
         p.error("The basic edition runs exclusively on the runner-local llama_cpp provider")
     if args.quality_only and args.edition != "basic":
         p.error("--quality-only is for basic edition previews")
+    if args.reuse_repository_summaries and (args.edition != "extended" or args.provider != "ollama"):
+        p.error("--reuse-repository-summaries requires the local Ollama extended edition")
     return args
 
 
@@ -91,6 +97,36 @@ def _quality_log(today: date, payload: dict) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     (LOG_DIR / f"daily_quality_{today.isoformat()}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def collect_public_sources(today: date, *, basic: bool):
+    """Overlap the paced HN API with independent public feeds. Preserve merge order."""
+    logger = logging.getLogger("auto_collect")
+
+    def collect(collector, name):
+        start = perf_counter()
+        try:
+            rows = collector().collect(today)
+        except Exception as error:
+            logger.error("[Main] %s failed: %s", name, type(error).__name__)
+            rows = []
+        logger.info("[Collection] %s seconds=%.2f inputs=%d", name, perf_counter() - start, len(rows))
+        return rows
+
+    if basic:
+        return collect(RSSAutoCollector, "RSS") + collect(JPCollector, "JP"), [], [], []
+
+    # Only HN uses hacker-news.firebaseio.com. Its requests remain sequential
+    # with their original rate limit. No vault or model operation runs here.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hn") as pool:
+        hn = pool.submit(collect, HNAutoCollector, "HN")
+        rss = collect(RSSAutoCollector, "RSS")
+        jp = collect(JPCollector, "JP")
+        arxiv = collect(ArxivCollector, "arXiv")
+        github = collect(GitHubTrendingCollector, "GitHub")
+        models = collect(BenchmarkCollector, "Benchmark")
+        funding = collect(FundingCollector, "Funding")
+        return rss + hn.result() + jp + arxiv, github, models, funding
 
 
 def main():
@@ -120,21 +156,17 @@ def main():
         return
 
     logger.info(f"[Main] Starting enhanced auto-collection for {today} (provider={args.provider})")
+    started = last_stage = perf_counter()
 
-    # Only the two public feed collectors are constructed in Actions.
-    def collect(collector, name):
-        try:
-            return collector().collect(today)
-        except Exception as error:
-            logger.error("[Main] %s failed: %s", name, error)
-            return []
+    def timing(stage, **counts):
+        nonlocal last_stage
+        now = perf_counter()
+        # Keep performance data in the run log. Never include prompts, identifiers or post text.
+        logger.info("[Timing] %s seconds=%.2f total_seconds=%.2f %s", stage, now - last_stage,
+                    now - started, " ".join(f"{key}={value}" for key, value in counts.items()))
+        last_stage = now
 
-    articles = collect(RSSAutoCollector, "RSS")
-    if not basic:
-        articles.extend(collect(HNAutoCollector, "HN"))
-    articles.extend(collect(JPCollector, "JP"))
-    if not basic:
-        articles.extend(collect(ArxivCollector, "arXiv"))
+    articles, github_raw, benchmark_raw, funding_raw = collect_public_sources(today, basic=basic)
 
     # X bookmarks (Obsidian vault). Summarized and judged with the news provider below.
     # x_authoritative means this run read bookmarks and can filter them. A missing
@@ -162,9 +194,6 @@ def main():
         inherited_urls = {canonical_url(item["url"]) for item in inherited}
         articles = [a for a in articles if canonical_url(a.get("links", {}).get("official")) not in inherited_urls]
         logger.info("[Main] Reusing %d verified basic headlines", len(inherited))
-    github_raw = [] if basic else collect(GitHubTrendingCollector, "GitHub Trending")
-    benchmark_raw = [] if basic else collect(BenchmarkCollector, "Benchmark")
-    funding_raw = [] if basic else collect(FundingCollector, "Funding")
 
     if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
@@ -180,8 +209,10 @@ def main():
                     "github": github_raw, "models": benchmark_raw, "funding": funding_raw},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    timing("collection", inherited=len(inherited))
     # === Phase 2: Process with LLM + Evidence ===
     processor = build_processor(args.provider)
+    timing("provider")
     if not processor.available:
         reason = getattr(processor.provider, "last_error", "provider_unavailable")
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
@@ -192,18 +223,30 @@ def main():
 
     processed = inherited + processor.process_batch(articles)
     logger.info(f"[Main] Processed {len(processed)} news articles")
+    timing("news", inputs=len(articles))
 
+    cache = None
+    if github_raw and edition == "extended" and args.provider == "ollama" and getattr(
+            args, "reuse_repository_summaries", False):
+        from .repository_cache import open_local_cache
+        cache = open_local_cache(processor.provider, LOG_DIR)
+        processor.repository_cache = cache
     github_processed = processor.process_github_repos(github_raw)
     logger.info(f"[Main] Processed {len(github_processed)} GitHub repos")
+    timing("github", inputs=len(github_raw), **getattr(processor, "repo_stats", {}))
 
     benchmark_processed = processor.process_benchmarks(benchmark_raw)
     logger.info(f"[Main] Processed {len(benchmark_processed)} trending models")
+    timing("models", inputs=len(benchmark_raw),
+           source_metrics=sum(row.get("processing_status") == "source_metrics" for row in benchmark_processed))
 
     funding_processed = processor.process_funding(funding_raw)
     logger.info(f"[Main] Processed {len(funding_processed)} funding articles")
+    timing("funding", inputs=len(funding_raw))
 
     x_processed = processor.process_x_posts(x_articles)
     logger.info(f"[Main] Processed {len(x_processed)} X bookmarks")
+    timing("bookmarks", inputs=len(x_articles))
 
     # === Phase 2.5: Cross-section dedup (post-LLM) ===
     # Catches canonical-URL leakage across sections, HuggingFace base/quant
@@ -292,6 +335,7 @@ def main():
             quality["excluded_count"], quality["input_count"], detail,
         )
     _quality_log(today, quality)
+    timing("quality", accepted=len(kept), excluded=quality.get("excluded_count", 0))
     if preview:
         logger.info("[Main] Basic inference preview passed for %d articles, %d sources. No publication.",
                     len(kept), len(quality["sources"]))
@@ -330,6 +374,7 @@ def main():
         )
         if not dn_path:
             raise RuntimeError("Daily News not generated")
+        timing("render")
         for command in (
             [sys.executable, "scripts/sync_daily_search.py", "--root", str(PROJECT_ROOT)],
             ["node", "scripts/build-homepage-latest.js"],
@@ -337,12 +382,15 @@ def main():
              "--date", today.isoformat(), "--require-quality", "--require-archive"],
         ):
             subprocess.run(command, cwd=str(PROJECT_ROOT), check=True, timeout=120)
+            timing(Path(command[1]).stem)
     except Exception as error:
         quality.update(status="failed", failure_reason="render_or_validation_failed",
                        errors=[f"Required publication stage failed: {type(error).__name__}"])
         _quality_log(today, quality)
         raise
 
+    if cache is not None:
+        cache.flush(github_processed)
     total = len(processed) + len(github_processed) + len(benchmark_processed) + len(funding_processed) + len(x_processed)
     logger.info(f"[Main] Done: {total} total items -> {output_path}")
 

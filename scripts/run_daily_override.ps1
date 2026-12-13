@@ -204,10 +204,9 @@ try {
         # Today's leftover is disposable because the pipeline below regenerates every
         # file in it. A past day's is not: only that day's run produced its dated
         # files (2026-10-29 had to be restored by hand), so those are re-committed on
-        # top of origin/main and ride on the publisher's push. Pushing them alone
-        # would trigger generate-daily-news-json.yml (input/day/*.txt), whose bot
-        # commit lands within a minute and rejects the strict publish hours later as
-        # non-fast-forward, every day (2026-10-31: b52b3cf5 -> 6ed4228c in 43s).
+        # top of origin/main and ride on the publisher's push. Publishing them alone
+        # used to race with a compatibility feed commit (2026-10-31). Keep the
+        # single push to avoid deploying a partial update during recovery.
         # A backfill left behind by a failed publish is handled the same way.
         $today = $reportDate
         $entries = @(& git -C $repo log "--format=%H%x09%s" --reverse "origin/main..HEAD")
@@ -281,6 +280,13 @@ try {
 
     Set-Location -LiteralPath $repo
     if ($ScheduledAt) {
+        # A user-level PROJECT_ROOT must not redirect output from the marked checkout.
+        $env:PROJECT_ROOT = $repo
+        # Prune even on days when a completed edition skips all inference.
+        if (Test-Path -LiteralPath (Join-Path $repo "logs\auto_collect\github_summaries.json") -PathType Leaf) {
+            $pruneCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @("-m", "src.auto_collect.repository_cache", "--prune") -Label "summary expiry"
+            if ($pruneCode -ne 0) { Write-RunnerLog "Local summary expiry failed. Continuing with publication checks." }
+        }
         # Scope these overrides to this launcher and its child processes.
         $env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
         $env:NO_PROXY = "127.0.0.1,localhost," + $env:NO_PROXY
@@ -354,7 +360,9 @@ try {
     }
     Write-RunnerLog "Running pipeline with provider=$provider."
     $started = [DateTime]::UtcNow
-    $pipelineCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @("-m", "src.auto_collect.main", "--provider", $provider, "--force", "--edition", "extended", "--date", $reportDate) -Label "pipeline"
+    $pipelineArgs = @("-m", "src.auto_collect.main", "--provider", $provider, "--force", "--edition", "extended", "--date", $reportDate)
+    if ($ScheduledAt -and $provider -eq "ollama") { $pipelineArgs += "--reuse-repository-summaries" }
+    $pipelineCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments $pipelineArgs -Label "pipeline"
     if ($pipelineCode -ne 0) {
         Save-GenerationHold (Join-Path $repo "logs\auto_collect\daily_quality_$reportDate.json") $started
         throw "Daily report pipeline failed."

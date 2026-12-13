@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 05:53 | [Cloud Primary](../.github/workflows/auto-daily-report-cloud-fallback.yml) | GitHub Actions の標準 Linux ランナーで公開フィードを日本語に要約し、基本版を公開する。PC の起動やサインインは不要。 |
 | 08:00 またはそれ以降のログオン時 | Windows タスク `visionhub-daily-news-override` | 専用クローンで main を同期し、Ollama を使って拡張版を作る。基本版がまだなければそのまま全体を生成する。 |
+| 09:00 | [互換用 JSON](../.github/workflows/generate-daily-news-json.yml) | 従来の公開データから全件版と最新10日分を点検・再生成する。通常は差分が生じた場合だけコミットと Pages 公開を行う。 |
 | 09:30 | [Safety Net](../.github/workflows/auto-daily-report-safety.yml) | 公開サイトに当日版があるかを検査する。未確認なら実行結果とジョブの要約にエラーを残す。 |
 | 11:30、13:00 | Safety Net | 当日版が main にもない場合、起動漏れや一時障害に限り基本版の再実行を要求する。 |
 | 毎時17分 | [Pages self-heal](../.github/workflows/pages-heal.yml) | 公開内容と main の差異、主要URLの異常を検査する。06:15から23:00未満の定期チェックでは、基本版の起動漏れも確認する。 |
@@ -24,12 +25,39 @@
 - 基本版に X 投稿は含まれない。拡張版はローカルで取得できた追加ニュース、GitHub、モデル、資金調達、選別済みの X 投稿を加える。基本版の記事を引き継ぐ場合は再要約を省き、記事ごとの `summary_model` と `quality.inherited_count` に記録する。ヘッドライン15枠のうち基本版の掲載分を確保し、残りを追加記事で埋め、全体を重要度順に並べる。X が0件でも追加の記事があれば拡張版になる。
 - Windows の定期実行では Ollama の宛先を `127.0.0.1:11434` に固定する。保管庫のメモは読み出さない。選外の X 投稿はローカル診断にだけ詳細を残し、配信データには連番と除外理由のみ記録する。
 
+## 処理時間の確認
+
+Windows の実行ログにある `[Timing]` 行で各工程を比較できる。日付は実行日の日本時間で指定する。
+
+```powershell
+$day = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Tokyo Standard Time").ToString("yyyyMMdd")
+Select-String -Path "logs/auto_collect/$day.log" -SimpleMatch "[Timing]"
+```
+
+- `seconds` は直前の計測点からの秒数、`total_seconds` は収集開始からの累計。モデルの起動確認は `provider` で分けて計る。Git の同期、コミット、Pages の配信待ちは含まない。タスク全体は `logs/run_daily_override.log` の開始と終了で確認する。
+- `[Collection]` は公開情報の取得先ごとの秒数と件数。拡張版では Hacker News の処理と他の取得先の処理が重なるため、取得先ごとの秒数の合計と `collection` の所要時間は異なる。同じ取得先へのリクエスト間隔、統合する順序、件数の上限は維持する。
+- `github` の `inputs` は候補数、`reviewed` は既存の確認済み原稿数、`requests` は再翻訳を含むモデル呼び出し数。通信層のリトライは別集計。Ollama は説明文だけを日本語にし、名前・URL・スター数・フォーク数・順位には取得時のデータを使う。数字やリンクなどの検査を通らない場合、応答内容の再試行は1回まで。
+- `models` の `source_metrics` は Hugging Face の公開情報から直接表示した件数。モデルID・URLと取得時のダウンロード数・いいね数を照合し、分類が空なら空である旨を表示する。実際の説明文、未対応の分類、欠損した件数がある場合は通常の要約処理に戻す。未取得の件数をゼロとして表示しない。
+- 最後に `quality` と `check_daily_publication` を確認する。処理件数は重複排除、掲載期間、品質検査の前後で異なる。候補数や配信待ちが異なる日の実行時間を比較する際は、各工程と入力件数を合わせて見る。
+
+### GitHub リポジトリの要約を再利用する条件
+
+専用 PC の定期実行だけが、拡張版の生成に `--reuse-repository-summaries` を付ける。基本版、外部の推論サービス、通常の手動実行では有効にしない。
+
+- 公開リポジトリの名前と URL、説明文の全文、翻訳指示と再試行指示、出力形式、モデル名とモデル本体のダイジェストが一致した場合だけ日本語要約を再利用する。識別には SHA-256 を使用する。モデル本体の識別値はプロキシと転送を無効にした `127.0.0.1:11434/api/tags` で取得する。確認できないときは通常どおり翻訳する。
+- 確認済み原稿を優先する。再利用する要約も日本語、文字数、リンク、数値などの検査を通す。スター数・フォーク数・順位は再計算する。`[Timing] github` の `reused` が保存分を採用した件数。
+- 公開前の照合をすべて通過した後、掲載対象の要約・生成時刻・照合用ハッシュだけを `logs/auto_collect/github_summaries.json` に保存する。入力原文、URL、X 投稿、メモ、認証情報はこのファイルに書き込まない。Git と Pages の公開対象からも除外する。
+- 保存上限は256件、256 KiB。有効期間は生成から7日未満で、利用しても延長しない。期限切れの要約は再利用せず、定期処理で当日版を確認する前に削除する。PC 停止中は次回の定期起動時に削除する。ファイルの破損や読み書きの失敗があっても、通常の翻訳・検査・公開は続ける。
+
 ## 公開・競合の扱い
 
 1. JST の日付を実行開始時に確定する。既に同日版がある場合の自動置換は基本版から拡張版への移行のみ。移行時には基本版の正規化URLを全件含み、1件以上の新規URLが必要。先に完成した拡張版、従来版、編集確認版を同日の自動処理で巻き戻さない。
 2. 日付別と最新の HTML、レポート JSON と API、ニュース一覧と [日次スナップショット](../public-pages/news/daily/)、検索、トップの表示を照合する。各版の識別子は `basic` と `extended`。従来版にラベルは付けない。
 3. [公開対象一覧](../scripts/daily_report_paths.json) 内の変更だけをコミットする。公開直前にも main を再確認し、日付変更・品質不合格・無関係な変更を検知したら停止する。push の競合時は勝者を確認し、必要な場合だけ一度再適用して再検証する。強制 push は行わない。別の発行処理が先に完了すると `PUBLICATION_SUPERSEDED` を記録する。
 4. Cloud Primary は [Pages](../.github/workflows/pages.yml) を `workflow_call` で直接呼び出す。生成時の対象日を渡し、ビルドと配信後の両方で日付と品質を検査する。Safety Net から起動したボットの push 後にも外部のイベントを待たずに進む。手動の preview と公開済み当日版を検知した定期実行ではデプロイを省略する。手動の publish は生成済みデータで再デプロイできる。通常の Windows からの push は main の更新を契機にデプロイする。Windows は本番の反映を60秒間隔で最大6回確認し、日付や版が異なる間は大きな検索データの再取得を省く。配信コミット、実行ID、日付は [publication-revision.json](https://visionhub.jp/publication-revision.json) に記録される。
+
+5. 検索同期は日別保存、既存記事、スライドをまとめて扱う。基本版の生成後は完成した検索・トップページを検査する。Pages は配信するコミットから再構築し、独立して照合する。トップページ用の確認済み原稿は各版の初回生成時に反映する。
+6. 互換用 JSON の push 起動は `public-pages/news/YYYY-MM-DD.json` と `YYYY-MM-DD_daily.json` の変更が対象。`input/day/*.txt` の更新だけでは起動しない。データが同じなら `generatedAt` は変えず、`version.json` の `sha` は元データの内容で決める。初回は識別子の移行が発生しうる。差分の公開中は自動復旧が重複して Pages を起動しない。
 
 ## 確認と復旧
 
@@ -44,7 +72,7 @@ python -m src.auto_collect.provider_preflight --provider ollama --probe
 ```
 
 - サイトを同期済みのローカル成果物と比較する場合は公開検査に `--root .` を加える。版を指定して確認する場合は `--edition basic` または `--edition extended` を加える。モデルへの短い疎通確認だけでは記事の品質や公開成功は判定できない。
-- 公開サイトだけが古いときは Pages の実行結果と配信中コミットを確認する。main に正しい当日版があれば生成を繰り返さない。互換用 JSON のジョブが別の push と重なると、最新の main から一度だけ再生成する。
+- 公開サイトだけが古いときは Pages の実行結果と配信中コミットを確認する。main に正しい当日版があれば生成を繰り返さない。互換用 JSON のジョブが別の push と重なると、最新の main から一度だけ再生成する。ボットの push 後に配信だけが失敗した場合は、失敗したワークフローを再実行するか、互換用 JSON の手動実行で `redeploy` を有効にすれば、差分がなくても検査後に再配信できる。
 - 基本版の失敗は Actions の `daily-quality-<run_id>-<attempt>` を参照する。起動・収集・品質の失敗理由は `daily_quality_YYYY-MM-DD.json`、疎通結果は `provider_preflight.json`、候補は `daily_candidate_YYYY-MM-DD.json`。処理段階によって存在するファイルは異なる。自動復旧は種類ごとに1日最大2回、間隔30分以上。実行中の重複、品質不良、ハッシュ不一致、原因不明の失敗には自動で再送しない。
 - Windows はログオン後2分待機し、08:00 前には終了する。実行上限は1回90分、失敗後15分間隔で最大3回再試行。保留理由は専用クローンの `.git/daily-generation-hold-YYYY-MM-DD.txt`、ログは `logs/run_daily_override.log` と `logs/auto_collect/` に残る。PC が停止中または未ログオンの場合、拡張版は生成できない。連続した X 欠落は検証済み基本版では警告、拡張版や旧版ではエラーになる。
 

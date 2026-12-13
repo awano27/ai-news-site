@@ -1,5 +1,6 @@
 """GitHub Trending AI/ML repos collector."""
 
+import hashlib
 import logging
 import re
 from datetime import date
@@ -68,9 +69,18 @@ class GitHubTrendingCollector(BaseCollector):
                 data = resp.json()
 
                 for repo in data.get("items", []):
+                    if repo.get("private") or repo.get("visibility", "public") != "public":
+                        continue
+                    description = repo.get("description") or ""
+                    if not isinstance(description, str):
+                        continue
                     repo_info = {
                         "name": repo["full_name"],
-                        "tagline": repo.get("description", "")[:300],
+                        # GitHub returns null for undescribed repositories. Keep
+                        # collecting the remaining rows from the same response.
+                        "tagline": description[:300],
+                        # Also invalidate reuse when a later, untranslated part changes.
+                        "description_digest": hashlib.sha256(description.encode()).hexdigest(),
                         "url": repo["html_url"],
                         "stars": repo["stargazers_count"],
                         "forks": repo["forks_count"],

@@ -27,7 +27,7 @@ from .config import PROJECT_ROOT, X_LOOKBACK_HOURS
 from .publication_priority import prefer_existing
 from .publication_status import with_publication_status
 from .quality import public_quality
-from .reviewed_summaries import apply_reviewed_summary
+from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
 from .content_integrity import apply_financial_integrity
 from .claim_evidence import render_evidence, require_valid_evidence
 
@@ -107,9 +107,10 @@ def _label_class(label: str) -> str:
 def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
     """Map a processor-output article into the timeline item shape."""
     out = []
+    reviewed = load_reviewed_summaries() if articles else {}
     for a in articles or []:
         # A final guard also covers direct callers that did not use LLMProcessor.
-        a = apply_reviewed_summary(apply_financial_integrity(a))
+        a = apply_reviewed_summary(apply_financial_integrity(a), reviewed)
         if a.get("claim_evidence") is not None:
             require_valid_evidence(a["claim_evidence"], a)
         title = a.get("title") or a.get("name") or ""
@@ -124,6 +125,7 @@ def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
         out.append({
             "type": "news",
             "processing_status": a.get("processing_status", "unverified"),
+            **({"model_metrics": a["model_metrics"]} if "model_metrics" in a else {}),
             **({"summary_model": a["summary_model"]} if a.get("summary_model") else {}),
             **({"reviewed_summary": a["reviewed_summary"]} if a.get("reviewed_summary") else {}),
             "published_at": a.get("published_at") or a.get("date") or "",

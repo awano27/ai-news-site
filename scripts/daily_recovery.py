@@ -22,6 +22,7 @@ import time
 JST = timezone(timedelta(hours=9))
 ACTIVE = ('requested', 'pending', 'waiting', 'queued', 'in_progress')
 WORKFLOWS = {'primary': 'auto-daily-report-cloud-fallback.yml', 'pages': 'pages.yml'}
+COMPATIBILITY_WORKFLOW = 'generate-daily-news-json.yml'
 PUBLISH_TITLE = 'Daily report publish'
 PREVIEW_TITLE = 'Daily report preview'
 PRIMARY_START_JST = '05:53'
@@ -272,6 +273,8 @@ def main(argv=None):
             # a Pages repair attempt while that caller is publishing.
             primary = primary_runs_today(list_runs(args.repo, WORKFLOWS['primary']), now)
             runs = [run for run in primary if run.get('status') in ACTIVE]
+            if not runs:
+                runs = list_runs(args.repo, COMPATIBILITY_WORKFLOW)
         artifacts = list_artifacts(args.repo)
         if args.dispatch:
             name = check_reservation(args.reservation, artifacts, args.kind, now)

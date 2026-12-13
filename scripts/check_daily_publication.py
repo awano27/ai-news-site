@@ -23,8 +23,9 @@ if str(ROOT) not in sys.path:
 
 from scripts.build_search_index import canonical_url as external_url, normalize_daily_payload, _daily_rows
 from src.auto_collect.editions import BASIC_MODEL, inherited_headlines
+from src.auto_collect.model_facts import report_metrics
 from src.auto_collect.publication_status import EDITION_LABELS
-from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title, public_quality
+from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title, public_quality, verified_processing
 
 
 class PublicationError(ValueError):
@@ -171,7 +172,12 @@ def validate_quality(daily):
     require(quality.get('japanese_count') == len(articles), 'quality.japanese_count does not match daily news items')
     require(sorted(quality.get('sources') or []) == sorted({str(item.get('source', '')).strip() for item in articles}), 'quality.sources does not match daily source provenance')
     for item in articles:
-        require(item.get('processing_status') in {'llm', 'source_japanese'}, 'quality processing_status must be llm or source_japanese')
+        require(verified_processing(item), 'quality processing_status missing or inconsistent with source data')
+        if item.get('processing_status') == 'source_metrics':
+            require('basic' not in (daily.get('edition'), quality.get('edition'))
+                    and quality.get('provider') != 'llama_cpp'
+                    and item.get('type') == 'news' and item.get('tag_group') == '研究',
+                    'source metrics only allowed in local model listings')
         require(is_japanese_summary(item.get('summary')), 'Japanese daily summary missing')
         if item.get('type') != 'x' and narrative_title(item):
             require(is_japanese(item.get('title')), 'Japanese daily headline missing')
@@ -331,6 +337,13 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                 url = external_url(item.get('url'))
                 require(bool(url), f'report {section} has an unsafe or invalid URL')
                 require(url in daily_rows and url in search_rows, f'report {section} item absent from daily news or current-date search')
+                original = daily_rows[url]
+                if original.get('processing_status') == 'source_metrics':
+                    require(section == 'models' and all(item.get(k) == original.get(k)
+                            for k in ('title', 'url', 'source', 'summary')),
+                            'report model summary differs from source metrics')
+                    require(item.get('metrics') == report_metrics(original['model_metrics']),
+                            'report model counters differ from source metrics')
                 require(is_japanese_summary(item.get('summary') or item.get('tldr')), f'Japanese report {section} summary missing')
                 if section not in {'github', 'models'}:
                     require(is_japanese(item.get('title')), f'Japanese report {section} title missing')

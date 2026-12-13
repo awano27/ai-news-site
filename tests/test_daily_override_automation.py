@@ -363,9 +363,8 @@ def test_runner_rescues_dated_files_of_a_past_override_commit_before_discarding_
 
     assert result.returncode == 0, result.stderr
     # The backfill must reach origin only inside the publisher's HEAD:main push. Pushed
-    # on its own, its input/day/*.txt triggers generate-daily-news-json.yml, whose bot
-    # commit lands within a minute and rejects that day's strict publish as
-    # non-fast-forward (2026-10-31: b52b3cf5 08:34:56 -> 6ed4228c 08:35:39).
+    # on its own it would deploy a partial update. Previously it also triggered
+    # a compatibility feed commit, racing the full publication (2026-10-31).
     assert git(origin, "log", "-1", "--format=%s", "main").stdout.strip() == "remote change"
     assert git(runtime, "log", "-1", "--format=%s").stdout.strip() == "chore(report): backfill daily-news 2026-10-29"
     assert git(runtime, "rev-parse", "HEAD~1").stdout == git(origin, "rev-parse", "main").stdout
@@ -522,6 +521,33 @@ def test_scheduled_run_generates_missing_edition_then_checks_live(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (runtime / ".git/checks").read_text().splitlines() == ["local", "local", "live"]
     assert (runtime / "publisher_args.json").exists()
+    assert "--reuse-repository-summaries" in json.loads((runtime / "pipeline_args.json").read_text())
+
+
+def test_scheduled_verification_expires_local_summaries_without_inference(tmp_path, monkeypatch):
+    _, source, runtime = make_runtime(tmp_path)
+    install_checker(source)
+    monkeypatch.setenv("ALREADY_DONE", "1")
+    monkeypatch.setenv("PROJECT_ROOT", str(tmp_path / "other"))
+    push_conflicting_cloud_run(source, {
+        ".gitignore": "logs/\n",
+        "src/auto_collect/repository_cache.py": (
+            "import os, pathlib, sys\n"
+            "assert pathlib.Path(os.environ['PROJECT_ROOT']).resolve() == pathlib.Path.cwd()\n"
+            "assert sys.argv[1:] == ['--prune']\n"
+            "pathlib.Path('.git/expired').touch()\n"
+            "sys.exit(1)\n"
+        ),
+    })
+    cache = runtime / "logs/auto_collect/github_summaries.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text("{}")
+    (runtime / ".git/info/exclude").write_text("logs/\n")
+    result = run_runner(runtime, tmp_path / "log", "-ScheduledAt", "00:00")
+    assert result.returncode == 0, result.stderr
+    assert (runtime / ".git/expired").exists()
+    assert not (runtime / "pipeline_args.json").exists()
+    assert (runtime / ".git/checks").read_text().splitlines() == ["local", "live"]
 
 
 def test_scheduled_run_keeps_vault_processing_on_loopback(tmp_path, monkeypatch):

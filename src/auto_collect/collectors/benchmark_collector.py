@@ -49,8 +49,9 @@ class BenchmarkCollector:
 
             for model in data:
                 model_id = model.get("id", "")
-                downloads = model.get("downloads", 0)
-                likes = model.get("likes", 0)
+                # An absent count is not a measured zero.
+                downloads = model.get("downloads")
+                likes = model.get("likes")
                 tags = model.get("tags", [])
                 pipeline_tag = model.get("pipeline_tag", "")
 

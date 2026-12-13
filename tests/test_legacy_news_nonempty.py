@@ -41,6 +41,33 @@ def article(title='Actual article'):
             'url': 'https://example.org/article', 'source': 'Example'}
 
 
+def test_legacy_rebuild_is_stable_and_detects_historical_same_count_edits(tmp_path):
+    news = prepare(tmp_path, {f'2026-10-{i:02}.json': {'items': [article(f'Entry {i}')]} for i in range(1, 12)})
+    api = tmp_path / 'presentations/api'
+    outputs = [news / f'{key}.json' for key in ('archive_index', 'daily_index', 'daily_latest', 'version')]
+    full, recent = api / 'daily-news.json', api / 'daily-news-latest.json'
+
+    def rebuild():
+        run(tmp_path, 'rebuild-news-indexes.js')
+        run(tmp_path, 'generate-daily-news-json.js')
+        return {path: path.read_bytes() for path in [*outputs, full, recent]}
+
+    initial = rebuild()
+    assert rebuild() == initial
+    # The oldest entry is not in the 10-day feed. It is still a real change.
+    (news / '2026-10-01.json').write_text(json.dumps({'items': [article('Corrected')]}), encoding='utf-8')
+    changed = rebuild()
+    assert {path for path in changed if changed[path] != initial[path]} == {news / 'version.json', full}
+    assert read(full)['entries'][-1]['title'] == 'Corrected'
+    assert rebuild() == changed
+    # Invalid prior metadata/output must be repaired even with the same sources.
+    (news / 'version.json').write_text('{corrupt', encoding='utf-8')
+    recent.write_text('null', encoding='utf-8')
+    rebuild()
+    assert read(news / 'version.json')['sha'] == json.loads(changed[news / 'version.json'])['sha']
+    assert read(recent)['latestCount'] == 10
+
+
 def test_empty_newer_snapshot_does_not_replace_latest_or_enter_indexes(tmp_path):
     older = {'date': '2026-10-09', 'count': 1, 'items': [article()]}
     news = prepare(tmp_path, {

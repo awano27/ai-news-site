@@ -94,11 +94,11 @@ jobs:
           LLM_MAX_TOTAL_WAIT_SEC: '45'
         run: bash scripts/run_cloud_basic.sh
 
-      - name: Link and verify daily publication before commit
+      # src.auto_collect.main already syncs search and the homepage. Independently
+      # validate that exact bundle here instead of rebuilding it a second time.
+      - name: Verify daily publication before commit
         if: steps.plan.outputs.generate == 'true' && env.QUALITY_ONLY != 'true'
         run: |
-          python scripts/sync_daily_search.py --root .
-          node scripts/build-homepage-latest.js
           python scripts/check_daily_publication.py --root . --date "$REPORT_DATE" --require-quality --require-archive
 
       - name: Publish a basic edition only if it is still needed

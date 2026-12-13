@@ -215,8 +215,14 @@ def extract_slide_record(path: Path) -> dict | None:
     row = {"date": day, "title": title, "category": "スライド", "source": "AI Intelligence Hub",
            "url": f"/presentations/day_slides/{path.name}", "type": "slide"}
     description = _SlideDescriptionParser()
-    description.feed(html)
-    description.close()
+    # Most slides carry the first description in the head. Keep parsing across
+    # tag boundaries and through the body for legacy slides without that layout.
+    for offset in range(0, len(html), 4096):
+        description.feed(html[offset:offset + 4096])
+        if description.description:
+            break
+    else:
+        description.close()
     summary = clean_description(description.description)
     if summary:
         row["summary"] = summary[:240]
@@ -299,11 +305,7 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
     if not isinstance(existing, list) or any(not isinstance(row, dict) or any(
         not isinstance(row.get(key), str) or not row[key] for key in ("date", "title", "url")) for row in existing):
         raise ValueError("Existing search index must be a list of date/title/url records")
-    # Keep every stored identity, duplicate and field. Never run historical data
-    # through new canonicalization/deduplication or size-driven summary removal.
-    result = [dict(row) for row in existing]
-    seen = {(row["date"], canonical_url(row["url"]) or row["url"]) for row in result}
-    legacy_candidates = list(collect_news_rows(news).values())
+    legacy_candidates = collect_news_rows(news)
     candidates = []
     editions = {}
     for path in sorted((news / "daily").glob("*.json")):
@@ -330,23 +332,22 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
         raw_current = load_json(current)
         if normalize_daily_payload(raw_current) == editions.get(active_day):
             active_quality = raw_current.get("quality") or {}
-    excluded = {
-        (active_day, canonical_url(row.get("url", "")))
-        for row in active_quality.get("excluded", [])
-        if isinstance(row, dict) and canonical_url(row.get("url", ""))
-    }
-    result = [row for row in result if not (row.get("capture_schema") == 1
-              and row.get("type") != "slide" and (row["date"], canonical_url(row["url"])) in excluded)]
-    legacy_candidates = [row for row in legacy_candidates
-                         if (row["date"], canonical_url(row["url"])) not in excluded]
-    seen = {(row["date"], canonical_url(row["url"]) or row["url"]) for row in result}
-    # Only explicitly managed daily records are eligible for metadata refresh.
-    # Do not deduplicate an already-published corpus or replace legacy rows.
+    excluded = {(active_day, url) for row in active_quality.get("excluded", [])
+                if isinstance(row, dict) and (url := canonical_url(row.get("url", "")))}
+    # Normalize each stored URL once. Preserve duplicates and every legacy field.
+    # Only managed daily records may be removed or have their metadata refreshed.
+    result = []
+    seen = set()
     managed = {}
-    for row in result:
+    for stored in existing:
+        key = (stored["date"], canonical_url(stored["url"]) or stored["url"])
+        row = dict(stored)
         if row.get("capture_schema") == 1 and row.get("type") != "slide":
-            managed.setdefault((row["date"], canonical_url(row["url"]) or row["url"]), []).append(row)
-    candidates.extend(legacy_candidates)
+            if key in excluded:
+                continue
+            managed.setdefault(key, []).append(row)
+        result.append(row)
+        seen.add(key)
     for row in candidates:
         key = (row["date"], canonical_url(row["url"]) or row["url"])
         if row.get("capture_schema") == 1 and key in managed:
@@ -355,6 +356,11 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
                 stored.pop("published_at", None)
                 stored.update(row)
         elif key not in seen:
+            result.append(row)
+            seen.add(key)
+    # collect_news_rows has already canonicalized the legacy identifiers.
+    for key, row in legacy_candidates.items():
+        if key not in seen and key not in excluded:
             result.append(row)
             seen.add(key)
     slides = collect_slide_rows(root / "presentations/day_slides")

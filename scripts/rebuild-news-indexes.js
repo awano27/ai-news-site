@@ -40,9 +40,8 @@ function effectiveDailyDate(data, fallbackDate) {
 }
 
 function buildIndexes() {
-  const files = fs.readdirSync(NEWS_DIR)
-    .filter((name) => name.endsWith('.json'))
-    .filter((name) => !['archive_index.json', 'daily_index.json', 'daily_latest.json', 'version.json'].includes(name));
+  const files = fs.readdirSync(NEWS_DIR).filter(getDateFromName).sort();
+  const contentHash = crypto.createHash('sha256');
 
   const archiveEntriesByDate = new Map();
   const dailyEntriesByDate = new Map();
@@ -50,7 +49,6 @@ function buildIndexes() {
 
   for (const name of files) {
     const date = getDateFromName(name);
-    if (!date) continue;
 
     const filePath = path.join(NEWS_DIR, name);
     let data;
@@ -66,6 +64,9 @@ function buildIndexes() {
       console.warn(`Skipping empty news snapshot: ${name}`);
       continue;
     }
+    // Include edits to older, same-count snapshots even when the newest
+    // document and the number of articles in the archive are unchanged.
+    contentHash.update(name).update('\0').update(JSON.stringify(data)).update('\0');
     const isDaily = name.endsWith('_daily.json');
     const entryDate = isDaily ? effectiveDailyDate(data, date) : date;
     const entry = { date: entryDate, file: name, count };
@@ -128,16 +129,24 @@ function buildIndexes() {
     fs.writeFileSync(DAILY_LATEST_FILE, JSON.stringify(newestDaily.data, null, 2), 'utf8');
   }
 
-  const now = new Date();
-  const iso = now.toISOString();
+  const sha = contentHash.digest('hex').slice(0, 8);
+  let previous;
+  if (fs.existsSync(VERSION_FILE)) {
+    try { previous = readJson(VERSION_FILE); }
+    catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+  }
+  const unchanged = previous?.sha === sha && previous.version === previous.updated &&
+    Number.isFinite(Date.parse(previous.updated)) && previous.total_entries === archiveEntries.length &&
+    previous.daily_entries === dailyEntries.length;
+  const iso = unchanged ? previous.version : new Date().toISOString();
   const version = {
     version: iso,
-    sha: crypto.createHash('md5').update(iso).digest('hex').slice(0, 8),
+    sha,
     updated: iso,
     total_entries: archiveEntries.length,
     daily_entries: dailyEntries.length,
   };
-  fs.writeFileSync(VERSION_FILE, JSON.stringify(version, null, 2), 'utf8');
+  if (!unchanged) fs.writeFileSync(VERSION_FILE, JSON.stringify(version, null, 2), 'utf8');
 
   console.log(`Rebuilt archive_index.json (${archiveEntries.length} entries)`);
   console.log(`Rebuilt daily_index.json (${dailyEntries.length} entries)`);

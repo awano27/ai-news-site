@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from fnmatch import fnmatchcase
 import importlib.util
 import json
 from pathlib import Path
@@ -52,8 +53,10 @@ def test_cloud_daily_validates_quality_before_publish_and_keeps_diagnostics():
     assert "github.event_name == 'schedule' || inputs.mode == 'publish'" in publish
     steps = data['jobs']['primary']['steps']
     runs = '\n'.join(s.get('run', '') for s in steps)
-    assert runs.index('sync_daily_search.py') < runs.index('build-homepage-latest.js')
-    assert runs.index('build-homepage-latest.js') < runs.rindex('check_daily_publication.py') < runs.index('publish_daily_report.py')
+    assert runs.index('run_cloud_basic.sh') < runs.rindex('check_daily_publication.py') < runs.index('publish_daily_report.py')
+    assert 'sync_daily_search.py' not in runs and 'build-homepage-latest.js' not in runs
+    main = (ROOT / 'src/auto_collect/main.py').read_text(encoding='utf-8')
+    assert main.index('sync_daily_search.py') < main.index('build-homepage-latest.js') < main.index('check_daily_publication.py')
     publisher = next(s for s in steps if 'publish_daily_report.py' in s.get('run', ''))
     assert "env.PUBLISH == 'true'" in publisher['if'] and "env.QUALITY_ONLY == 'false'" in publisher['if']
     assert '--edition basic --require-quality' in publisher['run'] and '--push' in publisher['run']
@@ -87,7 +90,9 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
     checkout = next(s for s in steps if s.get('uses', '').startswith('actions/checkout@'))
     assert checkout['with']['ref'] == 'main'
     runs = '\n'.join(s.get('run', '') for s in steps)
-    assert runs.index('build_search_index.py') < runs.index('build-homepage-latest.js')
+    assert runs.index('sync_daily_search.py') < runs.index('build-homepage-latest.js')
+    assert runs.count('sync_daily_search.py') == 1 and 'build_search_index.py' not in runs
+    assert runs.index('build_sitemap.py') < runs.index('stage_pages_site.py')
     assert 'check_daily_publication.py' in runs
     verify = data['jobs']['verify']
     assert 'deploy' in verify['needs']
@@ -98,6 +103,44 @@ def test_pages_explicitly_follows_successful_cloud_run_on_current_main():
         assert '--date "${EXPECTED_DAY:-$REPORT_DATE}"' in code
         assert '-n "$EXPECTED_DAY" ]]' in code and 'QUALITY_FLAG+=(--require-quality)' in code
     assert 'git push' not in str(data)
+
+
+def test_compatibility_feed_tracks_only_legacy_snapshots_and_keeps_regular_runs():
+    job = workflow('generate-daily-news-json.yml')
+    triggers = events(job)
+    assert 'workflow_dispatch' in triggers and triggers['schedule'] == [{'cron': '0 0 * * *'}]
+    assert triggers['push']['branches'] == ['main']
+    patterns = triggers['push']['paths']
+    assert all('*' not in p and '?' not in p for p in patterns)
+    def triggers_job(*paths):
+        return any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)
+    current = ['input/day/1214.txt', 'daily-news/data.json', 'public-pages/news/daily/2026-12-14.json',
+               'public-pages/news/search_index.json', 'news/latest.json', 'index.html']
+    assert not triggers_job(*current)
+    for suffix in ('.json', '_daily.json'):
+        legacy = 'public-pages/news/2026-12-14' + suffix
+        assert triggers_job(legacy) and triggers_job(legacy, *current)
+    assert not triggers_job('public-pages/news/2026-12-14-something.json', 'public-pages/news/version.json')
+    assert 'Generate Daily News JSON' not in events(workflow('pages.yml'))['workflow_run']['workflows']
+    assert 'Daily Archive and Build' in events(workflow('pages.yml'))['workflow_run']['workflows']
+    assert job['permissions'] == {'contents': 'read'}
+    writer = job['jobs']['generate-json']
+    assert writer['permissions'] == {'contents': 'write'}
+    assert writer['concurrency'] == {'group': 'repo-push', 'cancel-in-progress': False}
+    assert writer['outputs']['changed'] == '${{ steps.check_changes.outputs.changed }}'
+    assert '--require-quality --require-archive' in str(writer['steps'])
+    deploy = job['jobs']['pages']
+    assert deploy['needs'] == 'generate-json' and deploy['uses'] == './.github/workflows/pages.yml'
+    assert "needs.generate-json.result == 'success'" in deploy['if']
+    assert "needs.generate-json.outputs.changed == 'true' || github.run_attempt > 1" in deploy['if']
+    assert "github.event_name == 'workflow_dispatch' && inputs.redeploy" in deploy['if']
+    option = triggers['workflow_dispatch']['inputs']['redeploy']
+    assert option['type'] == 'boolean' and option['default'] is False
+    identity = next(step for step in writer['steps'] if step.get('id') == 'publication')
+    assert 'if' not in identity and 'report_date=' in identity['run']
+    assert "needs.generate-json.outputs.report_date != ''" in deploy['if']
+    assert deploy['with']['expected_day'] == '${{ needs.generate-json.outputs.report_date }}'
+    assert deploy['permissions'] == {'contents': 'read', 'pages': 'write', 'id-token': 'write'}
 
 
 @pytest.mark.parametrize(('name', 'mode'), [('auto-daily-report-safety.yml', 'primary'), ('pages-heal.yml', 'pages')])
@@ -370,7 +413,8 @@ def test_hourly_dispatch_rechecks_and_never_retries_a_previous_run(primary, chan
 
 def test_pages_repair_waits_for_nested_cloud_deploy_but_not_preview(primary, monkeypatch, capsys):
     module = primary.module
-    monkeypatch.setattr(module, 'list_runs', lambda repo, workflow: [] if workflow == 'pages.yml' else primary.runs)
+    monkeypatch.setattr(module, 'list_runs', lambda repo, workflow:
+                        primary.runs if workflow == module.WORKFLOWS['primary'] else [])
     args = ['--kind', 'pages', '--repo', 'owner/repo', '--plan', '--reservation', str(primary.reservation)]
     primary.runs = [daily_run(status='in_progress', conclusion=None)]
     assert module.main(args) == 0
@@ -379,6 +423,16 @@ def test_pages_repair_waits_for_nested_cloud_deploy_but_not_preview(primary, mon
                               status='in_progress', conclusion=None)]
     assert module.main(args) == 0
     assert json.loads(primary.reservation.read_text())['kind'] == 'pages'
+
+
+def test_pages_repair_waits_for_compatibility_publisher(primary, monkeypatch, capsys):
+    module = primary.module
+    monkeypatch.setattr(module, 'list_runs', lambda repo, workflow:
+                        [daily_run(status='in_progress', conclusion=None)]
+                        if workflow == 'generate-daily-news-json.yml' else [])
+    args = ['--kind', 'pages', '--repo', 'owner/repo', '--plan', '--reservation', str(primary.reservation)]
+    assert module.main(args) == 0
+    assert 'queued or in progress' in capsys.readouterr().out and not primary.reservation.exists()
 
 
 def test_missed_schedule_ignores_previous_day_and_preview_and_publishes_once(primary, capsys):

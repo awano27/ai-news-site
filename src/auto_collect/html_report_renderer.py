@@ -16,6 +16,7 @@ from . import trend_tracker
 from . import dedup as _dedup
 from . import report_dashboard as _dash
 from .claim_evidence import render_evidence, require_valid_evidence
+from .model_facts import summary_covers_metrics
 from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
 from .publication_status import with_publication_status
 
@@ -205,7 +206,7 @@ def _render_github_row(rank: int, item: Dict) -> str:
 
 
 def _render_model_row(rank: int, item: Dict) -> str:
-    metrics = " / ".join(item.get("metrics", []))
+    metrics = "" if summary_covers_metrics(item) else " / ".join(item.get("metrics", []))
     return f"""<div class="mdl">
   <span class="gh-n">{rank:02d}</span>
   <div class="gh-info">

@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
-# Cloud Primary calls this workflow directly, including during bot recovery.
-# The other two publishers still complete through workflow_run.
+# Cloud Primary and the compatibility feed call this workflow directly.
+# Daily Archive still completes through workflow_run.
 # Push/manual/cron remain general structural deployments of current main.
 on:
   push:
@@ -16,7 +16,6 @@ on:
     workflows:
       # GITHUB_TOKEN pushes never fire the push trigger, so follow the bot publishers too.
       - 'Daily Archive and Build'
-      - 'Generate Daily News JSON'
     types: [completed]
     branches: [main]
   schedule:
@@ -73,8 +72,8 @@ jobs:
         env:
           STRICT_DAILY: ${{ github.event_name == 'workflow_run' }}
         run: |
+          # The daily snapshot sync also rebuilds search, including legacy rows and slides.
           python scripts/sync_daily_search.py --root .
-          python scripts/build_search_index.py --root .
           python scripts/refresh_slide_indexes.py
           node scripts/build-homepage-latest.js --strict
           node scripts/build-homepage-latest.js --strict --check

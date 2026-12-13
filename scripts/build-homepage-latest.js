@@ -916,11 +916,7 @@ function main() {
       publishedNews.sections && !Array.isArray(publishedNews.sections) &&
       Object.values(publishedNews.sections).every(Array.isArray) &&
       Object.values(publishedNews.sections).some((items) => items.length > 0)) {
-    latestNews.sections = Object.fromEntries(Object.entries(publishedNews.sections).map(([key, items]) => [key,
-      items.map(item => {
-        const reviewed = reviewedSummary(item);
-        return reviewed === item ? item : { ...reviewed, blurb: reviewed.tldr };
-      })]));
+    latestNews.sections = publishedNews.sections;
   }
 
   const data = {
@@ -939,8 +935,13 @@ function main() {
         },
       ],
     },
+    // Include editorial provenance on the first build of a new edition too.
+    // A repeat run with the same inputs must produce byte-identical sections.
     sections: Object.fromEntries(Object.entries(latestNews.sections).map(([key, items]) =>
-      [key, items.filter(isHomepageNews)])),
+      [key, items.map(item => {
+        const reviewed = reviewedSummary(item);
+        return reviewed === item ? item : { ...reviewed, blurb: reviewed.tldr };
+      }).filter(isHomepageNews)])),
   };
 
   fs.mkdirSync(NEWS_DIR, { recursive: true });
