@@ -35,7 +35,9 @@ DESC_RE = re.compile(
     r'<meta\s+name=["\']description["\']\s+content=["\']([^"\']*)["\']',
     re.I,
 )
-TRAILING_DATE_RE = re.compile(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$")
+_DATE = r"(?:[|｜]\s*)?\d{4}-\d{2}-\d{2}"
+TRAILING_DATE_RE = re.compile(rf"\s*{_DATE}\s*$")
+SITE_TAIL_RE = re.compile(rf"(?:\s*{_DATE})?\s*[｜|·]\s*VisionHub(?:\s*{_DATE})?\s*$", re.I)
 
 
 def parse_slide_date(name: str) -> date | None:
@@ -51,13 +53,16 @@ def _plain_text(html_fragment: str) -> str:
 
 
 def extract_slide_meta(html: str) -> tuple[str | None, str]:
-    """Return (title, summary). Title prefers <title> over <h1>, date stripped."""
+    """Return (title, summary). Title prefers <title> over <h1>, site suffix and date stripped."""
     title = None
     for pattern in (TITLE_RE, H1_RE):
         match = pattern.search(html or "")
         if not match:
             continue
-        text = TRAILING_DATE_RE.sub("", _plain_text(match.group(1))).strip()
+        text, site_tail = SITE_TAIL_RE.subn("", _plain_text(match.group(1)))
+        if not site_tail:
+            text = TRAILING_DATE_RE.sub("", text)
+        text = text.strip()
         if text:
             title = text
             break

@@ -311,7 +311,7 @@ def render(data: dict) -> str:
     .hero-title { font-size: clamp(25px, 3.8vw, 40px); font-weight: 900; line-height: 1.28; color: var(--ink-white); max-width: 22ch; margin: 10px 0 14px; }
     .hero-lead { max-width: 54ch; font-size: 15px; color: var(--ink2); margin: 0 0 22px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .hero-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-    .cta { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 22px; background: var(--cyan); color: var(--bg); font-weight: 700; font-size: 14px; border-radius: 8px; transition: box-shadow 0.2s; }
+    .nb .cta { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 22px; background: var(--cyan); color: var(--bg); font-weight: 700; font-size: 14px; border-radius: 8px; transition: box-shadow 0.2s; }
     .cta:hover { box-shadow: 0 0 24px rgba(0,212,240,0.4); }
     .read-badge { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--green); border: 1px solid var(--green); border-radius: 8px; padding: 6px 12px; letter-spacing: 0.08em; }
 
@@ -400,10 +400,11 @@ def render(data: dict) -> str:
 
     /* mobile */
     @media (max-width: 680px) {
-      .hero { min-height: 0; }
-      .hero-img { inset: 0; }
-      .hero-img::after { background: linear-gradient(0deg, var(--bg) 8%, rgba(6,9,13,0.82) 55%, rgba(6,9,13,0.3) 100%); }
-      .hero-body { padding: 170px 16px 32px; }
+      .hero { min-height: 0; display: block; }
+      .hero-img { position: relative; inset: auto; aspect-ratio: 1200 / 630; }
+      .hero-img img, .hero-img .gen-cover { object-position: center; }
+      .hero-img::after { background: linear-gradient(0deg, var(--bg) 0%, transparent 22%); }
+      .hero-body { padding: 18px 16px 32px; }
       .slides-grid { grid-template-columns: 1fr; gap: 10px; }
       .card { display: grid; grid-template-columns: 42% 1fr; contain-intrinsic-size: 130px; }
       .card .thumb { aspect-ratio: auto; height: 100%; min-height: 96px; }
@@ -432,8 +433,9 @@ def render(data: dict) -> str:
       <nav class="ntt-nav">
         <a href="/#this-week" class="is-active">最新スライド</a>
         <a href="/#archive">アーカイブ</a>
+        <a href="/presentations/recommended_tools/">ツール</a>
         <a href="/#resources">リソース</a>
-        <a class="ntt-cta" href="{escape(latest['url'], quote=True)}">最新のスライド →</a>
+        <a class="ntt-cta" href="{escape(latest['url'], quote=True)}">最新スライド →</a>
       </nav>
     </div>
   </header>

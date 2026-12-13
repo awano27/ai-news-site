@@ -4,6 +4,7 @@
   if (window.__AIHUB_ANALYTICS_LOADED) return;
   window.__AIHUB_ANALYTICS_LOADED = true;
   var KEY = 'visionhub.analytics.optout.v1', LEGACY_KEY = 'visionhub.analytics.v1';
+  var NOTICE_KEY = 'visionhub.analytics.notice.closed.v1';
   var id = '', started = false, choice = null;
   var blocked = navigator.doNotTrack === '1' || navigator.globalPrivacyControl === true;
   var host = location.hostname;
@@ -53,14 +54,27 @@
   function node(tag, text, parent) {
     var n = document.createElement(tag); n.textContent = text || ''; if (parent) parent.appendChild(n); return n;
   }
+  function noticeClosed() {
+    try { return window.localStorage.getItem(NOTICE_KEY) === '1'; } catch (_) { return false; }
+  }
   function ui() {
+    var onPolicy = /^\/privacy-policy(?:\.html)?$/.test(location.pathname);
+    if (!onPolicy && noticeClosed()) return;
     var footer=node('div','',document.body);
     footer.setAttribute('role','contentinfo');
     footer.style.cssText='position:fixed;bottom:4px;right:8px;z-index:10000;max-width:calc(100vw - 16px);padding:3px 8px;background:#f8fafc;color:#334155;font:11px/1.5 sans-serif;border-radius:4px';
     node('span','Google アナリティクスによるアクセス解析について： ',footer);
     var link=node('a','プライバシー・計測の停止',footer);
     link.href='/privacy-policy.html#analytics';link.style.color='#174ea6';
-    if(location.pathname !== '/privacy-policy.html')return;
+    if (!onPolicy) {
+      var close=node('button','×',footer);close.type='button';close.setAttribute('aria-label','この案内を閉じる');
+      close.style.cssText='margin-left:4px;padding:4px 9px;border:0;background:none;color:inherit;font:inherit;font-size:18px;line-height:1;vertical-align:middle;cursor:pointer';
+      close.addEventListener('click',function(){
+        try { window.localStorage.setItem(NOTICE_KEY,'1'); } catch (_) {}
+        footer.remove();
+      });
+      return;
+    }
     var controls=node('div','',document.getElementById('analytics-controls') || footer);
     var status=node('p',blocked?'このブラウザの追跡拒否設定により計測は停止中です。':choice==='denied'?'このブラウザでは計測を停止しています。':'このブラウザでは計測が有効です。',controls);
     function action(label,value) {
