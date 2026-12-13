@@ -160,20 +160,25 @@ def refresh(root: Path = ROOT, dry_run: bool = False) -> int:
     if missing:
         changes[LIST] = json.dumps(entries, ensure_ascii=False, indent=2) + '\n'
     if added or not (root / NEWSSTAND).is_file():
-        changes[NEWSSTAND] = newsstand_builder.render(meta)
+        page, thumbnails = newsstand_builder.prepare_newsstand(meta, root / NEWSSTAND.parent)
+        for rel, content in thumbnails.items():
+            changes[NEWSSTAND.parent / rel] = content
+        changes[NEWSSTAND] = page
     if added:
         changes[META] = json.dumps(meta, ensure_ascii=False, indent=2) + '\n'
     for issue in added:
         print(f'discovered {issue["date"]}: index issue {issue["no"]}')
     for rel, text in changes.items():
         path = root / rel
-        if path.is_file() and path.read_bytes() == text.encode('utf-8'):
+        content = text if isinstance(text, bytes) else text.encode('utf-8')
+        if path.is_file() and path.read_bytes() == content:
             continue
         if dry_run:
             print(f'would write {rel}')
         else:
             temporary = path.with_suffix(path.suffix + '.tmp')
-            temporary.write_text(text, encoding='utf-8', newline='\n')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary.write_bytes(content)
             temporary.replace(path)
             print(f'wrote {rel}')
     if not changes:

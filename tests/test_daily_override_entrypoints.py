@@ -23,6 +23,8 @@ def test_wsl_override_uses_strict_manifest_and_propagates_push_failure(tmp_path)
     assert result.returncode==23
     commands=calls.read_text()
     assert 'publish_daily_report.py' in commands
+    assert commands.count('--edition extended') == 2 and commands.count('--date ') == 2
+    assert 'export TZ=Asia/Tokyo' in source
     assert '--require-quality' in commands and '--push' in commands
     assert 'git add -A' not in source
 

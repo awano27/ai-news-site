@@ -4,8 +4,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from bs4 import BeautifulSoup
+from PIL import Image
+
+from scripts.publish_image2_day_slide import git_files
 
 from scripts import finalize_day_slide
 
@@ -225,3 +230,53 @@ def test_malformed_record_types_fail_clearly_before_publication(tmp_path, rel, f
     assert rel.name in result.stderr
     assert 'Traceback' not in result.stderr
     assert snapshot(tmp_path) == before
+
+
+def test_recent_covers_have_shared_list_thumbnails_and_keep_original_og(tmp_path):
+    seed(tmp_path)
+    page(tmp_path, '2026-10-09')
+    cover = tmp_path / 'presentations/day_slides/images/1009/cover.jpg'
+    cover.parent.mkdir(parents=True)
+    Image.new('RGB', (2400, 1260), 'green').save(cover)
+    original = cover.read_bytes()
+    thumb = tmp_path / 'presentations/day_slides/thumbnails/2026-10-09.webp'
+    before = snapshot(tmp_path)
+    dry = run(tmp_path, '--dry-run')
+    assert dry.returncode == 0 and thumb.name in dry.stdout
+    assert snapshot(tmp_path) == before
+
+    assert run(tmp_path).returncode == 0
+    assert cover.read_bytes() == original
+    with Image.open(thumb) as image:
+        assert image.format == 'WEBP' and image.size == (640, 336)
+    doc = BeautifulSoup((tmp_path / NEWSSTAND).read_text(encoding='utf-8'), 'html.parser')
+    assert doc.select_one('meta[property="og:image"]')['content'].endswith('/images/1009/cover.jpg')
+    assert doc.select_one('.hero-cover')['loading'] == 'eager'
+    assert doc.select_one('.thumb-img')['loading'] == 'lazy'
+    assert doc.select_one('.thumb-img')['src'] == doc.select_one('.hero-cover')['src']
+    assert tmp_path / NEWSSTAND.parent / doc.select_one('.thumb-img')['src'] == thumb
+
+    plan = SimpleNamespace(list_path=tmp_path / NEWSSTAND, image_paths=[cover],
+                           index_path=LIST, page_path=Path('deck.html'),
+                           pptx_path=Path('deck.pptx'), sitemap_path=Path('sitemap.xml'))
+    assert git_files(plan).count(thumb) == 1
+
+    # The Pages build has no Pillow. Rebuild from the committed images only.
+    result = subprocess.run(
+        [sys.executable, '-S', '-c',
+         'from script.build_day_slides_list import prepare_newsstand; '
+         'from pathlib import Path; import json,sys; '
+         'base=Path(sys.argv[1]); '
+         'data=json.loads((base/"day_slides/meta_index.json").read_text(encoding="utf8")); '
+         'html,files=prepare_newsstand(data,base); '
+         'assert not files and "day_slides/thumbnails/2026-10-09.webp" in html',
+         str(tmp_path / NEWSSTAND.parent)],
+        cwd=REPO, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    published = snapshot(tmp_path)
+    page(tmp_path, '2026-10-10')
+    assert run(tmp_path).returncode == 0
+    updated = BeautifulSoup((tmp_path / NEWSSTAND).read_text(encoding='utf-8'), 'html.parser')
+    assert updated.select_one('.strip-img')['src'].endswith(thumb.name)
+    assert thumb.read_bytes() == published[thumb.relative_to(tmp_path)]
+    assert updated.select_one('.hero-img .gen-cover') is not None

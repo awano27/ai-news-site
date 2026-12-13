@@ -141,6 +141,12 @@ def latest_homepage_date() -> str | None:
 
 
 def dated_lastmod(path: Path) -> str:
+    if path.parent.name == "hubs":
+        # A new checkout is not an editorial revision.
+        with path.open(encoding="utf-8") as source:
+            stamp = re.search(r'"dateModified"\s*:\s*"(\d{4}-\d{2}-\d{2})', source.read(HEAD_BYTES))
+        if stamp:
+            return dt.date.fromisoformat(stamp[1]).isoformat()
     m = DAY_SLIDE_DATE_RE.match(path.name) or DAILY_REPORT_DATE_RE.match(path.name)
     if m:
         return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"

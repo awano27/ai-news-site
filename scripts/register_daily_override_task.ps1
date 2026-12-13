@@ -3,6 +3,7 @@ param(
     [string]$CheckoutPath = "C:\develop\ai-news-site-automation",
     [string]$RepositoryUrl = "https://github.com/awano27/ai-news-site.git",
     [string]$TaskName = "visionhub-daily-news-override",
+    [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]$')]
     [string]$At = "08:00",
     [switch]$PlanOnly,
     [switch]$WakeToRun
@@ -23,7 +24,7 @@ function Normalize-GitUrl {
 $checkout = [System.IO.Path]::GetFullPath($CheckoutPath)
 $launcher = Join-Path $checkout "scripts\run_daily_override.bat"
 $runtimeMarkerName = "visionhub-daily-news-override-runtime.json"
-$actionArguments = "/d /s /c `"`"$launcher`"`""
+$actionArguments = "/d /s /c `"`"$launcher`" $At`""
 $plan = [ordered]@{
     checkoutPath = $checkout
     repositoryUrl = $RepositoryUrl
@@ -33,13 +34,15 @@ $plan = [ordered]@{
         arguments = $actionArguments
         workingDirectory = $checkout
     }
-    trigger = [ordered]@{ dailyAt = $At }
+    trigger = [ordered]@{ dailyAt = $At; atUserLogOn = $true; logOnDelay = "PT2M" }
     principal = [ordered]@{ logonType = "InteractiveToken" }
     settings = [ordered]@{
         startWhenAvailable = $true
         wakeToRun = [bool]$WakeToRun
         multipleInstances = "IgnoreNew"
-        executionTimeLimit = "PT1H"
+        executionTimeLimit = "PT1H30M"
+        restartCount = 3
+        restartInterval = "PT15M"
         disallowStartIfOnBatteries = $false
         stopIfGoingOnBatteries = $false
     }
@@ -75,15 +78,20 @@ if (-not (Test-Path -LiteralPath $gitDirectory -PathType Container)) {
 @{ checkoutPath = $checkout } | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $gitDirectory $runtimeMarkerName) -Encoding utf8
 
 $action = New-ScheduledTaskAction -Execute $env:ComSpec -Argument $actionArguments -WorkingDirectory $checkout
-$trigger = New-ScheduledTaskTrigger -Daily -At $At
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$daily = New-ScheduledTaskTrigger -Daily -At $At
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+$logon.Delay = $plan.trigger.logOnDelay
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
 $settingsArguments = @{
     StartWhenAvailable = $true
     MultipleInstances = 'IgnoreNew'
-    ExecutionTimeLimit = (New-TimeSpan -Hours 1)
+    ExecutionTimeLimit = [System.Xml.XmlConvert]::ToTimeSpan($plan.settings.executionTimeLimit)
+    RestartCount = $plan.settings.restartCount
+    RestartInterval = [System.Xml.XmlConvert]::ToTimeSpan($plan.settings.restartInterval)
     AllowStartIfOnBatteries = $true
     DontStopIfGoingOnBatteries = $true
 }
 if ($WakeToRun) { $settingsArguments.WakeToRun = $true }
 $settings = New-ScheduledTaskSettingsSet @settingsArguments
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($daily, $logon) -Principal $principal -Settings $settings -Force | Out-Null

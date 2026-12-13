@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Verify linked daily outputs locally or over HTTP; never infer freshness from date alone.
 
-Without --require-quality this is a structural legacy-compatible check, not a
-certification of Japanese processing or provider availability. Slides have their
-own publication cadence and are deliberately not required to share the news date.
+Basic and extended editions always require quality checks. For older unmarked
+publications --require-quality opts in. Slides have an independent schedule.
 """
 from __future__ import annotations
 
@@ -23,7 +22,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.build_search_index import canonical_url as external_url, normalize_daily_payload, _daily_rows
-from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title
+from src.auto_collect.editions import BASIC_MODEL, inherited_headlines
+from src.auto_collect.model_facts import report_metrics
+from src.auto_collect.publication_status import EDITION_LABELS
+from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title, public_quality, verified_processing
 
 
 class PublicationError(ValueError):
@@ -170,7 +172,12 @@ def validate_quality(daily):
     require(quality.get('japanese_count') == len(articles), 'quality.japanese_count does not match daily news items')
     require(sorted(quality.get('sources') or []) == sorted({str(item.get('source', '')).strip() for item in articles}), 'quality.sources does not match daily source provenance')
     for item in articles:
-        require(item.get('processing_status') in {'llm', 'source_japanese'}, 'quality processing_status must be llm or source_japanese')
+        require(verified_processing(item), 'quality processing_status missing or inconsistent with source data')
+        if item.get('processing_status') == 'source_metrics':
+            require('basic' not in (daily.get('edition'), quality.get('edition'))
+                    and quality.get('provider') != 'llama_cpp'
+                    and item.get('type') == 'news' and item.get('tag_group') == '研究',
+                    'source metrics only allowed in local model listings')
         require(is_japanese_summary(item.get('summary')), 'Japanese daily summary missing')
         if item.get('type') != 'x' and narrative_title(item):
             require(is_japanese(item.get('title')), 'Japanese daily headline missing')
@@ -214,14 +221,74 @@ def report_sections(report):
     return sections
 
 
-def verify(source, expected_date, require_quality=False, expected=None, check_urls=False):
+def verify_edition(daily, report, api, snapshot, expected_date, expected_edition):
+    """An unmarked historical bundle stays valid. A partial upgrade never does."""
+    quality = daily.get('quality') or {}
+    documents = (daily, quality, report, api, snapshot)
+    if expected_edition is None and all('edition' not in data for data in documents):
+        return None
+    edition = daily.get('edition')
+    require(edition in EDITION_LABELS and all(data.get('edition') == edition for data in documents),
+            'daily, quality, report, API and archive snapshot must identify the same edition')
+    require(expected_edition is None or edition == expected_edition,
+            f'expected {expected_edition} edition, found {edition}')
+    require(bool(quality.get('model')) and quality['model'] == report.get('model') == api.get('model'),
+            'daily edition summary model mismatch')
+    items = daily.get('items') or []
+    require(quality.get('date') == expected_date and quality.get('status') == 'passed',
+            'daily edition must have passed quality for this date')
+    require(len(items) >= 3 and len({item.get('source') for item in items if item.get('source')}) >= 2,
+            'daily edition requires three articles and two sources')
+    require(len({external_url(item.get('url')) for item in items}) == len(items),
+            'daily edition contains duplicate URLs')
+    require(public_quality(quality) == quality and all(not item.get('note') and not item.get('x_note')
+            for item in items if item.get('type') == 'x'), 'private bookmark details in public edition')
+    if edition == 'basic':
+        require(quality.get('model') == BASIC_MODEL and not daily.get('x_authoritative')
+                and daily.get('x_count') == 0 and report.get('total') == len(items)
+                and len(report.get('headlines', [])) == len(items),
+                'basic edition must contain only public news from the runner model')
+        try:
+            inherited_headlines(daily, date.fromisoformat(expected_date))
+        except ValueError as error:
+            raise PublicationError(f'invalid basic edition: {error}') from error
+    else:
+        inherited = [item for item in items if item.get('summary_model')]
+        headline_urls = {external_url(row.get('url')) for row in report.get('headlines', [])}
+        require(quality.get('inherited_count', 0) == len(inherited) < len(items)
+                and all(item.get('summary_model') == BASIC_MODEL and item.get('type') == 'news'
+                        and external_url(item.get('url')) in headline_urls
+                        for item in inherited), 'extended edition inheritance mismatch')
+    return edition
+
+
+def verify_label(page, element, edition, label):
+    nodes = [node for node in page.nodes if node['id'] == element]
+    if edition is None:
+        require(not nodes, f'{label} unexpectedly has an edition label')
+        return
+    require(len(nodes) == 1 and not nodes[0]['hidden'] and plain(nodes[0]['text']) == EDITION_LABELS[edition],
+            f'{label} edition label missing or incorrect')
+
+
+def verify(source, expected_date, require_quality=False, expected=None, check_urls=False, require_archive=False,
+           expected_edition=None):
     daily = source.json('daily-news/data.json')
+    # A deployment in progress often still serves the previous day or the
+    # basic edition. Retry that small object before fetching the search index.
+    require(isinstance(daily, dict) and daily.get('date') == expected_date, f'daily date does not match {expected_date}')
+    if expected:
+        expected_daily = expected.json('daily-news/data.json')
+        require(isinstance(expected_daily, dict) and expected_daily.get('edition') == daily.get('edition'),
+                'deployed edition differs from repository')
+    if expected_edition:
+        require(daily.get('edition') == expected_edition, f"expected {expected_edition} edition, found {daily.get('edition')}")
     report = source.json('presentations/auto_daily_report.json')
     api = source.json('public-pages/api/auto_daily_report/latest.json')
     snapshot = source.json(f'public-pages/news/daily/{expected_date}.json')
-    search = source.json('public-pages/news/search_index.json')
-    for label, data in [('daily', daily), ('report', report), ('report API', api), ('daily snapshot', snapshot)]:
+    for label, data in [('report', report), ('report API', api), ('daily snapshot', snapshot)]:
         require(isinstance(data, dict) and data.get('date') == expected_date, f'{label} date does not match {expected_date}')
+    edition = verify_edition(daily, report, api, snapshot, expected_date, expected_edition)
     items = daily.get('items')
     normalized_daily = normalize_daily_payload(daily)
     daily_rows = rows_by_url(normalized_daily['items'])
@@ -230,6 +297,7 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     require(snapshot.get('total') == len(snapshot_rows), 'daily snapshot total does not match items')
     require(set(snapshot_rows) == set(daily_rows), 'daily snapshot URL coverage does not match daily items')
     require(all(item.get('date') == expected_date for item in snapshot_rows.values()), 'daily snapshot item date mismatch')
+    search = source.json('public-pages/news/search_index.json')
     require(isinstance(search, list), 'search index must be an array')
     search_rows = rows_by_url([row for row in search if row.get('date') == expected_date and row.get('type') != 'slide'])
     require(set(daily_rows) <= set(search_rows), 'search index missing current-date daily URLs')
@@ -245,6 +313,10 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     for name in sections:
         require(signature(sections[name]) == signature(api_sections[name]), f'report API {name} differ from report')
     require(report.get('total') == api.get('total'), 'report API total differs from report')
+    if edition:
+        # Every deployment of a named edition must pass the full Japanese
+        # checks, even when Pages arrived via push instead of workflow_run.
+        require_quality = True
     if require_quality:
         require(normalized_daily.get('excluded_item_count', 0) == 0, 'strict publication has excluded unsafe or invalid daily items')
         validate_quality(daily)
@@ -265,16 +337,40 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                 url = external_url(item.get('url'))
                 require(bool(url), f'report {section} has an unsafe or invalid URL')
                 require(url in daily_rows and url in search_rows, f'report {section} item absent from daily news or current-date search')
+                original = daily_rows[url]
+                if original.get('processing_status') == 'source_metrics':
+                    require(section == 'models' and all(item.get(k) == original.get(k)
+                            for k in ('title', 'url', 'source', 'summary')),
+                            'report model summary differs from source metrics')
+                    require(item.get('metrics') == report_metrics(original['model_metrics']),
+                            'report model counters differ from source metrics')
                 require(is_japanese_summary(item.get('summary') or item.get('tldr')), f'Japanese report {section} summary missing')
                 if section not in {'github', 'models'}:
                     require(is_japanese(item.get('title')), f'Japanese report {section} title missing')
-    for relative, data, label in [('daily-news/index.html', daily, 'daily HTML'), ('presentations/auto_daily_report.html', report, 'report HTML')]:
+    pages = [('daily-news/index.html', daily, 'daily HTML'),
+             ('presentations/auto_daily_report.html', report, 'report HTML')]
+    if require_archive:
+        filename = f"auto_daily_report_{expected_date.replace('-', '_')}.html"
+        archive_path = f'presentations/daily_reports/{filename}'
+        index = source.json('presentations/daily_reports/index.json')
+        entries = index.get('reports') if isinstance(index, dict) else None
+        require(isinstance(entries, list) and entries and isinstance(entries[0], dict)
+                and entries[0].get('date') == expected_date and entries[0].get('file') == filename,
+                f'archive index must start with {expected_date} and {filename}')
+        pages.append((archive_path, report, 'archived report HTML'))
+        if edition:
+            pages.append((f'daily-news/archive/{expected_date}.html', daily, 'archived daily HTML'))
+    for relative, data, label in pages:
         page_text = source.text(relative)
         page = Page(page_text)
         if require_quality and (daily.get('quality') or {}).get('mode') == 'editorial_review':
             validate_editorial_notice(page, daily['items'], label)
         require(page.meta.get('report:date') == expected_date, f'{label} date mismatch')
+        require(page.meta.get('report:edition') == edition, f'{label} edition mismatch')
+        verify_label(page, 'report-edition', edition, label)
         require(page.meta.get('report:total') == str(data.get('total')), f'{label} total mismatch')
+        if require_archive and relative == archive_path:
+            require(plain(page.elements.get('hero-date')) == expected_date, f'{label} heading date mismatch')
         wanted = data.get('items', report_items)
         require(set(rows_by_url(wanted)) <= page.links, f'{label} is missing item URLs')
         if require_quality:
@@ -285,6 +381,17 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                     validate_rendered(page, rows, False, name)
     home_text = source.text('index.html')
     homepage = Page(home_text)
+    verify_label(homepage, 'dailyReportEdition', edition, 'homepage')
+    if edition:
+        news = source.json('news/latest.json')
+        require(news.get('news_date') == expected_date and news.get('dailyReportEdition') == edition,
+                'homepage news/latest.json date or edition mismatch')
+    if require_archive:
+        buttons = [node for node in homepage.nodes if node['id'] == 'dailyReportLink'
+                   and node['tag'] == 'a' and not node['hidden']]
+        targets = {archive_path, '/' + archive_path, 'https://visionhub.jp/' + archive_path}
+        require(len(buttons) == 1 and bool(buttons[0]['links'] & targets),
+                f'homepage dailyReportLink must point to {archive_path}')
     if require_quality and (daily.get('quality') or {}).get('mode') == 'editorial_review':
         from scripts.publish_editorial_recovery import CONTENT_FIELDS, validate_editorial_quality
         validate_editorial_notice(homepage, daily['items'], 'homepage')
@@ -300,7 +407,6 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     if require_quality:
         require(plain(first.get('title')) in plain(homepage.elements.get('dailyHeadlines', '')), 'homepage rendered top headline text mismatch')
     if expected:
-        expected_daily = expected.json('daily-news/data.json')
         expected_report = expected.json('presentations/auto_daily_report.json')
         require(daily.get('date') == expected_daily.get('date') and signature(items) == signature(expected_daily.get('items', [])), 'deployed daily content differs from expected repository data')
         expected_sections = report_sections(expected_report)
@@ -315,6 +421,8 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     mode = 'quality and content passed' if require_quality else 'structural checks passed; publication quality not certified'
     if require_quality and (daily.get('quality') or {}).get('mode') == 'editorial_review':
         mode = 'editorial source review and content passed; automatic collection not recovered'
+    if edition:
+        mode = f'{edition} edition; {mode}'
     return f"{expected_date}: {len(items)} daily items, {len(search_rows)} searchable news rows; excluded={normalized_daily.get('excluded_item_count', 0)}, duplicates={normalized_daily.get('duplicate_item_count', 0)}; {mode}"
 
 
@@ -324,19 +432,23 @@ def main(argv=None):
     parser.add_argument('--base-url')
     parser.add_argument('--date', required=True, type=lambda value: date.fromisoformat(value).isoformat())
     parser.add_argument('--require-quality', action='store_true')
+    parser.add_argument('--edition', choices=EDITION_LABELS)
+    parser.add_argument('--require-archive', action='store_true',
+                        help='Also check the dated report HTML, archive index and homepage report link')
     parser.add_argument('--check-urls', action='store_true')
     parser.add_argument('--attempts', type=int, default=1)
     parser.add_argument('--delay', type=float, default=15)
     args = parser.parse_args(argv)
     if not args.root and not args.base_url:
         parser.error('provide --root, --base-url, or both to compare live content with the repository')
-    if not 1 <= args.attempts <= 6 or not 0 <= args.delay <= 30:
-        parser.error('attempts must be 1..6 and delay 0..30 seconds')
+    if not 1 <= args.attempts <= 6 or not 0 <= args.delay <= 60:
+        parser.error('attempts must be 1..6 and delay 0..60 seconds')
     source = Source(args.root, args.base_url)
     expected = Source(args.root) if args.root and args.base_url else None
     for attempt in range(args.attempts):
         try:
-            print(verify(source, args.date, args.require_quality, expected, args.check_urls))
+            print(verify(source, args.date, args.require_quality, expected, args.check_urls, args.require_archive,
+                         args.edition))
             return 0
         except (PublicationError, KeyError, TypeError, ValueError) as error:
             print(f'Publication verification failed: {error}', file=sys.stderr)

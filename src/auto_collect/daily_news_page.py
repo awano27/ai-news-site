@@ -25,7 +25,9 @@ from typing import Dict, List, Optional
 
 from .config import PROJECT_ROOT, X_LOOKBACK_HOURS
 from .publication_priority import prefer_existing
-from .reviewed_summaries import apply_reviewed_summary
+from .publication_status import with_publication_status
+from .quality import public_quality
+from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
 from .content_integrity import apply_financial_integrity
 from .claim_evidence import render_evidence, require_valid_evidence
 
@@ -105,9 +107,10 @@ def _label_class(label: str) -> str:
 def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
     """Map a processor-output article into the timeline item shape."""
     out = []
+    reviewed = load_reviewed_summaries() if articles else {}
     for a in articles or []:
         # A final guard also covers direct callers that did not use LLMProcessor.
-        a = apply_reviewed_summary(apply_financial_integrity(a))
+        a = apply_reviewed_summary(apply_financial_integrity(a), reviewed)
         if a.get("claim_evidence") is not None:
             require_valid_evidence(a["claim_evidence"], a)
         title = a.get("title") or a.get("name") or ""
@@ -122,6 +125,9 @@ def _flatten_news(articles: List[Dict], tag: str = "記事") -> List[Dict]:
         out.append({
             "type": "news",
             "processing_status": a.get("processing_status", "unverified"),
+            **({"model_metrics": a["model_metrics"]} if "model_metrics" in a else {}),
+            **({"summary_model": a["summary_model"]} if a.get("summary_model") else {}),
+            **({"reviewed_summary": a["reviewed_summary"]} if a.get("reviewed_summary") else {}),
             "published_at": a.get("published_at") or a.get("date") or "",
             "title": title,
             "url": url,
@@ -162,7 +168,6 @@ def _flatten_x(x_articles: List[Dict]) -> List[Dict]:
             "source": a.get("rss_source") or "X",
             "author": a.get("authors") or "",
             "images": a.get("x_images") or [],
-            "note": a.get("x_note") or "",
             "tweet_id": a.get("x_tweet_id") or "",
             "bookmark_date": a.get("bookmark_date") or "",
             "tag_group": "X",
@@ -215,7 +220,6 @@ def _render_x_card(item: Dict) -> str:
     body = _esc(_truncate(item.get("body", ""), 600))
     author = _esc(item.get("author", ""))
     url = _esc(item["url"])
-    note = item.get("note", "")
     images = item.get("images") or []
     images_html = ""
     if images:
@@ -224,7 +228,6 @@ def _render_x_card(item: Dict) -> str:
             for u in images[:4] if u
         )
         images_html = f'<div class="x-images">{imgs}</div>'
-    note_html = f'<div class="x-note">{_esc(note)}</div>' if note.strip() else ""
     title_html = f'<a href="{url}" target="_blank" rel="noopener">{title}</a>' if url else title
     open_link = f'<a class="open" href="{url}" target="_blank" rel="noopener">X で開く ↗</a>' if url else ""
     search_text = (item["title"] + " " + (item.get("body") or "") + " " + author).lower()
@@ -237,7 +240,6 @@ def _render_x_card(item: Dict) -> str:
   <h2 class="card-title">{title_html}</h2>
   <div class="card-body">{body}</div>
   {images_html}
-  {note_html}
   <div class="card-foot">
     <span class="label-pill label-curated">Curated</span>
     {open_link}
@@ -386,8 +388,8 @@ def generate_daily_news(
     source_counts = Counter(i["source"] for i in timeline if i.get("source"))
 
     report_date = today.isoformat()
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    generated_iso = datetime.now().isoformat()
+    generated = datetime.now(timezone(timedelta(hours=9)))
+    generated_iso = generated.isoformat()
 
     # Trim source chart to top-8 for legibility
     top_sources = dict(source_counts.most_common(8))
@@ -405,7 +407,9 @@ def generate_daily_news(
     }
 
     if quality is not None:
-        report_data["quality"] = dict(quality)
+        report_data["quality"] = public_quality(quality)
+        if quality.get("edition") is not None:
+            report_data["edition"] = quality["edition"]
     # True only when this run read X bookmarks and judged them. A cloud run
     # with no vault leaves the flag unset so a richer same-day bundle survives.
     if x_authoritative:
@@ -419,18 +423,30 @@ def generate_daily_news(
             logger.info("[daily-news] preserving newer or richer X publication")
             return DAILY_NEWS_DIR / "index.html"
 
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    timeline_html = _render_timeline(timeline) or '<div class="empty">本日の項目はまだありません</div>'
+    template = with_publication_status(TEMPLATE_PATH.read_text(encoding="utf-8"),
+                                       "/daily-news/", generated, report_data.get("edition"))
+    lead = "AIニュースと運営者が選んだX投稿" if x_count else "AIニュース"
+    lead += "を出典と日本語の要約付きで掲載しています。"
+    breakdown = f" (X {x_count}件 / 記事 {news_count}件)" if x_count else ""
+    if x_count:
+        distribution = (("記事", news_count), ("X投稿", x_count))
+    else:
+        distribution = (("情報源", len(source_counts)),)
+    metrics = "".join(
+        f'<div class="metric"><div class="metric-num">{count}</div><div class="metric-label">{name}</div></div>'
+        for name, count in distribution
+    )
+    timeline_html = _render_timeline(timeline) or '<div class="empty">掲載項目はありません</div>'
 
     html_out = (template
                 .replace("{{REPORT_DATE}}", report_date)
                 .replace("{{TOTAL}}", str(total))
-                .replace("{{NEWS_COUNT}}", str(news_count))
-                .replace("{{X_COUNT}}", str(x_count))
+                .replace("{{FEED_LEAD}}", lead)
+                .replace("{{FEED_BREAKDOWN}}", breakdown)
+                .replace("{{FEED_METRICS}}", metrics)
                 .replace("{{HIGH_COUNT}}", str(high_count))
                 .replace("{{TAB_BUTTONS}}", _build_tab_buttons(category_counts))
                 .replace("{{TIMELINE_HTML}}", timeline_html)
-                .replace("{{GENERATED_AT}}", generated_at)
                 .replace("{{REPORT_DATA_JSON}}", json.dumps(report_data, ensure_ascii=False).replace("<", "\\u003c")))
 
     out_path = DAILY_NEWS_DIR / "index.html"

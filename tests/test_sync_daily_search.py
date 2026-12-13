@@ -13,6 +13,28 @@ def sync(root):
     return module.sync_daily_search(root)
 
 
+def test_one_sync_includes_slides_legacy_and_capture_without_second_build(tmp_path):
+    from scripts.build_search_index import build_index, json_bytes
+
+    news = tmp_path / "public-pages/news"
+    write_json(news / "2026-10-08.json", {"articles": [
+        {"title": "legacy", "url": "https://example.com/history?utm_source=source"},
+    ]})
+    write_json(tmp_path / "daily-news/data.json", daily_payload())
+    slide = tmp_path / "presentations/day_slides/day_slide_2026_10_08.html"
+    slide.parent.mkdir(parents=True)
+    html = "<title>slide</title>".ljust(4090) + '<meta name="description" content="First &amp; last">'
+    slide.write_text(html + '<meta name="description" content="ignored">', encoding="utf-8")
+    stats = sync(tmp_path)
+    output = (news / "search_index.json").read_bytes()
+    rows = json.loads(output)
+    assert stats["search_total"] == len(rows) == 3
+    assert next(r for r in rows if r.get("type") == "slide")["summary"] == "First & last"
+    assert any(r["title"] == "legacy" for r in rows)
+    assert any(r.get("capture_schema") == 1 for r in rows)
+    assert output == json_bytes(build_index(tmp_path))
+
+
 def test_sync_captures_real_articles_counts_and_preserves_legacy_archive(tmp_path):
     legacy = tmp_path / "public-pages/news/2026-10-09.json"
     write_json(legacy, {"articles": [{"title": "historic aggregate", "url": "https://example.com/legacy"}]})

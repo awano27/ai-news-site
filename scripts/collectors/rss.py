@@ -5,13 +5,24 @@ Collects news from OpenAI, Google AI, Hugging Face, TechCrunch, The Verge, etc.
 
 import logging
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Dict, Optional
 from email.utils import parsedate_to_datetime
 
 from .base import BaseCollector
 
 logger = logging.getLogger(__name__)
+
+JST = timezone(timedelta(hours=9))
+
+
+def _in_daily_window(stamp: Optional[datetime], target_date: date) -> bool:
+    # Keep undated candidates for the existing downstream policy. The basic
+    # edition requires a dated excerpt, and applies its own stricter filter.
+    if stamp is None:
+        return True
+    day = (stamp.astimezone(JST) if stamp.tzinfo else stamp).date()
+    return 0 <= (target_date - day).days <= 1
 
 
 # RSS Feed configurations
@@ -150,11 +161,8 @@ class RSSCollector(BaseCollector):
                 # Parse date
                 pub_date = self._parse_date(pub_date_str)
                 
-                # Filter by target date (include today and yesterday)
-                if pub_date:
-                    date_diff = (target_date - pub_date.date()).days
-                    if date_diff < 0 or date_diff > 1:
-                        continue
+                if not _in_daily_window(pub_date, target_date):
+                    continue
                 
                 # Get categories from feed
                 feed_categories = [category]
@@ -215,11 +223,8 @@ class RSSCollector(BaseCollector):
                 date_str = published or updated
                 pub_date = self._parse_date(date_str)
                 
-                # Filter by target date
-                if pub_date:
-                    date_diff = (target_date - pub_date.date()).days
-                    if date_diff < 0 or date_diff > 1:
-                        continue
+                if not _in_daily_window(pub_date, target_date):
+                    continue
                 
                 description = summary or content or ""
                 

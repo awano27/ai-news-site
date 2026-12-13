@@ -272,9 +272,22 @@ function extractLinks(text) {
   return links;
 }
 
-/**
- * メイン処理
- */
+// generatedAt records the last change to this feed. An unchanged scheduled
+// rebuild must not create an otherwise empty commit and a full Pages release.
+function writeFeed(file, payload) {
+  if (fs.existsSync(file)) {
+    try {
+      const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+      // Compare serialized objects so omitted optional fields remain omitted.
+      if (typeof old?.generatedAt === 'string' && Number.isFinite(Date.parse(old.generatedAt)) &&
+          JSON.stringify(old) === JSON.stringify({ ...payload, generatedAt: old.generatedAt })) return;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  fs.writeFileSync(file, JSON.stringify(payload, null, 2), 'utf-8');
+}
+
 function main() {
   console.log('🚀 Daily AI News JSON Generator');
   console.log('================================\n');
@@ -301,7 +314,7 @@ function main() {
     items: newsItems
   };
 
-  fs.writeFileSync(OUTPUT_FILE, JSON.stringify(fullData, null, 2), 'utf-8');
+  writeFeed(OUTPUT_FILE, fullData);
   console.log(`\n✅ Generated full JSON: ${OUTPUT_FILE}`);
   console.log(`   Total days: ${newsItems.length}`);
   console.log(`   Total articles: ${totalArticles}`);
@@ -316,7 +329,7 @@ function main() {
     items: newsItems.slice(0, 10)
   };
 
-  fs.writeFileSync(OUTPUT_LATEST_FILE, JSON.stringify(latestData, null, 2), 'utf-8');
+  writeFeed(OUTPUT_LATEST_FILE, latestData);
   console.log(`✅ Generated latest JSON: ${OUTPUT_LATEST_FILE}`);
   console.log(`   Latest items: ${latestData.latestCount}`);
 

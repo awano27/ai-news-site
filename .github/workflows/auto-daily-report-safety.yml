@@ -4,9 +4,15 @@ name: Auto Daily Report — Safety Net
 # never promise an exact delivery time, and reserve at most two retries per JST day.
 on:
   schedule:
+    - cron: '30 0 * * *' # 09:30 JST, monitor only; do not spend recovery attempts
     - cron: '30 2 * * *' # 11:30 JST
     - cron: '0 4 * * *'  # 13:00 JST
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      missed_only:
+        type: boolean
+        default: false
 
 concurrency:
   group: auto-daily-report-safety
@@ -18,30 +24,53 @@ permissions:
 
 jobs:
   check-and-heal:
+    if: github.event.repository.visibility == 'public' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       TZ: Asia/Tokyo
-      GH_TOKEN: ${{ github.token }}
-      NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-      NVIDIA_PRODUCTION_USE_CONFIRMED: ${{ vars.NVIDIA_PRODUCTION_USE_CONFIRMED }}
+      MISSED_ONLY: ${{ inputs.missed_only || false }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+          persist-credentials: false
       - name: Verify today's public Japanese publication
         id: publication
         run: |
-          if python scripts/check_daily_publication.py --base-url https://visionhub.jp --date "$(date +%F)" --require-quality; then
+          # A queued schedule may land after midnight, before the next local run.
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$MISSED_ONLY" != true && "$(date +%H%M)" < "0930" ]]; then
+            echo "::notice::Scheduled check arrived before 09:30 JST. No recovery requested."
+            exit 0
+          fi
+          day=$(date +%F)
+          if python scripts/check_daily_publication.py --base-url https://visionhub.jp --date "$day" --require-quality --require-archive --attempts 3 --delay 20; then
             echo "healthy=true" >> "$GITHUB_OUTPUT"
           else
             echo "healthy=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Today's linked quality-verified publication is unavailable. Recovery eligibility will be checked."
+            echo "::error title=VisionHub daily report::$day (JST) failed live publication checks. See the verification log."
+            if python scripts/check_daily_publication.py --root . --date "$day" --require-quality --require-archive; then
+              echo "main_ready=true" >> "$GITHUB_OUTPUT"
+              summary="main の当日版は検証済みです。再生成せず、Pages のデプロイと Pages self-heal のログを確認してください。"
+            else
+              echo "main_ready=false" >> "$GITHUB_OUTPUT"
+              summary="main の当日版を確認できません。Cloud Primary の起動状況と基本版の品質診断を確認してください。"
+            fi
+            {
+              echo "### $day (JST) — 日次レポートの公開確認に失敗"
+              echo "[日付別ページ](https://visionhub.jp/presentations/daily_reports/auto_daily_report_${day//-/_}.html) / [最新版](https://visionhub.jp/presentations/auto_daily_report.html)"
+              echo "$summary"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Report a morning alert or a Pages-only problem without regenerating
+        if: steps.publication.outputs.healthy == 'false' && (github.event.schedule == '30 0 * * *' || steps.publication.outputs.main_ready == 'true')
+        run: exit 1
       - name: Plan bounded recovery
-        if: steps.publication.outputs.healthy != 'true'
+        if: steps.publication.outputs.healthy == 'false' && steps.publication.outputs.main_ready == 'false' && github.event.schedule != '30 0 * * *'
         id: recovery
-        run: python scripts/daily_recovery.py --kind primary --plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/daily_recovery.py --kind primary --plan ${{ inputs.missed_only && '--missed-only' || '' }}
       - name: Reserve this attempt before dispatch
         if: steps.recovery.outputs.dispatch == 'true'
         uses: actions/upload-artifact@v4
@@ -52,4 +81,6 @@ jobs:
           retention-days: 3
       - name: Dispatch bounded recovery
         if: steps.recovery.outputs.dispatch == 'true'
-        run: python scripts/daily_recovery.py --kind primary --dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/daily_recovery.py --kind primary --dispatch ${{ inputs.missed_only && '--missed-only' || '' }}

@@ -13,6 +13,43 @@ class StaticCollector:
         return self.items
 
 
+@pytest.mark.parametrize("hn_fails", [False, True])
+def test_hn_overlaps_other_public_calls_but_preserves_union_order(monkeypatch, hn_fails, caplog):
+    from datetime import date
+    from threading import Event
+
+    hn_started, funding_done = Event(), Event()
+    day = date(2026, 12, 13)
+    calls = []
+
+    def fetch(name, today):
+        assert today == day
+        calls.append(name)
+        if name == "HN":
+            hn_started.set()
+            if not funding_done.wait(5):
+                raise TimeoutError
+            if hn_fails:
+                raise RuntimeError("private diagnostic")
+        if name == "RSS" and not hn_started.wait(5):
+            raise TimeoutError
+        if name == "Funding":
+            funding_done.set()
+        return [name]
+
+    for name in ("RSSAuto", "HNAuto", "JP", "Arxiv", "GitHubTrending", "Benchmark", "Funding"):
+        monkeypatch.setattr(auto_collect_main, name + "Collector",
+                            lambda key=name.removesuffix("Auto"): SimpleNamespace(collect=lambda today: fetch(key, today)))
+    rows, github, models, funding = auto_collect_main.collect_public_sources(day, basic=False)
+    assert rows == (["RSS", "JP", "Arxiv"] if hn_fails else ["RSS", "HN", "JP", "Arxiv"])
+    assert (github, models, funding) == (["GitHubTrending"], ["Benchmark"], ["Funding"])
+    assert len(calls) == len(set(calls)) == 7
+    assert "private diagnostic" not in caplog.text and "TimeoutError" not in caplog.text
+    calls.clear()
+    assert auto_collect_main.collect_public_sources(day, basic=True) == (["RSS", "JP"], [], [], [])
+    assert calls == ["RSS", "JP"]
+
+
 class UnavailableNvidiaProvider:
     name = "nvidia"
     available = False
@@ -167,7 +204,7 @@ def test_main_publishes_after_excluding_one_failed_article(monkeypatch, tmp_path
     monkeypatch.setattr(auto_collect_main, "make_provider", lambda _name: ScriptedProvider())
     monkeypatch.setattr(auto_collect_main, "generate_html_report", lambda _path: tmp_path / "report.html")
     monkeypatch.setattr(auto_collect_main, "generate_daily_news", lambda *_args, **_kwargs: tmp_path / "daily.html")
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         auto_collect_main.main()
     articles, sections = writes[0]
     assert {row["url"] for row in articles} == {
@@ -186,6 +223,14 @@ def test_main_publishes_after_excluding_one_failed_article(monkeypatch, tmp_path
     assert quality["excluded"][0]["url"] == "https://github.com/owner/broken"
     assert quality["excluded"][0]["errors"]
     assert "Excluded 1/5 articles" in caplog.text
+    timings = [record.getMessage() for record in caplog.records if record.getMessage().startswith("[Timing]")]
+    assert [line.split()[1] for line in timings] == [
+        "collection", "provider", "news", "github", "models", "funding", "bookmarks", "quality", "render",
+        "sync_daily_search", "build-homepage-latest", "check_daily_publication",
+    ]
+    assert all("seconds=" in line and "total_seconds=" in line for line in timings)
+    assert "inputs=1" in timings[3] and "requests=0" in timings[3]
+    assert all("BROKENJSON" not in line and "https:" not in line for line in timings)
 
 
 def test_main_holds_publication_when_too_many_articles_fail(monkeypatch, tmp_path):

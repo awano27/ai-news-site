@@ -2,7 +2,9 @@
 param(
     [string]$RepoPath = (Join-Path $PSScriptRoot ".."),
     [string]$PythonPath,
-    [string]$LogPath
+    [string]$LogPath,
+    [ValidatePattern('^$|^([01][0-9]|2[0-3]):[0-5][0-9]$')]
+    [string]$ScheduledAt
 )
 
 Set-StrictMode -Version Latest
@@ -51,6 +53,12 @@ function Write-RunnerLog {
     Add-Content -LiteralPath $LogPath -Value $line -Encoding utf8
 }
 
+$script:publicationSuperseded = $false
+
+function Get-ReportTime {
+    return [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Tokyo Standard Time")
+}
+
 function Invoke-LoggedCommand {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
@@ -66,9 +74,48 @@ function Invoke-LoggedCommand {
         $ErrorActionPreference = $previousErrorActionPreference
     }
     foreach ($line in $output) {
+        if ($Label -in @("pipeline", "publisher") -and ([string]$line).StartsWith("PUBLICATION_SUPERSEDED: ")) {
+            $script:publicationSuperseded = $true
+        }
         Write-RunnerLog "${Label}: $line"
     }
     return [int]$LASTEXITCODE
+}
+
+function Test-DailyPublication {
+    param([switch]$Live, [switch]$PublicOnly)
+    $checker = Join-Path $repo "scripts\check_daily_publication.py"
+    if (-not (Test-Path -LiteralPath $checker -PathType Leaf)) {
+        throw "Daily publication checker missing."
+    }
+    $check = @($checker, "--date", $reportDate, "--require-quality", "--require-archive")
+    if ($PublicOnly) {
+        # A competing publisher won. Never compare the deployed page with our losing files.
+        $check += @("--edition", "extended")
+    }
+    else {
+        $check += @("--root", $repo)
+    }
+    if ($Live) {
+        # Allow five minutes for the Pages queue before handing off to Task Scheduler.
+        $check += @("--base-url", "https://visionhub.jp", "--attempts", "6", "--delay", "60")
+    }
+    $code = Invoke-LoggedCommand -FilePath $PythonPath -Arguments $check -Label "publication live=$Live"
+    return ($code -eq 0)
+}
+
+function Save-GenerationHold {
+    param([string]$Diagnostic, [datetime]$Started)
+    # A killed process may leave an older diagnostic. Never treat it as this attempt's result.
+    if (-not $ScheduledAt -or -not (Test-Path -LiteralPath $Diagnostic)) { return }
+    if ((Get-Item -LiteralPath $Diagnostic).LastWriteTimeUtc -lt $Started) { return }
+    $reason = (Get-Content -Raw -Encoding UTF8 -LiteralPath $Diagnostic | ConvertFrom-Json).failure_reason
+    if ($reason -in @("model_not_configured", "api_key_missing", "production_entitlement_unverified",
+                      "http_400", "http_401", "http_403", "http_404", "japanese_quality_failed",
+                      "render_or_validation_failed")) {
+        Set-Content -LiteralPath $holdPath -Value $reason -Encoding ASCII
+        Write-RunnerLog "Automatic generation held for $reportDate ($reason). Correct the cause and run the launcher manually."
+    }
 }
 
 function Get-RescuePaths {
@@ -112,6 +159,13 @@ try {
     }
 
     Write-RunnerLog "START repo=$repo"
+    $now = Get-ReportTime
+    if ($ScheduledAt -and $now.TimeOfDay -lt [TimeSpan]::ParseExact($ScheduledAt, 'hh\:mm', $null)) {
+        Write-RunnerLog "SKIP before daily start $ScheduledAt"
+        exit 0
+    }
+    $reportDate = $now.ToString("yyyy-MM-dd")
+    $holdPath = Join-Path $gitDirectory "daily-generation-hold-$reportDate.txt"
     $dirty = & git -C $repo status --porcelain=v1 --untracked-files=all
     if ($LASTEXITCODE -ne 0) {
         throw "git status failed."
@@ -150,12 +204,11 @@ try {
         # Today's leftover is disposable because the pipeline below regenerates every
         # file in it. A past day's is not: only that day's run produced its dated
         # files (2026-10-29 had to be restored by hand), so those are re-committed on
-        # top of origin/main and ride on the publisher's push. Pushing them alone
-        # would trigger generate-daily-news-json.yml (input/day/*.txt), whose bot
-        # commit lands within a minute and rejects the strict publish hours later as
-        # non-fast-forward, every day (2026-10-31: b52b3cf5 -> 6ed4228c in 43s).
+        # top of origin/main and ride on the publisher's push. Publishing them alone
+        # used to race with a compatibility feed commit (2026-10-31). Keep the
+        # single push to avoid deploying a partial update during recovery.
         # A backfill left behind by a failed publish is handled the same way.
-        $today = "{0:yyyy-MM-dd}" -f (Get-Date)
+        $today = $reportDate
         $entries = @(& git -C $repo log "--format=%H%x09%s" --reverse "origin/main..HEAD")
         if ($LASTEXITCODE -ne 0) {
             throw "Could not list local commits ahead of origin/main."
@@ -226,6 +279,46 @@ try {
     }
 
     Set-Location -LiteralPath $repo
+    if ($ScheduledAt) {
+        # A user-level PROJECT_ROOT must not redirect output from the marked checkout.
+        $env:PROJECT_ROOT = $repo
+        # Prune even on days when a completed edition skips all inference.
+        if (Test-Path -LiteralPath (Join-Path $repo "logs\auto_collect\github_summaries.json") -PathType Leaf) {
+            $pruneCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @("-m", "src.auto_collect.repository_cache", "--prune") -Label "summary expiry"
+            if ($pruneCode -ne 0) { Write-RunnerLog "Local summary expiry failed. Continuing with publication checks." }
+        }
+        # Scope these overrides to this launcher and its child processes.
+        $env:OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+        $env:NO_PROXY = "127.0.0.1,localhost," + $env:NO_PROXY
+    }
+    $currentEdition = ""
+    $currentDate = ""
+    $currentPath = Join-Path $repo "daily-news\data.json"
+    if (Test-Path -LiteralPath $currentPath -PathType Leaf) {
+        $current = Get-Content -Raw -Encoding UTF8 -LiteralPath $currentPath | ConvertFrom-Json
+        $currentDate = [string]$current.date
+        if ($current.PSObject.Properties["edition"]) { $currentEdition = [string]$current.edition }
+    }
+    if ($ScheduledAt -or $currentDate -eq $reportDate) {
+        $validated = Test-DailyPublication
+        if ($currentDate -eq $reportDate -and -not $validated) {
+            throw "The existing daily edition failed validation. Preserving it for inspection."
+        }
+        # A validated basic edition still needs local enrichment. Once the extended
+        # edition wins, retried jobs only verify Pages, even on a day without X.
+        if ($validated -and $currentEdition -ne "basic") {
+            Write-RunnerLog "SKIP generation: $reportDate already validated in checkout."
+            if (-not (Test-DailyPublication -Live)) {
+                throw "Current edition exists but Pages verification failed."
+            }
+            Write-RunnerLog "END already published and verified"
+            exit 0
+        }
+        if ($validated) { Write-RunnerLog "Extending validated basic edition for $reportDate." }
+        if ($ScheduledAt -and (Test-Path -LiteralPath $holdPath)) {
+            throw "Generation held for $reportDate after a permanent failure: $(Get-Content -LiteralPath $holdPath)"
+        }
+    }
     $provider = "ollama"
     $selectionOutput = $null
     $selectionCode = 0
@@ -245,7 +338,8 @@ try {
             $text = ([string]$line).Trim()
             if ($text.StartsWith("provider=")) {
                 $chosen = $text.Substring(9).Trim()
-                if ($chosen -eq "ollama" -or $chosen -eq "nvidia") {
+                # Scheduled jobs keep vault processing local, regardless of shell credentials.
+                if ($chosen -eq "ollama" -or (-not $ScheduledAt -and $chosen -eq "nvidia")) {
                     $provider = $chosen
                 }
             }
@@ -258,22 +352,44 @@ try {
         }
     }
     $preflightPath = Join-Path $repo "logs\auto_collect\provider_preflight.json"
+    $started = [DateTime]::UtcNow
     $preflightCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @("-m", "src.auto_collect.provider_preflight", "--provider", $provider, "--probe", "--output", $preflightPath) -Label "provider preflight"
     if ($preflightCode -ne 0) {
+        Save-GenerationHold $preflightPath $started
         throw "Provider preflight failed; inspect provider_preflight.json. Publication is held."
     }
     Write-RunnerLog "Running pipeline with provider=$provider."
-    $pipelineCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @("-m", "src.auto_collect.main", "--provider", $provider, "--force") -Label "pipeline"
+    $started = [DateTime]::UtcNow
+    $pipelineArgs = @("-m", "src.auto_collect.main", "--provider", $provider, "--force", "--edition", "extended", "--date", $reportDate)
+    if ($ScheduledAt -and $provider -eq "ollama") { $pipelineArgs += "--reuse-repository-summaries" }
+    $pipelineCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments $pipelineArgs -Label "pipeline"
     if ($pipelineCode -ne 0) {
+        Save-GenerationHold (Join-Path $repo "logs\auto_collect\daily_quality_$reportDate.json") $started
         throw "Daily report pipeline failed."
     }
 
-    $reportDate = (Get-Date).ToString("yyyy-MM-dd")
+    if ($reportDate -ne (Get-ReportTime).ToString("yyyy-MM-dd")) {
+        throw "Date changed during generation. Refusing to publish a previous day's edition as today."
+    }
+    if ($script:publicationSuperseded) {
+        if (-not (Test-DailyPublication -Live -PublicOnly)) {
+            throw "Competing edition could not be verified on Pages."
+        }
+        Write-RunnerLog "END verified the competing publication"
+        exit 0
+    }
+    if ($ScheduledAt -and -not (Test-DailyPublication)) {
+        Set-Content -LiteralPath $holdPath -Value "invalid_generated_archive" -Encoding ASCII
+        throw "Local daily publication validation failed before push."
+    }
     $message = "chore(report): local override $reportDate"
     $publisher = Join-Path $repo "scripts\publish_daily_report.py"
-    $publishCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @($publisher, "--repo", $repo, "--date", $reportDate, "--message", $message, "--push", "--require-quality") -Label "publisher"
+    $publishCode = Invoke-LoggedCommand -FilePath $PythonPath -Arguments @($publisher, "--repo", $repo, "--date", $reportDate, "--message", $message, "--push", "--require-quality", "--edition", "extended") -Label "publisher"
     if ($publishCode -ne 0) {
         throw "Reviewed publication CLI failed."
+    }
+    if ($ScheduledAt -and -not (Test-DailyPublication -Live -PublicOnly:$script:publicationSuperseded)) {
+        throw "Pages verification failed. Retry verification after deployment."
     }
     Write-RunnerLog "END success"
     $exitCode = 0

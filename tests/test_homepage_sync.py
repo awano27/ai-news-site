@@ -32,7 +32,8 @@ def test_unknown_clock_is_not_synthesized_and_repeat_is_idempotent(tmp_path):
     first = (root / 'index.html').read_bytes()
     data = json.loads((root / 'news/latest.json').read_text(encoding='utf-8'))
     assert data['generated_at'] == '2026-10-12'
-    assert '生成時刻未記録' in first.decode('utf-8')
+    assert 'id="heroUpdatedAt">2026-10-12</span>' in first.decode('utf-8')
+    assert 'id="briefingLink" class="btn btn-ghost" href="#daily-briefing">10/12の主要ニュース ↓' in first.decode('utf-8')
     assert 'id="statUpdated">未記録' in first.decode('utf-8')
     assert re.search(r'id="sitrepUpdate"[^>]*>REAの確認範囲', first.decode('utf-8'))
     assert run(root, '--check').returncode == 0

@@ -8,7 +8,7 @@ static files served by visionhub.jp:
 * presentations/day_slides/images/MMDD/cover.jpg, p01.jpg, ...
 * presentations/day_slides/downloads/day_slide_YYYY_MM_DD_<slug>.pptx
 * presentations/day_slides_index.html
-* presentations/day_slides_list.html
+* presentations/day_slides_list.html and its day_slides/thumbnails/YYYY-MM-DD.webp files
 * sitemap.xml
 
 Typical use from a clean worktree:
@@ -618,12 +618,20 @@ def run_git(repo: Path, args: Iterable[str]) -> None:
 
 
 def git_files(plan: PublishPlan) -> list[Path]:
+    # Include only generated thumbnails referenced by this edition of the list.
+    thumbnails = set()
+    if plan.list_path.is_file():
+        thumbnails = set(re.findall(
+            r'src="(day_slides/thumbnails/[0-9]{4}-[0-9]{2}-[0-9]{2}\.webp)"',
+            plan.list_path.read_text(encoding="utf-8"),
+        ))
     return [
         plan.page_path,
         plan.pptx_path,
         *plan.image_paths,
         plan.index_path,
         plan.list_path,
+        *(plan.list_path.parent / rel for rel in sorted(thumbnails)),
         plan.sitemap_path,
     ]
 

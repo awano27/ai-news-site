@@ -254,3 +254,28 @@ def test_new_slide_with_description_is_byte_idempotent_on_repeat_build(tmp_path)
     before = output.read_bytes()
     search.write_index(tmp_path)
     assert output.read_bytes() == before
+
+
+def test_navigation_is_removed_from_new_slide_before_truncation(tmp_path):
+    path = tmp_path / "day_slide_2026_08_21.html"
+    summary = "例" * 240
+    path.write_text(f'<title>Example</title><meta name="description" content="🏠 TOPに戻る {summary}">', encoding="utf8")
+    assert extract_slide_record(path)["summary"] == summary
+
+
+def test_explicit_slide_cleanup_preserves_news_and_unverified_legacy_summaries(tmp_path):
+    root = tmp_path
+    index = root / "public-pages/news/search_index.json"
+    issue = {"date": "2026-04-02", "file": "day_slide_2026_04_02.html", "description": "発表の要点"}
+    write_json(root / "presentations/day_slides/meta_index.json", {"issues": [issue]})
+    slide = {"date": issue["date"], "type": "slide", "title": "解説", "custom": [1, 2],
+             "url": "/presentations/day_slides/" + issue["file"], "summary": "🏠 TOPに戻る 発表の要点"}
+    rows = [slide, dict(slide, type="news"), dict(slide, summary="🏠 TOPに戻る 別の内容"),
+            dict(slide, url="https://example.com/historical"), dict(slide, date="2026-04-01")]
+    write_json(index, rows)
+    args = ["--root", str(root), "--clean-slide-navigation"]
+    assert search.main(args) == 0
+    assert json.loads(index.read_bytes()) == [dict(slide, summary=issue["description"]), *rows[1:]]
+    before = index.read_bytes()
+    assert search.main(args) == 0
+    assert index.read_bytes() == before

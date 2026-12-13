@@ -1,9 +1,8 @@
-"""Fail when daily-news has shipped without X posts on consecutive days.
+"""Distinguish missing local enrichment from a failed daily publication.
 
-The X bookmarks come from the local 08:00 JST override run; the 06:00 cloud run
-always publishes with none. When the override breaks, daily-news silently keeps
-publishing news-only pages and nobody notices -- 2026-07-23..25 went three days
-that way. This guard turns that silence into a red build.
+The 05:53 JST basic edition intentionally has no private sources. Surface a
+warning if only that edition is available, and keep the existing X streak
+failure for extended and legacy pages.
 
 A single zero day is legitimate (no bookmarks inside the 36h lookback), so only
 consecutive zero days are treated as a failure.
@@ -26,6 +25,22 @@ ARCHIVE_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.html$")
 X_CARD = re.compile(r'class="x-pill"')
 DEFAULT_TOLERATED_ZERO_DAYS = 1
 REPORT_DAYS = 7
+
+
+def verified_basic(repo: Path, day: date) -> bool:
+    if not (repo / "daily-news/data.json").is_file():
+        return False
+    if str(Path(__file__).resolve().parents[1]) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.check_daily_publication import Source, verify
+    source = Source(repo)
+    try:
+        if source.json("daily-news/data.json").get("edition") != "basic":
+            return False
+        verify(source, day.isoformat(), require_quality=True, require_archive=True, expected_edition="basic")
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return True
 
 
 def archive_dates(repo: Path) -> list[date]:
@@ -69,10 +84,14 @@ def check(repo: Path, tolerated_zero_days: int) -> int:
         return 0
 
     days = ", ".join(day.isoformat() for day in streak)
+    if verified_basic(repo, recent[-1]):
+        print(f"::warning::The verified basic edition has no X bookmarks by design. "
+              f"No X posts for {window} editions ({days}). Check the Windows extended edition task.")
+        return 0
     print(
         f"daily-news shipped with no X posts on {window} consecutive days ({days}).\n"
         "The 08:00 JST local override is the only source of X bookmarks, so it is\n"
-        "almost certainly failing. Diagnose with the override log:\n"
+        "worth checking. Inspect bookmark availability, quality exclusions and the override log:\n"
         "  C:\\develop\\ai-news-site-automation\\logs\\run_daily_override.log\n"
         "A '[X] collected N bookmarks' line means collection is fine and the\n"
         "publish/git stage is at fault.",

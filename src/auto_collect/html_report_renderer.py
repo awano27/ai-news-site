@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict
 
@@ -16,7 +16,9 @@ from . import trend_tracker
 from . import dedup as _dedup
 from . import report_dashboard as _dash
 from .claim_evidence import render_evidence, require_valid_evidence
+from .model_facts import summary_covers_metrics
 from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
+from .publication_status import with_publication_status
 
 TEMPLATE_PATH = Path(__file__).parent / "report_template.html"
 
@@ -204,7 +206,7 @@ def _render_github_row(rank: int, item: Dict) -> str:
 
 
 def _render_model_row(rank: int, item: Dict) -> str:
-    metrics = " / ".join(item.get("metrics", []))
+    metrics = "" if summary_covers_metrics(item) else " / ".join(item.get("metrics", []))
     return f"""<div class="mdl">
   <span class="gh-n">{rank:02d}</span>
   <div class="gh-info">
@@ -224,7 +226,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     """Generate HTML from template + data.  Returns (html_str, report_data_dict)."""
     from .html_report_parser import build_report_data
 
-    report_date = data["date"] or date.today().isoformat()
+    generated = datetime.now(timezone(timedelta(hours=9)))
+    report_date = data["date"] or generated.date().isoformat()
     headlines = data["headlines"]
     funding = data["funding"]
     # Filter GitHub section to only include github.com URLs
@@ -269,9 +272,12 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     )
 
     # Read template
-    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    edition = data.get("edition")
+    model = data.get("model")
+    template = with_publication_status(TEMPLATE_PATH.read_text(encoding="utf-8"),
+                                       "/presentations/auto_daily_report.html", generated, edition)
 
-    now = datetime.now().strftime("%Y-%m-%d %H:%M JST")
+    now = generated.strftime("%Y-%m-%d %H:%M JST")
 
     cat_tags = _dash.render_theme_tags(dashboard)
 
@@ -327,6 +333,16 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
         "trend": report_data["trend"],
         "dashboard": dashboard,
     }
+    if edition is not None:
+        report_data.update(edition=edition, model=model)
+        chart_payload.update(edition=edition, model=model)
+
+    outlets = dict.fromkeys(item["source"] for group in (headlines, funding, github, models)
+                            for item in group if item.get("source"))
+    credits = "出典　" + " / ".join(_esc(source) for source in outlets) if outlets else ""
+    if edition and model:
+        model_label = "追加分の要約モデル" if edition == "extended" else "要約モデル"
+        credits += f"<br>{model_label}　{_esc(model)}"
 
     # Replace placeholders in template
     html = template
@@ -341,6 +357,7 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     html = html.replace("{{CAT_TAGS}}", cat_tags)
     html = html.replace("{{HEADLINES}}", headlines_html)
     html = html.replace("{{NOW}}", now)
+    html = html.replace("{{REPORT_CREDITS}}", credits)
     html = html.replace("{{NAV_FUNDING}}", '<a href="#funding">マーケット</a>' if funding else "")
     html = html.replace("{{NAV_GITHUB}}", '<a href="#github">GitHub</a>' if github else "")
     html = html.replace("{{NAV_MODELS}}", '<a href="#models">モデル</a>' if models else "")
@@ -349,7 +366,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     html = html.replace("{{MODELS_SECTION}}", models_section)
     html = html.replace("{{TOP3_SECTION}}", top3_html)
     html = html.replace("{{HL_COUNT}}", str(len(headlines)))
-    watch = _dash.load_watch(report_date)
+    watch = None if edition == "basic" else _dash.load_watch(report_date)
+    html = html.replace("{{NAV_WATCH}}", '<a href="#model-watch">モデル監視</a>' if watch else "")
     html = html.replace("{{DASHBOARD}}", _dash.render_dashboard(dashboard, watch))
     html = html.replace("{{BRIEF}}", _esc(_dash.brief_sentence(dashboard, watch)))
     html = html.replace(

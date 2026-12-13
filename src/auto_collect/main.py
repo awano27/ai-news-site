@@ -2,7 +2,7 @@
 """
 Daily AI News Auto-Collector (Enhanced)
 Collects from RSS, HN, JP news, GitHub Trending, HuggingFace, Funding/M&A.
-Processes with an LLM (local Ollama by default; --provider nvidia for cloud)
+Processes with an LLM (local Ollama or runner-local llama.cpp)
 for summarization + evidence extraction.
 Outputs multi-section report to input/day/MMDD.txt.
 """
@@ -12,8 +12,10 @@ import logging
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import List, Dict
 
 from .config import PROJECT_ROOT, INPUT_DAY_DIR, LOG_DIR
@@ -30,6 +32,9 @@ from .html_report import generate_html_report
 from .daily_news_page import generate_daily_news, log_publication_window_drops, within_publication_window
 from . import dedup as dedup_mod
 from .quality import filter_publishable, failure_reason
+from .editions import basic_candidates, edition_day, inherited_headlines, read_edition
+from .publication_priority import EDITIONS, should_publish
+from scripts.build_search_index import canonical_url
 
 
 def setup_logging():
@@ -54,7 +59,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="AI Daily News auto-collector")
     p.add_argument(
         "--provider",
-        choices=["ollama", "nvidia"],
+        choices=["ollama", "nvidia", "llama_cpp"],
         default="ollama",
         help="LLM provider for summarization (default: ollama / local)",
     )
@@ -63,7 +68,19 @@ def parse_args():
         action="store_true",
         help="Regenerate even if today's output already exists",
     )
-    return p.parse_args()
+    p.add_argument("--edition", choices=EDITIONS)
+    p.add_argument("--date", type=date.fromisoformat, help="Stop if the intended JST day has changed")
+    p.add_argument("--quality-only", action="store_true", help="Test basic inference without rendering or publishing")
+    p.add_argument("--reuse-repository-summaries", action="store_true",
+                   help="Reuse verified public repository translations on this local Ollama checkout")
+    args = p.parse_args()
+    if (args.provider == "llama_cpp") != (args.edition == "basic"):
+        p.error("The basic edition runs exclusively on the runner-local llama_cpp provider")
+    if args.quality_only and args.edition != "basic":
+        p.error("--quality-only is for basic edition previews")
+    if args.reuse_repository_summaries and (args.edition != "extended" or args.provider != "ollama"):
+        p.error("--reuse-repository-summaries requires the local Ollama extended edition")
+    return args
 
 
 def build_processor(provider_name: str) -> LLMProcessor:
@@ -82,51 +99,74 @@ def _quality_log(today: date, payload: dict) -> None:
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def collect_public_sources(today: date, *, basic: bool):
+    """Overlap the paced HN API with independent public feeds. Preserve merge order."""
+    logger = logging.getLogger("auto_collect")
+
+    def collect(collector, name):
+        start = perf_counter()
+        try:
+            rows = collector().collect(today)
+        except Exception as error:
+            logger.error("[Main] %s failed: %s", name, type(error).__name__)
+            rows = []
+        logger.info("[Collection] %s seconds=%.2f inputs=%d", name, perf_counter() - start, len(rows))
+        return rows
+
+    if basic:
+        return collect(RSSAutoCollector, "RSS") + collect(JPCollector, "JP"), [], [], []
+
+    # Only HN uses hacker-news.firebaseio.com. Its requests remain sequential
+    # with their original rate limit. No vault or model operation runs here.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hn") as pool:
+        hn = pool.submit(collect, HNAutoCollector, "HN")
+        rss = collect(RSSAutoCollector, "RSS")
+        jp = collect(JPCollector, "JP")
+        arxiv = collect(ArxivCollector, "arXiv")
+        github = collect(GitHubTrendingCollector, "GitHub")
+        models = collect(BenchmarkCollector, "Benchmark")
+        funding = collect(FundingCollector, "Funding")
+        return rss + hn.result() + jp + arxiv, github, models, funding
+
+
 def main():
     args = parse_args()
     setup_logging()
     logger = logging.getLogger("auto_collect")
 
-    today = date.today()
+    edition = getattr(args, "edition", None)
+    basic = edition == "basic"
+    preview = getattr(args, "quality_only", False)
+    today = edition_day() if edition else date.today()
+    if getattr(args, "date", None) and args.date != today:
+        raise SystemExit("Publication date changed before collection")
+    inherited = []
+    if edition and not preview:
+        existing = read_edition(PROJECT_ROOT)
+        if not should_publish(existing, {"date": today.isoformat(), "edition": edition}):
+            print(f"PUBLICATION_SUPERSEDED: no eligible {edition} update for {today}")
+            return
+        if edition == "extended":
+            inherited = inherited_headlines(existing, today)
     mmdd = today.strftime("%m%d")
     output_path = INPUT_DAY_DIR / f"{mmdd}.txt"
 
-    if output_path.exists() and not args.force:
+    if output_path.exists() and not args.force and not edition:
         logger.info(f"[Main] {output_path} already exists, skipping (use --force to override)")
         return
 
     logger.info(f"[Main] Starting enhanced auto-collection for {today} (provider={args.provider})")
+    started = last_stage = perf_counter()
 
-    # === Phase 1: Collect from all sources ===
-    articles = []
+    def timing(stage, **counts):
+        nonlocal last_stage
+        now = perf_counter()
+        # Keep performance data in the run log. Never include prompts, identifiers or post text.
+        logger.info("[Timing] %s seconds=%.2f total_seconds=%.2f %s", stage, now - last_stage,
+                    now - started, " ".join(f"{key}={value}" for key, value in counts.items()))
+        last_stage = now
 
-    # RSS feeds
-    try:
-        rss = RSSAutoCollector().collect(today)
-        articles.extend(rss)
-    except Exception as e:
-        logger.error(f"[Main] RSS failed: {e}")
-
-    # Hacker News
-    try:
-        hn = HNAutoCollector().collect(today)
-        articles.extend(hn)
-    except Exception as e:
-        logger.error(f"[Main] HN failed: {e}")
-
-    # Japanese news
-    try:
-        jp = JPCollector().collect(today)
-        articles.extend(jp)
-    except Exception as e:
-        logger.error(f"[Main] JP failed: {e}")
-
-    # arXiv preprints (cs.AI / cs.CL / cs.LG, last 28h)
-    try:
-        ax = ArxivCollector().collect(today)
-        articles.extend(ax)
-    except Exception as e:
-        logger.error(f"[Main] arXiv failed: {e}")
+    articles, github_raw, benchmark_raw, funding_raw = collect_public_sources(today, basic=basic)
 
     # X bookmarks (Obsidian vault). Summarized and judged with the news provider below.
     # x_authoritative means this run read bookmarks and can filter them. A missing
@@ -134,41 +174,28 @@ def main():
     # already has X posts is kept. An empty window is also not authoritative.
     x_articles = []
     x_authoritative = False
-    try:
-        x_collector = XBookmarksCollector()
-        x_articles = x_collector.collect(today)
-        x_authoritative = bool(getattr(x_collector, "vault_available", bool(x_articles))) and bool(x_articles)
-    except Exception as e:
-        logger.error(f"[Main] X bookmarks failed: {e}")
-        x_articles = []
-        x_authoritative = False
+    if not basic:
+        try:
+            x_collector = XBookmarksCollector()
+            x_articles = x_collector.collect(today)
+            x_authoritative = bool(getattr(x_collector, "vault_available", bool(x_articles))) and bool(x_articles)
+        except Exception as e:
+            logger.error(f"[Main] X bookmarks failed: {e}")
 
     logger.info(f"[Main] Collected {len(articles)} raw articles + {len(x_articles)} X bookmarks")
     articles = deduplicate(articles)
     logger.info(f"[Main] {len(articles)} after dedup")
 
-    # GitHub Trending AI repos
-    github_raw = []
-    try:
-        github_raw = GitHubTrendingCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] GitHub Trending failed: {e}")
+    if basic:
+        articles = basic_candidates(articles, today)
+        logger.info("[Main] %d eligible public feed articles selected", len(articles))
+    if inherited:
+        # Preserve the morning copy and avoid paying the local inference cost twice.
+        inherited_urls = {canonical_url(item["url"]) for item in inherited}
+        articles = [a for a in articles if canonical_url(a.get("links", {}).get("official")) not in inherited_urls]
+        logger.info("[Main] Reusing %d verified basic headlines", len(inherited))
 
-    # HuggingFace Trending Models
-    benchmark_raw = []
-    try:
-        benchmark_raw = BenchmarkCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] Benchmark failed: {e}")
-
-    # Funding / M&A
-    funding_raw = []
-    try:
-        funding_raw = FundingCollector().collect(today)
-    except Exception as e:
-        logger.error(f"[Main] Funding failed: {e}")
-
-    if not articles and not github_raw and not x_articles:
+    if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
                             "failure_reason": "collection_unavailable", "errors": ["No articles collected."]})
         logger.error("[Main] No headline, GitHub, or X bookmarks collected; aborting report generation")
@@ -182,8 +209,10 @@ def main():
                     "github": github_raw, "models": benchmark_raw, "funding": funding_raw},
                    ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    timing("collection", inherited=len(inherited))
     # === Phase 2: Process with LLM + Evidence ===
     processor = build_processor(args.provider)
+    timing("provider")
     if not processor.available:
         reason = getattr(processor.provider, "last_error", "provider_unavailable")
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
@@ -192,20 +221,32 @@ def main():
         logger.error("[Main] Publication held: %s", reason)
         raise SystemExit(1)
 
-    processed = processor.process_batch(articles)
+    processed = inherited + processor.process_batch(articles)
     logger.info(f"[Main] Processed {len(processed)} news articles")
+    timing("news", inputs=len(articles))
 
+    cache = None
+    if github_raw and edition == "extended" and args.provider == "ollama" and getattr(
+            args, "reuse_repository_summaries", False):
+        from .repository_cache import open_local_cache
+        cache = open_local_cache(processor.provider, LOG_DIR)
+        processor.repository_cache = cache
     github_processed = processor.process_github_repos(github_raw)
     logger.info(f"[Main] Processed {len(github_processed)} GitHub repos")
+    timing("github", inputs=len(github_raw), **getattr(processor, "repo_stats", {}))
 
     benchmark_processed = processor.process_benchmarks(benchmark_raw)
     logger.info(f"[Main] Processed {len(benchmark_processed)} trending models")
+    timing("models", inputs=len(benchmark_raw),
+           source_metrics=sum(row.get("processing_status") == "source_metrics" for row in benchmark_processed))
 
     funding_processed = processor.process_funding(funding_raw)
     logger.info(f"[Main] Processed {len(funding_processed)} funding articles")
+    timing("funding", inputs=len(funding_raw))
 
     x_processed = processor.process_x_posts(x_articles)
     logger.info(f"[Main] Processed {len(x_processed)} X bookmarks")
+    timing("bookmarks", inputs=len(x_articles))
 
     # === Phase 2.5: Cross-section dedup (post-LLM) ===
     # Catches canonical-URL leakage across sections, HuggingFace base/quant
@@ -266,6 +307,13 @@ def main():
     kept, quality = filter_publishable(all_news, min_articles=3, min_sources=2)
     quality.update({"date": today.isoformat(), "provider": args.provider,
                     "model": getattr(getattr(processor.provider, "config", None), "model", "")})
+    if edition:
+        quality["edition"] = edition
+    if inherited:
+        quality["inherited_count"] = len(inherited)
+        if not inherited_urls < {canonical_url(item["url"]) for item in kept}:
+            quality["status"] = "failed"
+            quality["errors"].append("Extended edition must retain all basic articles and add new content")
     if quality["status"] != "passed":
         quality["failure_reason"] = failure_reason(all_news, quality)
         _quality_log(today, quality)
@@ -287,6 +335,13 @@ def main():
             quality["excluded_count"], quality["input_count"], detail,
         )
     _quality_log(today, quality)
+    timing("quality", accepted=len(kept), excluded=quality.get("excluded_count", 0))
+    if preview:
+        logger.info("[Main] Basic inference preview passed for %d articles, %d sources. No publication.",
+                    len(kept), len(quality["sources"]))
+        return
+    if edition and edition_day() != today:
+        raise SystemExit("JST date changed before rendering")
 
     # === Phase 3: Write multi-section report ===
     formatter = DayFileFormatter()
@@ -299,15 +354,17 @@ def main():
 
     # Model watch is supplementary: a vendor outage must not block the report,
     # the dashboard simply omits the panel when no snapshot exists.
-    try:
-        model_watch.collect(today)
-    except Exception as e:
-        logger.warning(f"[Main] Model watch failed (continuing): {e}")
+    if not basic:
+        try:
+            model_watch.collect(today)
+        except Exception as e:
+            logger.warning(f"[Main] Model watch failed (continuing): {e}")
 
     # Rendering and indexing are required stages. Never log-and-continue a
     # failed stage or rewrite historical dates through legacy mtime guessing.
     try:
-        html_path = generate_html_report(output_path)
+        metadata = {"edition": edition, "model": quality["model"]} if edition else {}
+        html_path = generate_html_report(output_path, **metadata)
         if not html_path:
             raise RuntimeError("HTML report not generated")
         dn_path = generate_daily_news(
@@ -317,19 +374,23 @@ def main():
         )
         if not dn_path:
             raise RuntimeError("Daily News not generated")
+        timing("render")
         for command in (
             [sys.executable, "scripts/sync_daily_search.py", "--root", str(PROJECT_ROOT)],
             ["node", "scripts/build-homepage-latest.js"],
             [sys.executable, "scripts/check_daily_publication.py", "--root", str(PROJECT_ROOT),
-             "--date", today.isoformat(), "--require-quality"],
+             "--date", today.isoformat(), "--require-quality", "--require-archive"],
         ):
             subprocess.run(command, cwd=str(PROJECT_ROOT), check=True, timeout=120)
+            timing(Path(command[1]).stem)
     except Exception as error:
         quality.update(status="failed", failure_reason="render_or_validation_failed",
                        errors=[f"Required publication stage failed: {type(error).__name__}"])
         _quality_log(today, quality)
         raise
 
+    if cache is not None:
+        cache.flush(github_processed)
     total = len(processed) + len(github_processed) + len(benchmark_processed) + len(funding_processed) + len(x_processed)
     logger.info(f"[Main] Done: {total} total items -> {output_path}")
 

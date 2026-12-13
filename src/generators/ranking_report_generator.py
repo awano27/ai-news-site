@@ -5,12 +5,11 @@ improved-requirements-doc.htmlのデザインフォーマットを使用して
 AIニュースランキングデータからプロフェッショナルなレポートを生成
 """
 
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from jinja2 import Template, select_autoescape
-
-from src.utils.sanitize import sanitize_html
+from jinja2 import Template
 
 # Re-export public symbols so existing callers are unaffected
 from .ranking_data_parser import (
@@ -35,40 +34,50 @@ class RankingReportGenerator:
     def analyze_ranking_metrics(self, data):
         return analyze_ranking_metrics(data)
 
-    def generate_ranking_report(self, data_file: str, report_title: str = None) -> str:
+    def generate_ranking_report(self, data_file: str, report_title: str = None, *, output_date: str = None) -> str:
         """improved-requirements-doc.htmlスタイルのランキングレポート生成"""
         data = self.parse_ranking_data(data_file)
-        if not data:
+        if not data or not data["ranking_items"]:
             return ""
 
         analysis = self.analyze_ranking_metrics(data)
 
-        output_name = f"ai_ranking_report_{datetime.now().strftime('%Y%m%d')}.html"
+        items = data["ranking_items"]
+        counts = Counter(item["total_score"] for item in items)
+        tied = len(counts) == 1
+        title = report_title or "AIニュースランキング"
+        if tied:
+            title = f"AIニュース 注目{len(items)}件"
+        else:
+            # Competition ranks: 1, 1, 3. Stable order within each score.
+            items.sort(key=lambda item: item["total_score"], reverse=True)
+            ranks = {}
+            for index, item in enumerate(items, 1):
+                item["rank"] = ranks.setdefault(item["total_score"], index)
+
+        stamp = datetime.strptime(output_date, "%Y%m%d") if output_date else datetime.now()
+        output_name = f"ai_ranking_report_{stamp:%Y%m%d}.html"
         canonical_url = f"https://visionhub.jp/presentations/{output_name}"
         template_data = {
-            "title": report_title or "AI技術トレンドランキング・レポート",
+            "title": title,
+            "tied": tied,
+            "score_counts": sorted(counts.items(), reverse=True),
+            "from_archives": all(item.get("stars") for item in items),
             "canonical_url": canonical_url,
             "period_start": data["period_start"],
             "period_end": data["period_end"],
             "generation_timestamp": datetime.now().strftime("%Y年%m月%d日 %H:%M"),
             "ranking_items": data["ranking_items"],
             "key_points": data["key_points"],
-            "sectors": data["sectors"],
-            "total_items": data["total_items"],
-            "analysis": analysis,
-            "score_stats": analysis.get("score_stats", {}),
-            "categories": analysis.get("categories", {}),
-            "top_performers": analysis.get("top_performers", {}),
-            "impact_distribution": analysis.get("impact_distribution", {}),
-            "chart_data": prepare_ranking_chart_data(data, analysis),
+            "total_items": len(items),
+            "score_stats": analysis["score_stats"],
         }
 
         template_content = get_template_string()
-        template = Template(template_content, autoescape=select_autoescape(["html", "xml"]))
+        template = Template(template_content, autoescape=True, trim_blocks=True, lstrip_blocks=True)
 
         try:
             html_content = template.render(**template_data)
-            html_content = sanitize_html(html_content)
 
             output_file = self.output_dir / output_name
             with open(output_file, "w", encoding="utf-8") as f:

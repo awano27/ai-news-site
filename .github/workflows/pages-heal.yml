@@ -1,7 +1,7 @@
 name: Pages self-heal
 
-# Verify content identity as well as critical URLs. A redeploy cannot repair a
-# missing provider entitlement; daily quality/freshness belongs to the safety net.
+# Check content identity and critical URLs. A stale main on a scheduled
+# probe may also reach Safety Net, once, for a missing primary run only.
 on:
   schedule:
     - cron: '17 * * * *'
@@ -19,6 +19,8 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      missed: ${{ steps.publication.outputs.missed }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -29,11 +31,18 @@ jobs:
         id: publication
         run: |
           REPORT_DATE=$(python -c "import json; print(json.load(open('daily-news/data.json'))['date'])")
+          python - "$REPORT_DATE" >> "$GITHUB_OUTPUT" <<'PY'
+          from datetime import datetime, timezone
+          import sys
+          from scripts.daily_recovery import check_missed_primary
+          missed = check_missed_primary(sys.argv[1], datetime.now(timezone.utc))
+          print(f'missed={str(missed).lower()}')
+          PY
           QUALITY_FLAG=()
           if python -c "import json,sys; sys.exit(json.load(open('daily-news/data.json')).get('quality',{}).get('status') != 'passed')"; then
             QUALITY_FLAG+=(--require-quality)
           fi
-          if python scripts/check_daily_publication.py --root . --base-url https://visionhub.jp --date "$REPORT_DATE" --check-urls "${QUALITY_FLAG[@]}"; then
+          if python scripts/check_daily_publication.py --root . --base-url https://visionhub.jp --date "$REPORT_DATE" --require-archive --check-urls "${QUALITY_FLAG[@]}"; then
             echo "healthy=true" >> "$GITHUB_OUTPUT"
           else
             echo "healthy=false" >> "$GITHUB_OUTPUT"
@@ -54,3 +63,12 @@ jobs:
       - name: Dispatch bounded recovery
         if: steps.recovery.outputs.dispatch == 'true'
         run: python scripts/daily_recovery.py --kind pages --dispatch
+
+  missing-primary:
+    needs: probe
+    if: >-
+      github.event_name == 'schedule' && !cancelled() && github.ref == 'refs/heads/main' &&
+      github.event.repository.visibility == 'public' && needs.probe.outputs.missed == 'true'
+    uses: ./.github/workflows/auto-daily-report-safety.yml
+    with:
+      missed_only: true

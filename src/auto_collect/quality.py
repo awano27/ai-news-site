@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
+from .model_facts import valid_model_facts
+
 KANA = re.compile(r'[ぁ-ゖァ-ヺー]')
 JAPANESE = re.compile(r'[ぁ-ゖァ-ヺー一-鿿]')
 
@@ -49,6 +51,12 @@ def narrative_title(item):
     return article_source(item).lower() not in LISTING_SOURCES
 
 
+def verified_processing(article: dict) -> bool:
+    if article.get('processing_status') == 'source_metrics' or 'model_metrics' in article:
+        return valid_model_facts(article)
+    return article.get('processing_status') in ('llm', 'source_japanese')
+
+
 def article_errors(article) -> list[str]:
     """Per-article problems. Empty means the article may be published."""
     if not isinstance(article, dict):
@@ -64,7 +72,7 @@ def article_errors(article) -> list[str]:
         errors.append('Japanese headline missing')
     if not is_japanese_summary(article.get('summary')):
         errors.append('Japanese summary missing or invalid')
-    if article.get('processing_status') not in ('llm', 'source_japanese'):
+    if not verified_processing(article):
         errors.append('fallback or unverified processing')
     # News items omit ai_related. X posts (x_curated) must be judged, and a
     # successful summary that is not about AI is still unpublished.
@@ -141,6 +149,8 @@ def filter_publishable(articles: list, *, min_articles: int = 1, min_sources: in
         if errs:
             excluded.append({
                 'index': index,
+                **({'private_input': True} if isinstance(article, dict)
+                   and (article.get('x_curated') is True or article.get('type') == 'x') else {}),
                 'title': article.get('title') if isinstance(article, dict) else None,
                 'url': article.get('url') if isinstance(article, dict) else None,
                 'errors': errs,
@@ -172,6 +182,22 @@ def filter_publishable(articles: list, *, min_articles: int = 1, min_sources: in
     return kept, quality
 
 
+def public_quality(quality: dict) -> dict:
+    """Keep the reasons and counts public, without disclosing rejected bookmarks."""
+    if 'excluded' not in quality:
+        return dict(quality)
+    excluded = []
+    for row in quality['excluded']:
+        try:
+            host = (urlsplit(str(row.get('url') or '')).hostname or '').lower().rstrip('.')
+        except ValueError:
+            host = ''
+        if row.get('private_input') or host in {'x.com', 'twitter.com'} or host.endswith(('.x.com', '.twitter.com')):
+            row = {key: row[key] for key in ('index', 'errors') if key in row}
+        excluded.append(row)
+    return {**quality, 'excluded': excluded}
+
+
 TRANSIENT_ERRORS = {
     'network_error', 'http_429', 'http_500', 'http_502', 'http_503', 'http_504',
     'wait_budget_exceeded',
@@ -181,7 +207,7 @@ _HARD_TOKENS = ('URL', 'missing title', 'invalid object', 'missing source')
 
 def failure_reason(articles: list[dict], quality: dict) -> str:
     failed = [row for row in articles if isinstance(row, dict)
-              and row.get('processing_status') not in ('llm', 'source_japanese')
+              and not verified_processing(row)
               and row.get('processing_error') != 'source_context_missing']
     blobs = list(quality.get('errors') or [])
     for row in quality.get('excluded') or []:

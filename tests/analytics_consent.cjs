@@ -6,7 +6,7 @@ function run(opts={}) {
  const doc={getElementById(){return null},readyState:'complete',cookie:'_ga=old; _ga_X0JJER03G0=old',title:'private title',createElement:el,head:el('head'),body:el('body'),documentElement:{scrollTop:0,scrollHeight:1000,clientHeight:500},addEventListener(k,f){handlers[k]=f}};
  Object.defineProperty(doc,'cookie',{get:()=> '_ga=old; _ga_X0JJER03G0=old',set:v=>cookieWrites.push(v)});
  const loc={hostname:'visionhub.jp',origin:'https://visionhub.jp',pathname:opts.path||'/presentations/day_slides/day_slide_2026_11_15.html',search:'?email=secret@example.com',href:'https://visionhub.jp/?email=secret',reload(){loc.reloaded=true}};
- const win={location:loc,navigator:{doNotTrack:opts.dnt?'1':'0',globalPrivacyControl:!!opts.gpc},innerHeight:500,pageYOffset:0,addEventListener(k,f){handlers[k]=f},localStorage:{getItem(k){if(opts.storageFail)throw Error();return store[k]||null},removeItem(k){delete store[k]},setItem(k,v){if(opts.storageFail||opts.writeFail)throw Error();store[k]=v}},setTimeout(){}};
+ const win={location:loc,navigator:{doNotTrack:opts.dnt?'1':'0',globalPrivacyControl:!!opts.gpc},innerHeight:500,pageYOffset:0,addEventListener(k,f){handlers[k]=f},localStorage:{getItem(k){if(opts.storageFail)throw Error();return store[k]||null},removeItem(k){delete store[k]},setItem(k,v){if(opts.storageFail||opts.writeFail)throw Error();store[k]=v}},clearTimeout(){},setTimeout(f){if(opts.flush)f();}};
  const ctx={window:win,document:doc,location:loc,navigator:win.navigator,localStorage:win.localStorage,URL,Date,fetch:async()=>({ok:true,json:async()=>({measurement_id:null,optout_measurement_id:opts.invalid?'G-REPLACE-ME':'G-X0JJER03G0'})})};vm.createContext(ctx);vm.runInContext(code,ctx);
  return {win,doc,nodes,handlers,loc,store,cookieWrites,again(){vm.runInContext(code,ctx)},button(t){return nodes.find(n=>n.tag==='button'&&n.textContent===t)},scripts(){return nodes.filter(n=>n.tag==='script')},events(){return (win.dataLayer||[]).map(x=>Array.from(x))}};
 }
@@ -24,3 +24,17 @@ test('old loader config remains disabled',()=>{const c=JSON.parse(fs.readFileSyn
 test('failed opt-out persistence never reloads into active measurement',async()=>{const a=run({writeFail:true,path:'/privacy-policy.html'});await tick();assert.equal(a.scripts().length,1);a.button('このブラウザで計測を停止する').handlers.click();assert.equal(a.loc.reloaded,undefined);assert.equal(a.win['ga-disable-G-X0JJER03G0'],true);assert.ok(a.nodes.some(x=>x.textContent.includes('保存できませんでした')));const n=a.events().length;a.handlers.scroll();assert.equal(a.events().length,n)});
 
 test('global privacy settings precede initialization, not just destination config',async()=>{const a=run();await tick();const cmds=a.events(),set=cmds.findIndex(x=>x[0]==='set'),init=cmds.findIndex(x=>x[0]==='js');assert.ok(set>=0 && set<init);const defaults=cmds[set][1];assert.equal(defaults.send_page_view,false);assert.equal(defaults.page_title,'VisionHub');assert.equal(defaults.page_referrer,'');assert.ok(!defaults.page_location.includes('?'));assert.equal(defaults.allow_google_signals,false);assert.equal(defaults.allow_ad_personalization_signals,false);assert.equal(cmds.filter(x=>x[0]==='event'&&x[1]==='page_view').length,1)});
+
+test('archive metrics never include a query, destination, or arbitrary CTA name',async()=>{
+ const a=run({path:'/presentations/news_archive.html',flush:true});
+ await tick();
+ const detail={query:'unique-private-text',rows:[]};
+ a.handlers['archive:results']({detail});
+ a.handlers['archive:results']({detail});
+ const clicked={href:'https://example.org/unique-private-text',getAttribute(){return 'unique-private-text'}};
+ a.handlers.click({target:{closest:s=>s==='a[href]'||s==='[data-cta]'?clicked:null}});
+ const events=Array.from(a.events()).filter(x=>x[0]==='event');
+ assert.deepEqual(events.filter(x=>x[1]==='archive_search').map(x=>x[2].result_band),['zero']);
+ assert.equal(events.find(x=>x[1]==='cta_click')[2].placement,'other');
+ assert.ok(!JSON.stringify(events).includes('unique-private-text'));
+});

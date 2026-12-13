@@ -56,7 +56,7 @@ def inspect_provider(name, env, *, probe=False, factory=make_provider):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", required=True, choices=["nvidia", "ollama"])
+    parser.add_argument("--provider", required=True, choices=["nvidia", "ollama", "llama_cpp"])
     parser.add_argument("--probe", action="store_true", help="Send the existing provider a short OK health check")
     parser.add_argument("--output", type=Path, help="Save secret-free diagnostics outside public content")
     args = parser.parse_args(argv)

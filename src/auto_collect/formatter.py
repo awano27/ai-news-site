@@ -1,7 +1,7 @@
 """Format processed articles into enhanced input/day/MMDD.txt format.
 
 Output structure:
-  Section 1: ヘッドライン速報 (top 5 news)
+  Section 1: ヘッドライン速報 (up to MAX_ARTICLES_IN_REPORT)
   Section 2: 市場・資金動向 (funding/M&A)
   Section 3: GitHub Trending (trending repos)
   Section 4: HuggingFace注目モデル (trending models)
@@ -32,7 +32,16 @@ class DayFileFormatter:
             return
 
         date_str = target_date.strftime("%Y年%m月%d日")
-        top_articles = articles[:MAX_ARTICLES_IN_REPORT]
+        # Keep the basic edition's headlines and fill the remaining slots
+        # with the best new stories. The homepage also leads with the highest
+        # score, so rank the complete selection after protecting those slots.
+        if any(item.get("summary_model") for item in articles):
+            top_articles = sorted(articles, key=lambda item: (
+                not item.get("summary_model"), -item.get("score", 0)
+            ))[:MAX_ARTICLES_IN_REPORT]
+            top_articles.sort(key=lambda item: item.get("score", 0), reverse=True)
+        else:
+            top_articles = articles[:MAX_ARTICLES_IN_REPORT]
 
         lines = []
 

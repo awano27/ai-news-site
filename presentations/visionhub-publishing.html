@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ニュースとスライド、どちらが今日の分？ 更新日のずれを検出する｜VisionHub開発記録</title>
+  <meta name="description" content="VisionHubの個人開発で、日次ニュースの更新日をスライドの日付と取り違えた例を再現。日付を変えて検査結果を試し、一覧の欠落や関連記事の重複をテストする手順を紹介します。">
+  <link rel="canonical" href="https://visionhub.jp/presentations/visionhub-publishing.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="VisionHub">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:title" content="ニュースとスライド、どちらが今日の分？ 更新日のずれを検出する">
+  <meta property="og:description" content="別々に更新されるコンテンツを一つのサイトで扱うために、VisionHubで試した日付の検査、一覧の照合、関連記事の生成方法を紹介します。">
+  <meta property="og:url" content="https://visionhub.jp/presentations/visionhub-publishing.html">
+  <meta property="og:image" content="https://visionhub.jp/assets/og-image.png">
+  <link rel="stylesheet" href="../assets/ntt-theme.css">
+  <script src="../assets/js/analytics.js" defer></script>
+  <style>
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 85px; }
+    body { margin: 0; line-height: 1.85; }
+    h1, h2, h3, p, figure, dl, dd { margin: 0; }
+    h1, h2 { line-height: 1.42; text-wrap: balance; }
+    h1 { font-size: clamp(28px, 4.5vw, 54px); letter-spacing: -.03em; }
+    h2 { font-size: clamp(22px, 3vw, 30px); }
+    h3 { font-size: 18px; }
+    article { width: min(920px, 100% - 2 * var(--ntt-pad-x)); margin: auto; padding: clamp(32px, 6vw, 68px) 0; overflow-wrap: anywhere; }
+    article > header p, section p, li, figcaption, details { color: #c9d4e6; }
+    article p, section h3, section details { margin-top: 16px; }
+    article a { text-underline-offset: 4px; }
+    .ntt-page article a, .ntt-page .accent, article strong, summary { color: var(--ntt-yellow); }
+    .accent { font-size: 13px; font-weight: 700; letter-spacing: .06em; margin: 0 0 10px; }
+    .lead { max-width: 44em; font-size: clamp(17px, 2vw, 20px); }
+    .byline, figcaption, .fine { font-size: 14px; }
+    section { margin-top: 36px; padding-top: 32px; border-top: 1px solid var(--ntt-line-2); }
+    a:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--ntt-yellow); outline-offset: 4px; }
+    .skip { position: absolute; left: 12px; top: -100px; z-index: 101; background: var(--ntt-navy); padding: 8px; }
+    .skip:focus { top: 8px; }
+    figure { padding: clamp(16px, 3vw, 30px); background: var(--ntt-navy-2); border: 1px solid var(--ntt-line-2); margin: 24px 0; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    legend { font-weight: 700; padding: 0 0 6px; }
+    .dates { display: flex; gap: 6px 22px; flex-wrap: wrap; }
+    label { cursor: pointer; display: inline-flex; align-items: center; min-height: 44px; gap: 6px; }
+    input { accent-color: var(--ntt-yellow); margin: 0; width: 18px; height: 18px; }
+    dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 12px 0; }
+    dl div { padding: 10px 0; border-top: 2px solid #637594; min-width: 0; }
+    dl div:last-child { border-color: var(--ntt-yellow); }
+    dt { color: #c9d4e6; font-size: 14px; }
+    dd { font-weight: 700; font-size: clamp(22px, 3vw, 31px); line-height: 1.5; }
+    output { display: block; background: var(--ntt-navy-3); padding: 12px 16px; border-left: 3px solid var(--ntt-yellow); }
+    figcaption { margin-top: 12px; }
+    code { color: white; font: 500 .96em/1.6 Consolas, monospace; }
+    pre { background: var(--ntt-navy-2); border-left: 3px solid #637594; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    ol { padding-left: 1.4em; margin-bottom: 0; }
+    li { padding-left: .3em; margin-top: 12px; }
+    li::marker { color: var(--ntt-yellow); font-weight: 700; }
+    summary { cursor: pointer; padding: 10px 0; }
+    @media (max-width: 620px) {
+      .dates { gap: 4px 12px; font-size: 14px; }
+      dl { grid-template-columns: 1fr; gap: 4px; }
+      dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+      .ntt-header-row { gap: 8px; }
+    }
+  </style>
+</head>
+<body class="ntt-page">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="ntt-header">
+    <div class="ntt-header-row">
+      <a class="ntt-brand" href="../index.html" aria-label="VisionHub トップ"><span class="ntt-brand-mark" aria-hidden="true">AI</span><span class="ntt-brand-text">VisionHub<small>AI INTELLIGENCE HUB</small></span></a>
+      <nav class="ntt-nav" aria-label="サイト内"><a class="ntt-cta" href="my_tools.html#making">個人開発の記録</a></nav>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <article>
+      <header>
+        <p class="accent">VisionHub ／ 個人開発の記録</p>
+        <h1>ニュースとスライド、<wbr>どちらが今日の分？</h1>
+        <p class="lead">12月12日のスライドが出た時点で、ニュースはまだ11日分。ところが更新日の検査では、どちらも12日分と判定していました。原因は、同じファイルに入っている二つの日付の読み方でした。</p>
+        <p class="byline">awano27　<time datetime="2026-12-12">2026年12月12日</time>　設計とローカル検証の記録</p>
+      </header>
+
+      <section aria-labelledby="dates-title">
+        <p class="accent">01 ／ 日付の検査</p>
+        <h2 id="dates-title">どのデータが更新されたのかを見分ける</h2>
+        <p>VisionHubでは、<a href="../daily-news/">日次ニュース</a>と<a href="day_slides_index.html">日次スライド</a>を別々に更新します。トップページ用の <code>news/latest.json</code> にも、ニュースの対象日 <code>news_date</code> と、スライドの対象日 <code>slide_date</code> を分けて保存しています。</p>
+        <p>更新日の検査は、指定された項目に日付が見つからないと、ファイル全体で最も新しい日付を探します。以前はニュースの検査で <code>news_date</code> を指定していなかったため、スライドの日付まで拾っていました。</p>
+
+        <figure>
+          <fieldset id="days">
+            <legend>ニュースの日付を変えて比較する</legend>
+            <div class="dates">
+              <label><input type="radio" name="day" value="10">12月10日</label>
+              <label><input type="radio" name="day" value="11" checked>12月11日</label>
+              <label><input type="radio" name="day" value="12">12月12日</label>
+            </div>
+          </fieldset>
+          <dl>
+            <div><dt>スライドの対象日</dt><dd>12月12日</dd></div>
+            <div><dt>従来の判定</dt><dd>12月12日</dd></div>
+            <div><dt>ニュースを指定した判定</dt><dd id="correct">12月11日</dd></div>
+          </dl>
+          <output id="lag" aria-live="polite">日付の差は1日。既定の許容範囲内です。</output>
+          <figcaption>12月12日のデータをもとに、スライドの日付を固定した再現例です。検査では日付の差が1日を超えると警告します。ニュースの遅れだけで公開を止める設定にはしていません。</figcaption>
+        </figure>
+
+        <h3>試験データには、わざと異なる日付を入れる</h3>
+        <p>両方に今日の日付を入れると、読み取る項目を間違えてもテストは通ります。そこで、対象日がずれる例を用意し、ニュース欄がどの日付を返すかを調べます。</p>
+        <pre><code>{"news_date": "2026-12-11", "slide_date": "2026-12-12"}</code></pre>
+        <p>この例で期待するニュースの日付は11日です。検査スクリプトで <code>news_date</code> を最初に読むように変更し、同じデータで判定が12日から11日に変わることを確認しました。両方の更新が止まった場合は日付の差だけでは分からないため、運用時は当日の日付とも照合する必要があります。</p>
+      </section>
+
+      <section aria-labelledby="lists-title">
+        <p class="accent">02 ／ 一覧の照合</p>
+        <h2 id="lists-title">同じ記事を、二つの一覧から探せるか</h2>
+        <p>スライドの簡易一覧には497件、要約付き一覧には499件が載っていました。リンク先を比べると、簡易一覧で<a href="day_slides/day_slide_2025_09_03.html">9月3日のLongCat</a>と<a href="day_slides/day_slide_2025_09_11.html">9月11日のClaude</a>の2件が抜けていました。いずれも2025年の記事です。</p>
+        <ol>
+          <li>全記事の目録 <code>meta_index.json</code> から、日付順にファイル名を取り出します。</li>
+          <li>それぞれの一覧から記事のリンク先を取り出し、ファイル名の並びを目録と照合します。同じ記事が二重に載り、別の記事が抜けている場合も見つけられます。</li>
+          <li>タイトルや要約、カテゴリ、日付を検索対象にそろえます。過去の要約に入り込んだ「TOPに戻る」などの案内文も、決まった書式に限って取り除きます。</li>
+        </ol>
+        <p>開発時の499件で「Codex」を検索すると、修正前は14件と30件、修正後はどちらも30件でした。下のリンクは現在の一覧を検索するため、記事が増えると件数も変わります。</p>
+        <p><a href="day_slides_index.html?q=Codex#archive">簡易一覧で「Codex」を検索</a>　<a href="day_slides_list.html?q=Codex#archive">要約付き一覧で検索</a></p>
+      </section>
+
+      <section aria-labelledby="related-title">
+        <p class="accent">03 ／ 関連記事の生成</p>
+        <h2 id="related-title">前日の記事と、前のバージョンの記事を分ける</h2>
+        <p><a href="day_slides/day_slide_2026_12_12.html">GPT-6.3 Astraの発表</a>を読んだ人が、前のモデルの評価を知りたいとします。前日の記事はGoogleの電子透かしです。比較に使える記事は、24日前に掲載した<a href="day_slides/day_slide_2026_11_18.html">GPT-6.2 Astraの評価</a>でした。</p>
+        <p>そこで公開用のHTMLを作る段階で、見出しに同じ製品名や技術用語がある過去記事を探します。「Astra」で検索するときは、別の製品「Mastra」の一部に一致しないよう、前後の英字も確認します。</p>
+        <p>ファイルの存在を確認し、本文ですでに紹介した記事を除いて、新しい順に最大3件を掲載します。候補がなければ欄を出しません。記事を開いた読者が、関連記事のために全件のデータを読み込まずに済みます。</p>
+        <details>
+          <summary>同じ処理を2回実行して確かめること</summary>
+          <p>前回の自動生成部分を除いてから、手作業で入れたリンクを探します。ここを省くと、自動生成したリンクまで「紹介済み」と判定し、2回目に消してしまいます。テストでは同じ入力で2回生成し、ページ全文が一致するかを調べます。</p>
+        </details>
+      </section>
+
+      <section aria-labelledby="checks-title">
+        <p class="accent">04 ／ 確認方法</p>
+        <h2 id="checks-title">自分のサイトに取り入れるなら</h2>
+        <p>最初に試すなら、更新の順番を入れ替えたデータを2組用意します。ニュースが先に更新される場合と、スライドが先に更新される場合です。トップの各欄に出る日付とリンク先の日付を照合し、その後で一覧の件数と関連記事を確認します。</p>
+        <details>
+          <summary>VisionHubで使った検査とテスト</summary>
+          <p>リポジトリのルートから実行する例です。1行目はニュースとスライドの対象日を確認し、2行目は一覧と関連記事のテストを実行します。</p>
+          <pre><code>python scripts/check_site_freshness.py --json
+python -m pytest -q tests/test_slide_archive_parity.py tests/test_inject_slide_nav.py</code></pre>
+          <p>1行目では、出力の <code>expected_latest_slide</code> と <code>warn</code> 内の <code>news/latest.json</code> の <code>latest</code> を比較します。終了コードが0でも、ニュースとスライドの対象日が同じとは限りません。</p>
+        </details>
+        <p class="fine">この記事は2026年12月12日時点の個人開発の記録です。数値は開発時のデータとローカルでの確認結果です。公開後の閲覧数や運用工数への効果は測定していません。</p>
+      </section>
+    </article>
+  </main>
+  <footer class="ntt-footer"><div class="ntt-footer-row"><a class="ntt-footer-brand" href="../index.html">VisionHub</a><a href="my_tools.html#making">個人開発の記録に戻る →</a></div></footer>
+  <script>
+    const days = document.getElementById('days');
+    function compareDates() {
+      const day = Number(days.querySelector('input:checked').value);
+      const lag = 12 - day;
+      document.getElementById('correct').textContent = '12月' + day + '日';
+      document.getElementById('lag').textContent = '日付の差は' + lag + '日。' +
+        (lag > 1 ? '許容範囲の1日を超えるため、警告の対象です。' : '既定の許容範囲内です。');
+    }
+    days.addEventListener('change', compareDates);
+    compareDates();
+  </script>
+</body>
+</html>

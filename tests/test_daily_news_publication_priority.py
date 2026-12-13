@@ -3,8 +3,9 @@ from datetime import date
 
 import pytest
 
+from scripts.sync_daily_search import sync_daily_search
 from src.auto_collect import daily_news_page as page
-from src.auto_collect.publication_priority import prefer_existing
+from src.auto_collect.publication_priority import prefer_existing, should_publish
 from tests.test_publish_daily_report import create_repo, git, run_publisher, REPORT_DATE
 
 
@@ -22,6 +23,64 @@ def report(day, x_count, **extra):
 ])
 def test_priority(existing, candidate, expected):
     assert prefer_existing(existing, candidate) is expected
+
+
+@pytest.mark.parametrize("existing,edition,allowed", [
+    (None, "basic", True),
+    (report("2026-10-01", 25, edition="extended"), "basic", True),
+    (report("2026-10-03", 0, edition="basic"), "extended", False),
+    (report("2026-10-02", 0, edition="basic"), "basic", False),
+    (report("2026-10-02", 0, edition="basic"), "extended", True),
+    (report("2026-10-02", 0, edition="extended"), "basic", False),
+    (report("2026-10-02", 0, edition="extended"), "extended", False),
+    (report("2026-10-02", 0), "basic", False),
+    (report("2026-10-02", 0), "extended", False),
+    (report("2026-10-02", 0, edition="reviewed"), "extended", False),
+])
+def test_edition_priority_is_independent_of_x_count(existing, edition, allowed):
+    candidate = report("2026-10-02", 0, edition=edition, x_authoritative=True)
+    assert should_publish(existing, candidate) is allowed
+
+
+def test_edition_priority_rejects_invalid_identity():
+    with pytest.raises(ValueError):
+        should_publish(None, report("2026-10-02", 0, edition="future"))
+    with pytest.raises(ValueError):
+        should_publish(report("bad day", 1), report("2026-10-02", 0, edition="basic"))
+
+
+@pytest.mark.parametrize("old,new,keep", [
+    ("extended", "basic", True),
+    ("basic", "extended", False),
+    ("basic", "basic", False),
+    ("extended", "extended", False),
+])
+def test_sync_allows_corrections_but_not_downgrades_when_no_x(old, new, keep):
+    existing = report("2026-10-12", 0, edition=old)
+    candidate = report("2026-10-12", 0, edition=new, x_authoritative=True)
+    assert prefer_existing(existing, candidate) is keep
+    assert not prefer_existing(existing, dict(candidate, date="2026-10-13"))
+
+
+def test_snapshot_and_search_preserve_extended_without_x_and_allow_same_edition_edits(tmp_path):
+    daily = tmp_path / "daily-news/data.json"
+    daily.parent.mkdir()
+    snapshot = tmp_path / "public-pages/news/daily/2026-10-12.json"
+    search = tmp_path / "public-pages/news/search_index.json"
+    for edition, title, expected in [
+        ("basic", "最初の見出し", "最初の見出し"),
+        ("extended", "更新後の見出し", "更新後の見出し"),
+        ("basic", "遅れた旧版", "更新後の見出し"),
+        ("extended", "訂正した見出し", "訂正した見出し"),
+    ]:
+        data = report("2026-10-12", 0, edition=edition)
+        data["items"] = [{"type": "news", "title": title, "url": "https://example.org/story"}]
+        daily.write_text(json.dumps(data), encoding="utf-8")
+        sync_daily_search(tmp_path)
+        capture = json.loads(snapshot.read_text(encoding="utf-8"))
+        assert capture["edition"] == ("basic" if expected == "最初の見出し" else "extended")
+        assert capture["items"][0]["title"] == expected
+        assert [row["title"] for row in json.loads(search.read_text(encoding="utf-8"))] == [expected]
 
 
 def test_same_day_quality_filter_replaces_a_richer_x_bundle_and_a_missing_vault_does_not():
@@ -115,13 +174,15 @@ def test_competing_push_preserves_priority_bundle(tmp_path, local_x, remote_x, l
     git(writer, "add", "daily-news")
     git(writer, "commit", "-m", "remote publication")
     git(writer, "push", "origin", "HEAD:main")
-    # Keep an independent daily artifact change so the losing timeline's
-    # publication still has useful work after preserving the remote bundle.
+    # A losing timeline must not sneak through a partial update to the transport.
     if other_change:
         (repo / "input/day/0718.txt").write_text("other report", encoding="utf-8")
     result = run_publisher(repo, push=True)
     assert result.returncode == 0, result.stderr
     expected = "remote" if local_day == REPORT_DATE.isoformat() and remote_x > local_x else "local"
+    if expected == "remote":
+        assert "PUBLICATION_SUPERSEDED" in result.stdout
+        assert git(origin, "rev-parse", "main").stdout == git(writer, "rev-parse", "HEAD").stdout
     for path in ["daily-news/index.html", archive]:
         assert git(tmp_path, "--git-dir", str(origin), "show", f"main:{path}").stdout == expected
     data = json.loads(git(tmp_path, "--git-dir", str(origin), "show", "main:daily-news/data.json").stdout)

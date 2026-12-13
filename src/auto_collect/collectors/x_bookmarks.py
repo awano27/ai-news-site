@@ -29,7 +29,6 @@ _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 # Anchor section headers to start-of-line so that empty sections don't make the
 # capture group spill into the next section's header.
 _BODY_SECTION_RE = re.compile(r"^##\s*本文\s*\n(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
-_NOTE_SECTION_RE = re.compile(r"^##\s*メモ\s*\n(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
 
 
 def _parse_bookmark(path: Path) -> Optional[Dict]:
@@ -52,8 +51,6 @@ def _parse_bookmark(path: Path) -> Optional[Dict]:
     rest = text[fm_match.end():]
     body_match = _BODY_SECTION_RE.search(rest)
     body = body_match.group(1).strip() if body_match else ""
-    note_match = _NOTE_SECTION_RE.search(rest)
-    note = note_match.group(1).strip() if note_match else ""
 
     if not body:
         return None
@@ -82,7 +79,6 @@ def _parse_bookmark(path: Path) -> Optional[Dict]:
         "x_curated": True,
         "x_tweet_id": tweet_id,
         "x_images": [img for img in images if isinstance(img, str)],
-        "x_note": note,
         "bookmark_date": str(bookmark_date) if bookmark_date else "",
         "score": 75,
         "evidence_label": "Curated",

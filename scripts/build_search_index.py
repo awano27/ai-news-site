@@ -4,7 +4,9 @@
 Legacy dated files are aggregates, not a complete recoverable source corpus.
 The published index is therefore the preservation baseline. New daily capture
 identities use edition date + canonical URL; legacy rows are never collapsed
-or rewritten. Only explicitly managed capture/slide rows may refresh metadata.
+or rewritten by an incremental build. Only explicitly managed capture/slide
+rows may refresh metadata. The separate --clean-slide-navigation migration
+requires an exact match with the curated archive after removing menu text.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from script.build_day_slides_index import clean_description
 from src.auto_collect.publication_priority import prefer_existing
 
 NEWS = ROOT / "public-pages" / "news"
@@ -163,6 +166,10 @@ def normalize_daily_payload(data: object) -> dict:
                 provenance["source_item_count"] != len(items) + provenance["excluded_item_count"] + provenance["duplicate_item_count"]):
             raise ValueError("Snapshot capture count provenance is inconsistent")
     payload.update(provenance)
+    if "edition" in data:
+        if data["edition"] not in ("basic", "extended"):
+            raise ValueError("Unsupported daily edition")
+        payload["edition"] = data["edition"]
     if data.get("generated_iso"):
         payload["generated_iso"] = data["generated_iso"]
     # Carried so a judged X set can replace a richer same-day snapshot.
@@ -208,10 +215,17 @@ def extract_slide_record(path: Path) -> dict | None:
     row = {"date": day, "title": title, "category": "スライド", "source": "AI Intelligence Hub",
            "url": f"/presentations/day_slides/{path.name}", "type": "slide"}
     description = _SlideDescriptionParser()
-    description.feed(html)
-    description.close()
-    if description.description:
-        row["summary"] = description.description[:240]
+    # Most slides carry the first description in the head. Keep parsing across
+    # tag boundaries and through the body for legacy slides without that layout.
+    for offset in range(0, len(html), 4096):
+        description.feed(html[offset:offset + 4096])
+        if description.description:
+            break
+    else:
+        description.close()
+    summary = clean_description(description.description)
+    if summary:
+        row["summary"] = summary[:240]
     return row
 
 
@@ -291,11 +305,7 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
     if not isinstance(existing, list) or any(not isinstance(row, dict) or any(
         not isinstance(row.get(key), str) or not row[key] for key in ("date", "title", "url")) for row in existing):
         raise ValueError("Existing search index must be a list of date/title/url records")
-    # Keep every stored identity, duplicate and field. Never run historical data
-    # through new canonicalization/deduplication or size-driven summary removal.
-    result = [dict(row) for row in existing]
-    seen = {(row["date"], canonical_url(row["url"]) or row["url"]) for row in result}
-    legacy_candidates = list(collect_news_rows(news).values())
+    legacy_candidates = collect_news_rows(news)
     candidates = []
     editions = {}
     for path in sorted((news / "daily").glob("*.json")):
@@ -322,23 +332,22 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
         raw_current = load_json(current)
         if normalize_daily_payload(raw_current) == editions.get(active_day):
             active_quality = raw_current.get("quality") or {}
-    excluded = {
-        (active_day, canonical_url(row.get("url", "")))
-        for row in active_quality.get("excluded", [])
-        if isinstance(row, dict) and canonical_url(row.get("url", ""))
-    }
-    result = [row for row in result if not (row.get("capture_schema") == 1
-              and row.get("type") != "slide" and (row["date"], canonical_url(row["url"])) in excluded)]
-    legacy_candidates = [row for row in legacy_candidates
-                         if (row["date"], canonical_url(row["url"])) not in excluded]
-    seen = {(row["date"], canonical_url(row["url"]) or row["url"]) for row in result}
-    # Only explicitly managed daily records are eligible for metadata refresh.
-    # Do not deduplicate an already-published corpus or replace legacy rows.
+    excluded = {(active_day, url) for row in active_quality.get("excluded", [])
+                if isinstance(row, dict) and (url := canonical_url(row.get("url", "")))}
+    # Normalize each stored URL once. Preserve duplicates and every legacy field.
+    # Only managed daily records may be removed or have their metadata refreshed.
+    result = []
+    seen = set()
     managed = {}
-    for row in result:
+    for stored in existing:
+        key = (stored["date"], canonical_url(stored["url"]) or stored["url"])
+        row = dict(stored)
         if row.get("capture_schema") == 1 and row.get("type") != "slide":
-            managed.setdefault((row["date"], canonical_url(row["url"]) or row["url"]), []).append(row)
-    candidates.extend(legacy_candidates)
+            if key in excluded:
+                continue
+            managed.setdefault(key, []).append(row)
+        result.append(row)
+        seen.add(key)
     for row in candidates:
         key = (row["date"], canonical_url(row["url"]) or row["url"])
         if row.get("capture_schema") == 1 and key in managed:
@@ -347,6 +356,11 @@ def build_index(root: Path = ROOT, *, daily_payload: dict | None = None) -> list
                 stored.pop("published_at", None)
                 stored.update(row)
         elif key not in seen:
+            result.append(row)
+            seen.add(key)
+    # collect_news_rows has already canonicalized the legacy identifiers.
+    for key, row in legacy_candidates.items():
+        if key not in seen and key not in excluded:
             result.append(row)
             seen.add(key)
     slides = collect_slide_rows(root / "presentations/day_slides")
@@ -394,12 +408,37 @@ def write_index(root: Path = ROOT) -> list[dict]:
     return result
 
 
+def clean_slide_navigation(root: Path) -> list[dict]:
+    """Clean legacy slide summaries only, without re-importing or sorting news."""
+    output = root / "public-pages/news/search_index.json"
+    rows = load_json(output)
+    archive = load_json(root / "presentations/day_slides/meta_index.json")
+    summaries = {
+        (issue["date"], "/presentations/day_slides/" + issue["file"]): issue["description"]
+        for issue in archive["issues"]
+    }
+    changed = 0
+    for row in rows:
+        if row.get("type") != "slide" or not isinstance(row.get("summary"), str):
+            continue
+        cleaned = clean_description(row["summary"])
+        if cleaned and cleaned != row["summary"] and cleaned == summaries.get((row["date"], row["url"])):
+            row["summary"] = cleaned
+            changed += 1
+    if changed:
+        atomic_write(output, json_bytes(rows))
+    print(f"[build_search_index] cleaned {changed} archived slide summaries")
+    return rows
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--clean-slide-navigation", action="store_true",
+                        help="Only remove confirmed navigation text from existing slide summaries")
     args = parser.parse_args(argv)
     try:
-        result = write_index(args.root)
+        result = clean_slide_navigation(args.root) if args.clean_slide_navigation else write_index(args.root)
     except (ValueError, OSError) as exc:
         print(f"[build_search_index] ERROR: {exc}", file=sys.stderr)
         return 1

@@ -1,7 +1,7 @@
 name: Generate Daily News JSON
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   # 毎日日本時間 9:00 に実行 (UTC 0:00)
@@ -10,20 +10,32 @@ on:
 
   # 手動実行も可能
   workflow_dispatch:
+    inputs:
+      redeploy:
+        description: "復旧用に、変更がなくても検証済みの版を再配信する"
+        type: boolean
+        default: false
 
-  # input/day/ 配下のファイルが更新されたときも実行
+  # The compatibility feed reads dated snapshots in this directory only.
+  # Current daily reports already update search and the homepage on their own.
   push:
     paths:
-      - 'input/day/*.txt'
+      - 'public-pages/news/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json'
+      - 'public-pages/news/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_daily.json'
     branches:
       - main
 
-concurrency:
-  group: repo-push
-  cancel-in-progress: false
-
 jobs:
   generate-json:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    concurrency:
+      group: repo-push
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.check_changes.outputs.changed }}
+      report_date: ${{ steps.publication.outputs.report_date }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -32,6 +44,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -43,39 +57,55 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Generate Daily News JSON
-        run: |
-          node scripts/rebuild-news-indexes.js
-          node scripts/generate-daily-news-json.js
-          node scripts/build-homepage-latest.js --strict
-          python scripts/build_sitemap.py
-
-      - name: Validate final legacy bundle before commit
-        run: python tools/check_legacy_archive_bundle.py --base-ref HEAD
-
-      - name: Check for changes
+      - name: Rebuild and publish the validated JSON against current main
         id: check_changes
+        shell: bash
         run: |
-          if git diff --quiet presentations/api/ public-pages/news/ news/latest.json index.html sitemap.xml; then
-            echo "changed=false" >> $GITHUB_OUTPUT
-          else
-            echo "changed=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Commit and push if changed
-        if: steps.check_changes.outputs.changed == 'true'
-        run: |
+          set -euo pipefail
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
-          git add presentations/api/
-          git add public-pages/news/archive_index.json public-pages/news/daily_index.json public-pages/news/daily_latest.json public-pages/news/version.json
-          git add news/latest.json index.html sitemap.xml
-          git commit -m "Update Daily News JSON (automated)
+          for attempt in 1 2; do
+            base=$(git rev-parse HEAD)
+            node scripts/rebuild-news-indexes.js
+            node scripts/generate-daily-news-json.js
+            node scripts/build-homepage-latest.js --strict
+            # Pages rebuilds the sitemap from its exact publication tree. Checkout
+            # timestamps on unrelated static pages must not trigger a feed push.
+            python tools/check_legacy_archive_bundle.py --base-ref HEAD
+            day=$(python -c "import json; print(json.load(open('daily-news/data.json'))['date'])")
+            python scripts/check_daily_publication.py --root . --date "$day" --require-quality --require-archive
+            git add presentations/api/daily-news.json presentations/api/daily-news-latest.json
+            git add public-pages/news/archive_index.json public-pages/news/daily_index.json public-pages/news/daily_latest.json public-pages/news/version.json
+            git add news/latest.json index.html
+            if git diff --cached --quiet; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git commit -m "Update Daily News JSON (automated)"
+            if git push origin HEAD:main; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # A daily edition can land during this build. Regenerate once
+            # from that exact branch tip, without replaying stale HTML onto it.
+            git fetch --no-tags origin main
+            remote=$(git rev-parse FETCH_HEAD)
+            if [[ "$remote" == "$(git rev-parse HEAD)" ]]; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$remote" == "$base" || "$attempt" == 2 || -n "$(git status --porcelain)" ]]; then
+              echo "::error::Cannot publish the validated JSON safely."
+              exit 1
+            fi
+            echo "::notice::main advanced during the build. Regenerating on $remote."
+            git switch --detach "$remote"
+          done
 
-          Generated at: $(date +"%Y-%m-%d %H:%M:%S %Z")
-
-          🤖 Generated by GitHub Actions"
-          git push
+      - name: Identify the verified edition for Pages
+        id: publication
+        run: |
+          python -c "import json; print('report_date=' + json.load(open('daily-news/data.json'))['date'])" >> "$GITHUB_OUTPUT"
 
       - name: Summary
         run: |
@@ -90,3 +120,18 @@ jobs:
           echo "**Generated files:**" >> $GITHUB_STEP_SUMMARY
           echo "- \`presentations/api/daily-news.json\` (全データ)" >> $GITHUB_STEP_SUMMARY
           echo "- \`presentations/api/daily-news-latest.json\` (最新10件)" >> $GITHUB_STEP_SUMMARY
+
+  # A retry can be recovering a completed bot push whose deployment failed.
+  pages:
+    needs: generate-json
+    if: >-
+      needs.generate-json.result == 'success' && needs.generate-json.outputs.report_date != '' &&
+      (needs.generate-json.outputs.changed == 'true' || github.run_attempt > 1 ||
+       (github.event_name == 'workflow_dispatch' && inputs.redeploy))
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      expected_day: ${{ needs.generate-json.outputs.report_date }}

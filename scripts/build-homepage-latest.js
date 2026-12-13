@@ -15,6 +15,7 @@ const AUTO_DAILY_JSON = path.join(ROOT, 'public-pages', 'api', 'auto_daily_repor
 const DAILY_LATEST_JSON = path.join(ROOT, 'public-pages', 'news', 'daily_latest.json'); // legacy fallback only
 
 const WEEKDAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
+const EDITION_LABELS = new Map([['basic', '基本版'], ['extended', '拡張版']]);
 const CATEGORY_LABELS = {
   business: 'BUSINESS · ビジネス',
   tools: 'TOOLS · ツール',
@@ -430,6 +431,8 @@ function preserveHomepageWithoutSlides() {
   html = replaceWeekGridWithEmptyState(html);
   html = replaceElementText(html, 'heroDate', '公開スライドなし');
   html = replaceElementText(html, 'todaySlideDate', '公開スライドなし');
+  html = replaceElementText(html, 'heroEdition', '公開スライドはまだありません');
+  html = replaceElementText(html, 'heroDescription', 'ニュースと過去のレポートを検索できます。');
   html = replaceElementText(html, 'heroTwist', '公開スライドはまだありません');
   html = replaceElementText(
     html,
@@ -516,7 +519,7 @@ function updateHomepage(data, slide, slideUrl) {
     'CSP meta'
   );
 
-  html = replaceHrefById(html, 'latestSlideHeroBtn', slideUrl, 'header latest slide CTA');
+  html = replaceHrefById(html, 'latestSlideHeroBtn', slideUrl, 'header latest slide CTA', false);
   html = replaceFirst(
     html,
     /<span id="heroDate"[^>]*>[\s\S]*?<\/span>/,
@@ -546,6 +549,8 @@ function updateHomepage(data, slide, slideUrl) {
   html = replaceElementText(html, 'sitrepAction', '出典と確認条件をスライドで確認。', 'slide reading guide', false);
   html = replaceHrefById(html, 'heroTodayBtn', slideUrl, 'hero today CTA', false);
   html = replaceElementText(html, 'heroTodayLabel', heroTodayLabel(slideDate), 'hero today label', false);
+  html = replaceElementText(html, 'heroEdition', heroTitle || heroTwist);
+  html = replaceElementText(html, 'heroDescription', heroWhy);
   html = replaceElementText(html, 'heroTwist', heroTwist, 'hero twist', false);
   html = replaceElementText(html, 'heroWhy', heroWhy, 'hero explanation', false);
 
@@ -564,10 +569,11 @@ function updateHomepage(data, slide, slideUrl) {
   const catFallback = categoryItems.length
     ? categoryItems.map(categoryCardHtml).join('\n')
     : `          <div class="cat-card"><div class="cat-label">ARCHIVE</div><div class="cat-title">最新スライドと過去ニュースはアーカイブから確認できます。</div><div class="cat-source"><a href="presentations/news_archive.html">アーカイブを見る →</a></div></div>`;
+  const editionAttr = EDITION_LABELS.has(data.dailyReportEdition) ? ` data-news-edition="${data.dailyReportEdition}"` : '';
   html = replaceGrid(
     html,
     'catGrid',
-    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}" data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
+    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
   );
 
   html = replaceFirst(
@@ -775,7 +781,8 @@ function buildSectionsFromAutoDaily() {
     if (!sections[k] || sections[k].length === 0) delete sections[k];
   }
 
-  return { sections, dailyDate: reportDate };
+  const edition = EDITION_LABELS.has(data.edition) ? data.edition : null;
+  return { sections, dailyDate: reportDate, edition };
 }
 
 function buildSections() {
@@ -823,9 +830,18 @@ function updateDailyBriefing() {
     return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p><p><strong>誰に関係するか:</strong> ${escapeHtml(short(impact))}</p>${sourceLink}</li>`;
   }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
+  const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';
+  html = replaceElementText(html, 'briefingLink', heading + ' ↓');
+  html = replaceElementText(html, 'briefingHeading', heading);
   html = replaceElementText(html, 'dailyReportDate', date || '未確認');
   html = replaceElementText(html, 'dailyReportStatus', date && date !== new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10) ? '（最新掲載分・本日分ではありません）' : '');
   html = replaceHrefById(html, 'dailyReportLink', reportUrl, 'daily report', false);
+  // The page clock replaces dailyReportStatus at runtime. Keep the edition
+  // with the report link and remove any previous label on a legacy edition.
+  const label = EDITION_LABELS.get(report.edition);
+  const badge = label ? `<span id="dailyReportEdition" style="white-space:nowrap;font-size:.85em;border-right:1px solid currentColor;padding-right:.75em">${label}</span>` : '';
+  html = html.replace(/(<a\b(?=[^>]*\bid=["']dailyReportLink["'])[^>]*>)(?:<span id="dailyReportEdition"[^>]*>[^<]*<\/span>)?/i,
+    (_, link) => link + badge);
   const archive = readJson(ARCHIVE_INDEX_JSON, []);
   const legacyDate = Array.isArray(archive) ? archive.map(x => x.date).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x || '')).sort().pop() : null;
   const dailyPath = path.join(ROOT, 'daily-news', 'data.json');
@@ -887,23 +903,26 @@ function main() {
   const daily = readJson(path.join(ROOT, 'daily-news/data.json'), {});
   if (daily.date && (!latestNews.dailyDate || daily.date > latestNews.dailyDate) &&
       Array.isArray(daily.items) && daily.items.length && daily.total === daily.items.length &&
-      publishedDate === daily.date) latestNews.dailyDate = daily.date;
+      publishedDate === daily.date) {
+    latestNews.dailyDate = daily.date;
+    latestNews.edition = publishedNews.dailyReportEdition;
+  }
+  // The morning preview and the enriched edition share a date. Only reuse
+  // sections from the same edition, including the legacy unmarked pair.
   if (publishedNews && latestNews.dailyDate &&
       publishedDate === latestNews.dailyDate &&
+      (publishedNews.dailyReportEdition ?? null) === (latestNews.edition ?? null) &&
       dataAgeDays(latestNews.dailyDate) <= MAX_DATA_AGE_DAYS_HARD &&
       publishedNews.sections && !Array.isArray(publishedNews.sections) &&
       Object.values(publishedNews.sections).every(Array.isArray) &&
       Object.values(publishedNews.sections).some((items) => items.length > 0)) {
-    latestNews.sections = Object.fromEntries(Object.entries(publishedNews.sections).map(([key, items]) => [key,
-      items.map(item => {
-        const reviewed = reviewedSummary(item);
-        return reviewed === item ? item : { ...reviewed, blurb: reviewed.tldr };
-      })]));
+    latestNews.sections = publishedNews.sections;
   }
 
   const data = {
     generated_at: dailyGenerationTime(latestNews.dailyDate, slide.date),
     news_date: latestNews.dailyDate,
+    ...(latestNews.edition ? { dailyReportEdition: latestNews.edition } : {}),
     slide_date: slide.date,
     highlight: {
       category: '最新のスライド',
@@ -916,8 +935,13 @@ function main() {
         },
       ],
     },
+    // Include editorial provenance on the first build of a new edition too.
+    // A repeat run with the same inputs must produce byte-identical sections.
     sections: Object.fromEntries(Object.entries(latestNews.sections).map(([key, items]) =>
-      [key, items.filter(isHomepageNews)])),
+      [key, items.map(item => {
+        const reviewed = reviewedSummary(item);
+        return reviewed === item ? item : { ...reviewed, blurb: reviewed.tldr };
+      }).filter(isHomepageNews)])),
   };
 
   fs.mkdirSync(NEWS_DIR, { recursive: true });
@@ -961,7 +985,7 @@ function syncResourcesAndClock() {
   if (date) {
     html = replaceElementText(html, 'footerUpdated', 'UPDATED ' + date);
     const knownClock = /(?:Z|[+-]\d{2}:\d{2})$/.test(data.generated_at || '');
-    html = replaceElementText(html, 'heroUpdatedAt', knownClock ? jstTimeFromIso(data.generated_at) : `${data.news_date || date}（生成時刻未記録）`);
+    html = replaceElementText(html, 'heroUpdatedAt', knownClock && data.news_date ? jstTimeFromIso(data.generated_at) : data.news_date || '未確認');
     fs.writeFileSync(INDEX_HTML, html, 'utf8');
   }
 }
