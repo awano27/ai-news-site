@@ -69,13 +69,14 @@ jobs:
             node scripts/rebuild-news-indexes.js
             node scripts/generate-daily-news-json.js
             node scripts/build-homepage-latest.js --strict
-            python scripts/build_sitemap.py
+            # Pages rebuilds the sitemap from its exact publication tree. Checkout
+            # timestamps on unrelated static pages must not trigger a feed push.
             python tools/check_legacy_archive_bundle.py --base-ref HEAD
             day=$(python -c "import json; print(json.load(open('daily-news/data.json'))['date'])")
             python scripts/check_daily_publication.py --root . --date "$day" --require-quality --require-archive
             git add presentations/api/daily-news.json presentations/api/daily-news-latest.json
             git add public-pages/news/archive_index.json public-pages/news/daily_index.json public-pages/news/daily_latest.json public-pages/news/version.json
-            git add news/latest.json index.html sitemap.xml
+            git add news/latest.json index.html
             if git diff --cached --quiet; then
               echo "changed=false" >> "$GITHUB_OUTPUT"
               exit 0

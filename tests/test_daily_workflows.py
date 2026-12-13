@@ -129,6 +129,8 @@ def test_compatibility_feed_tracks_only_legacy_snapshots_and_keeps_regular_runs(
     assert writer['concurrency'] == {'group': 'repo-push', 'cancel-in-progress': False}
     assert writer['outputs']['changed'] == '${{ steps.check_changes.outputs.changed }}'
     assert '--require-quality --require-archive' in str(writer['steps'])
+    commands = '\n'.join(s.get('run', '') for s in writer['steps'])
+    assert 'build_sitemap.py' not in commands and 'sitemap.xml' not in commands
     deploy = job['jobs']['pages']
     assert deploy['needs'] == 'generate-json' and deploy['uses'] == './.github/workflows/pages.yml'
     assert "needs.generate-json.result == 'success'" in deploy['if']

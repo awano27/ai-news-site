@@ -221,6 +221,10 @@ def test_compatibility_job_rebuilds_after_concurrent_daily_publication(tmp_path)
         path.touch()
     (source / 'scripts/build-homepage-latest.js').write_text(
         "require('fs').writeFileSync('index.html',require('../daily-news/data.json').edition);")
+    # A fresh checkout can give every static HTML page a different mtime.
+    # The compatibility job must not turn that into a second publication.
+    (source / 'scripts/build_sitemap.py').write_text(
+        "import pathlib,time\npathlib.Path('sitemap.xml').write_text(str(time.time_ns()))\n")
     (source / 'scripts/check_daily_publication.py').write_text(
         "import json, pathlib\nassert pathlib.Path('index.html').read_text() == "
         "json.load(open('daily-news/data.json'))['edition']\n")
@@ -238,6 +242,13 @@ def test_compatibility_job_rebuilds_after_concurrent_daily_publication(tmp_path)
     assert 'main advanced' in result.stdout and (job / '.git/job-output').read_text().strip() == 'changed=true'
     assert git(origin, 'show', 'main:index.html') == 'extended'
     assert git(origin, 'rev-parse', 'main^') == git(source, 'rev-parse', 'HEAD')
+    stable = git(origin, 'rev-parse', 'main')
+    repeat = subprocess.run([str(bash), '-c', command], cwd=job, text=True, capture_output=True,
+                            env={**os.environ, 'GITHUB_OUTPUT': '.git/repeat-output'}, timeout=60)
+    assert repeat.returncode == 0, repeat.stdout + repeat.stderr
+    assert (job / '.git/repeat-output').read_text().strip() == 'changed=false'
+    assert git(origin, 'rev-parse', 'main') == stable
+    assert (job / 'sitemap.xml').read_bytes() == (source / 'sitemap.xml').read_bytes()
 
 
 def test_rejects_conflicting_items_and_articles_payloads(bundle):
