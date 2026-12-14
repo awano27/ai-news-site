@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIの速度制限論争｜何で測り、誰が止めるのか（2026年11〜12月の時系列と各社の立場）</title>
+  <meta name="description" content="OpenAIとAnthropicが約2週間で出した「開発に上限を置く」提案を、時系列と対照表で整理。損失・計算量・総合能力のどれで測るか、誰がルールを決めるかを一次資料つきで追います。" />
+  <meta name="keywords" content="AI 速度制限, 困惑度, 事前学習の損失, OpenAI, Anthropic, DeepSeek, AI規制, 超知能" />
+  <link rel="canonical" href="https://visionhub.jp/presentations/hubs/ai-speed-limit-debate-2026.html" />
+  <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large" />
+  <meta name="author" content="awano27 (Claudian)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="AI Intelligence Hub" />
+  <meta property="og:title" content="AIの速度制限論争｜何で測り、誰が止めるのか（2026年11〜12月の時系列と各社の立場）" />
+  <meta property="og:description" content="OpenAIとAnthropicが約2週間で出した「開発に上限を置く」提案を、時系列と対照表で整理。損失・計算量・総合能力のどれで測るか、誰がルールを決めるかを一次資料つきで追います。" />
+  <meta property="og:url" content="https://visionhub.jp/presentations/hubs/ai-speed-limit-debate-2026.html" />
+  <meta property="og:image" content="https://visionhub.jp/assets/og/default.png" />
+  <meta property="og:locale" content="ja_JP" />
+  <meta property="article:published_time" content="2026-12-14" />
+  <meta property="article:modified_time" content="2026-12-14" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="AIの速度制限論争｜何で測り、誰が止めるのか（2026年11〜12月の時系列と各社の立場）" />
+  <meta name="twitter:description" content="OpenAIとAnthropicが約2週間で出した「開発に上限を置く」提案を、時系列と対照表で整理。損失・計算量・総合能力のどれで測るか、誰がルールを決めるかを一次資料つきで追います。" />
+  <meta name="twitter:image" content="https://visionhub.jp/assets/og/default.png" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"AIの速度制限論争｜何で測り、誰が止めるのか（2026年11〜12月の時系列と各社の立場）","description":"OpenAIとAnthropicが約2週間で出した「開発に上限を置く」提案を、時系列と対照表で整理。損失・計算量・総合能力のどれで測るか、誰がルールを決めるかを一次資料つきで追います。","datePublished":"2026-12-14","dateModified":"2026-12-14","inLanguage":"ja","author":{"@type":"Person","name":"awano27","alternateName":"Claudian","url":"https://visionhub.jp/about.html"},"publisher":{"@type":"Organization","name":"AI Intelligence Hub","url":"https://visionhub.jp/","logo":{"@type":"ImageObject","url":"https://visionhub.jp/assets/og/default.png","width":1200,"height":630}},"image":["https://visionhub.jp/assets/og/default.png"],"mainEntityOfPage":"https://visionhub.jp/presentations/hubs/ai-speed-limit-debate-2026.html","articleSection":"Feature","keywords":"AI 速度制限, 困惑度, 事前学習の損失, OpenAI, Anthropic, DeepSeek, AI規制, 超知能"}</script>
+  <style>
+    :root{--bg:#070F26;--panel:#0D1733;--panel2:#121E42;--ink:#EDF2FF;--mute:#8A9ABF;--mute2:#B5C3E1;--accent:#FFCC00;--accent2:#5EE7DF;--line:rgba(255,255,255,.08);--code-bg:#08122A}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:"Inter","Noto Sans JP",system-ui,sans-serif;line-height:1.85;font-size:16px}
+    a{color:var(--accent2);text-decoration:none}a:hover{text-decoration:underline}
+    .container{max-width:880px;margin:0 auto;padding:0 24px}
+    header.site-header{border-bottom:1px solid var(--line);padding:18px 0;background:rgba(7,15,38,.92);backdrop-filter:saturate(140%) blur(8px);position:sticky;top:0;z-index:10}
+    .header-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .brand{display:flex;gap:10px;align-items:center;color:var(--ink);font-weight:700}
+    .brand-mark{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--accent);color:#111;font-weight:900}
+    .nav a{color:var(--mute);margin-left:18px;font-size:14px;font-weight:600}.nav a:hover{color:var(--ink)}
+    main{padding:56px 0 96px}
+    .eyebrow{display:inline-flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;letter-spacing:.18em;text-transform:uppercase;margin-bottom:14px}
+    .eyebrow .dot{width:8px;height:8px;background:var(--accent);border-radius:50%}
+    h1{font-size:clamp(28px,4.5vw,42px);line-height:1.25;margin:0 0 14px;letter-spacing:-.01em}
+    h1 .accent{color:var(--accent)}
+    .lede{color:var(--mute2);font-size:17px;margin:0 0 24px;max-width:66ch}
+    .byline{color:var(--mute);font-size:13px;margin:-6px 0 32px}.byline a{color:var(--mute2)}
+    h2{font-size:clamp(22px,3vw,28px);margin:48px 0 12px;padding-left:14px;border-left:4px solid var(--accent);scroll-margin-top:80px}
+    h3{font-size:18px;margin:24px 0 8px;color:var(--accent2)}
+    p{margin:8px 0 14px}
+    ul,ol{padding-left:22px;margin:8px 0 16px}li{margin:6px 0}
+    table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+    th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+    th{color:var(--accent);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+    tr:hover td{background:rgba(255,255,255,.02)}
+    .related{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
+    .related a{display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--ink);font-size:14px;line-height:1.5}
+    .related a:hover{border-color:var(--accent);text-decoration:none}
+    .related .date{display:block;color:var(--mute);font-size:12px;margin-bottom:4px}
+    footer.site-footer{border-top:1px solid var(--line);padding:28px 0;color:var(--mute);font-size:13px}
+    .footer-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+    .summary{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:18px 24px;margin:0 0 28px}
+    .summary ul{list-style:none;padding:0;margin:0}.summary li{margin:10px 0}
+    .summary strong{display:block;color:var(--accent);font-size:14px}
+    .page-nav{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin:0 0 8px}
+    .timeline{list-style:none;padding:0;margin:20px 0;border-left:2px solid var(--line)}
+    .event{position:relative;margin:0 0 28px;padding:0 0 0 20px}
+    .event::before{content:"";position:absolute;left:-7px;top:9px;width:12px;height:12px;border-radius:50%;background:var(--accent)}
+    .ev-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:var(--mute);font-size:13px}
+    .ev-meta time{color:var(--ink);font-weight:700}
+    .ev-actor{color:var(--mute2);font-weight:700}
+    .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--accent2);color:var(--accent2)}
+    .badge.report{border-color:var(--mute);color:var(--mute2)}
+    .event h3{color:var(--ink);margin:8px 0 6px}
+    .ev-links{font-size:14px;color:var(--mute);margin:4px 0}
+    .event,.metric,.summary,td,li{overflow-wrap:anywhere}
+    .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:14px 0}
+    .metric{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px}
+    .metric h3{margin:0 0 8px}.metric dl{margin:0}.metric dt{color:var(--accent);font-size:12px;font-weight:700;margin-top:8px}.metric dd{margin:2px 0 0}
+    .note{color:var(--mute2);font-size:14px}
+    .compare{overflow-x:auto}
+    .compare table{min-width:640px}
+  </style>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="/"><span class="brand-mark">AI</span><span>INTELLIGENCE HUB</span></a>
+      <nav class="nav" aria-label="グローバル">
+        <a href="/">ホーム</a><a href="/presentations/recommended_tools/">ツール</a><a href="/about.html">運営者</a>
+        <a href="/privacy-policy.html">プライバシー</a><a href="/contact.html">お問い合わせ</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <article class="container">
+      <div class="eyebrow"><span class="dot"></span><span>特集 · AIの速度制限</span></div>
+      <h1>AIの開発に上限を置く。<br><span class="accent">何で測り、誰が止めるのか</span></h1>
+      <p class="byline">公開日　2026年12月14日 ／ 更新日　2026年12月14日 ／ <a href="/about.html">awano27</a></p>
+      <p class="lede">2026年11月22日からの約2週間で、OpenAIとAnthropicが「AIの開発に上限を置く」案を相次いで公開しました。両社とも、学習を止めた、または遅らせた実例を挙げています。ただし、何で測るか、誰がルールを決めるかでは立場が分かれ、上限の数値はまだどこにも書かれていません。</p>
+      <div class="summary" role="note" aria-label="要点"><ul><li><strong>一致している点</strong>能力の閾値ごとに安全策を確かめ、満たせなければ先へ進まない。OpenAIとAnthropicはどちらも、この枠組みを自社の文書で支持しました。</li><li><strong>割れている点</strong>物差しとルールの作り手です。OpenAIは困惑度を軸に各社の共通基準を、Anthropicは損失だけでは足りないとして法律での義務づけを推しています。</li><li><strong>決まっていない点</strong>上限の数値はどの文書にもありません。公開された数値は各社の自己申告で、第三者の検証はまだありません。</li></ul></div>
+      <nav class="page-nav" aria-label="このページの項目"><a href="#timeline">時系列</a>　<a href="#positions">立場の対照表</a>　<a href="#metrics">3つの物差し</a>　<a href="#open">まだ決まっていないこと</a>　<a href="#practice">実務での読み方</a>　<a href="#followups">続報</a>　<a href="#background">前史</a>　<a href="#sources">出典と確認範囲</a>　<a href="#changelog">更新履歴</a>　<a href="#related">関連記事</a></nav>
+      <section id="timeline"><h2>時系列</h2>
+<ol class="timeline">
+<li class="event" data-date="2026-11-22"><div class="ev-meta"><time datetime="2026-11-22">2026年11月22日</time><span class="ev-actor">OpenAI</span><span class="badge official">当事者の発表</span></div>
+<h3>OpenAI、事前学習の内部数値を公開し「共通の上限」を提案</h3>
+<ul><li>チーフサイエンティストのJakub Pachocki氏が「Perplexity and Intelligence」を公開しました。</li><li>対数困惑度はGPT-3.5が約0.99、GPT-4が約0.91、現在は0.8未満です。数学で画期的な結果が出始めたのは約0.76。次の窓は約0.68〜0.7で、何が出るかは著者も「わからない」と書いています。</li><li>困惑度などに基づく共通の上限を置き、AIの振る舞いを理解・監視する力が具体的な到達点に達するまで越えない、と各社が約束する案です。上限の数値は書かれていません。</li><li>数値はすべて自己申告です。研究室のあいだでそのまま比べにくいことは、本文も認めています。</li></ul>
+<p class="ev-links">図解：<a class="slide-link" href="../day_slides/day_slide_2026_11_24.html">OpenAI、事前学習の内部数値を公開し、業界共通の上限を提案｜困惑度の論考</a></p>
+<p class="ev-links">出典：<a class="source-link" href="https://openai.com/index/perplexity-and-intelligence/" rel="noopener">OpenAI「Perplexity and Intelligence」</a></p></li>
+<li class="event" data-date="2026-11-30"><div class="ev-meta"><time datetime="2026-11-30">2026年11月30日</time><span class="ev-actor">Anthropic</span><span class="badge official">当事者の発表</span></div>
+<h3>Anthropic、次のモデルの事前学習を6週間以上延期。法律に「速度制限」を提案</h3>
+<ul><li>Dario Amodei CEOがエッセイ「We Must Pace the Frontier, Part 2」を公開しました。</li><li>次のモデルの事前学習を11月から1月へ、少なくとも6週間延期しました。重みを守る防御と、アラインメントの改善が主な理由です。</li><li>法律に入れるべき要素を5つ挙げています。リスク評価の義務、テストと監査、社員並みの権限を持つ評価者、完全な再帰的自己改善を防ぐ速度制限、最前線のペース管理です。</li><li>新モデルを次の能力向上に使えない待機期間は、法律案では当初60〜90日。自社では14日を実験として導入しました。社内システムのセキュリティ問題を18,000件超修正した、とも書いています。</li></ul>
+<p class="ev-links">図解：<a class="slide-link" href="../day_slides/day_slide_2026_11_30.html">Anthropic、次のモデルの事前学習を6週間以上延期｜Amodei氏がAI規制に「速度制限」を提案</a></p>
+<p class="ev-links">出典：<a class="source-link" href="https://darioamodei.com/post/we-must-pace-the-frontier-part-2" rel="noopener">Dario Amodei「We Must Pace the Frontier, Part 2」</a></p></li>
+<li class="event" data-date="2026-11-30"><div class="ev-meta"><time datetime="2026-11-30">2026年11月30日</time><span class="ev-note">（米国時間。日本時間では12月1日）</span><span class="ev-actor">OpenAI</span><span class="badge official">当事者の発表</span></div>
+<h3>OpenAI、超知能に上限を置く2原則を提案</h3>
+<ul><li>Sam Altman氏とGreg Brockman氏の連名で「People must remain in control of the future」を公開しました。</li><li>原則1は、超知能が人に比べてどこまで賢くなるかに、動いていく上限を置くこと。原則2は、能力の閾値を越えるたびに十分な安全策を示すことです。</li><li>物差しは、困惑度（「モデルのIQに最も近い近似」）とほかの評価の組み合わせです。上限の数値は書かれていません。</li><li>9月に、最も高性能なモデル群の学習と評価を一時停止し、安全とセキュリティの作業をした、と記載しています。商業と国家の競争は続けながら、共通基準で協力する立場です。</li></ul>
+<p class="ev-links">図解：<a class="slide-link" href="../day_slides/day_slide_2026_12_01.html">OpenAI、超知能に上限を置く2原則を提案｜制御を失うなら作らない</a></p>
+<p class="ev-links">出典：<a class="source-link" href="https://openai.com/index/people-must-remain-in-control-of-the-future/" rel="noopener">OpenAI「People must remain in control of the future」</a></p></li>
+<li class="event" data-date="2026-12-03"><div class="ev-meta"><time datetime="2026-12-03">2026年12月3日</time><span class="ev-actor">DeepSeek（報道）</span><span class="badge report">報道</span></div>
+<h3>報道：DeepSeek、最先端級モデルの重み公開に条件</h3>
+<ul><li>Reutersによると、4つのリスク分野（サイバー攻撃、化学・生物、人への有害な操作、制御喪失）のどれかで世界の最先端に並ぶモデルは、安全の余裕を社内文書で示せなければ公開ダウンロードしません。</li><li>リスクは3段階に分かれます。ダウンロード向けのモデルは、オンラインサービスの追加フィルターを外して試験します。</li><li>オープンウェイトの路線は続けるとしています。公式PDFは取得できておらず、本文は未確認です。</li></ul>
+<p class="ev-links">図解：<a class="slide-link" href="../day_slides/day_slide_2026_12_03.html">報道：DeepSeek、最先端級モデルの重み公開に条件｜安全の余裕を示せなければ公開しない</a></p>
+<p class="ev-links">出典：<a class="source-link" href="https://www.investing.com/news/economy-news/chinas-deepseek-sets-limits-on-opensource-models-as-global-ai-safety-fears-mount-5064966" rel="noopener">Reuters（Investing.com掲載）</a></p></li>
+<li class="event" data-date="2026-12-04"><div class="ev-meta"><time datetime="2026-12-04">2026年12月4日</time><span class="ev-note">（米国時間。日本時間では12月5日）</span><span class="ev-actor">Anthropic</span><span class="badge official">当事者の発表</span></div>
+<h3>Anthropic、損失曲線を公開し「損失だけでは速度制限にならない」と応答</h3>
+<ul><li>共同創業者で最高科学責任者のJared Kaplan氏が「Measuring model capabilities for pacing the frontier」を公開しました。</li><li>損失を上限の基準にする弱点を3つ挙げています。強化学習の伸びが映らない、見かけを操作しやすい、上限が各社を強化学習へ押しやる、の3点です。</li><li>例として、GPT-4oとo1の損失は約0.904、o3は0.902でほぼ同じですが、総合能力の指標AECIは127、142.5、149と伸びました。GPT-4.5は損失が約0.876でo3より低いのに、AECIは137です。</li><li>それでも損失は、総計算量よりはるかに良い指標だとしています。今年出したClaudeの多くは1e26 FLOPs未満で学習した、とも書いています。</li></ul>
+<p class="ev-links">図解：<a class="slide-link" href="../day_slides/day_slide_2026_12_05.html">Anthropic、AIの学習のでき具合を測る「損失」を公開。「損失だけではAIの速度制限にならない」とOpenAIに応答</a></p>
+<p class="ev-links">出典：<a class="source-link" href="https://www.anthropic.com/research/measuring-capabilities-pacing-frontier" rel="noopener">Anthropic「Measuring model capabilities for pacing the frontier」</a></p></li>
+</ol></section>
+      <section id="positions"><h2>立場の対照表</h2>
+<div class="compare" tabindex="0" role="region" aria-label="立場の対照表。狭い画面では左右にスクロールできます"><table><thead><tr><th scope="col">論点</th><th scope="col">OpenAI</th><th scope="col">Anthropic</th><th scope="col">DeepSeek（報道）</th></tr></thead><tbody>
+<tr><th scope="row">実際に止めた・遅らせたこと</th><td>9月に、最も高性能なモデル群の学習と評価を一時停止（11/30の記事に記載）</td><td>次のモデルの事前学習を、11月から1月へ6週間以上延期（11/30）</td><td>最先端級の重みは、安全の余裕を示せなければ公開しない</td></tr>
+<tr><th scope="row">何で測るか</th><td>困惑度（事前学習の損失）を軸に、ほかの評価と組み合わせる</td><td>損失だけでは不足。総合能力（ECI）、監視を逃れる力、AIがAI研究を速める度合いも追う</td><td>4つのリスク分野で、世界の最先端に並ぶかどうか</td></tr>
+<tr><th scope="row">誰がルールを決めるか</th><td>開発各社で共通の基準をつくる。競争は続けながら協力する</td><td>法律で最前線の企業に義務づける。政府や認可を受けた機関がテストする</td><td>自社の方針と、社内の倫理委員会</td></tr>
+<tr><th scope="row">上限の数値</th><td>記載なし</td><td>待機期間は法律案で60〜90日、自社の実験で14日。能力の閾値の数値は記載なし</td><td>3段階の区分。数値の閾値は未確認</td></tr>
+</tbody></table></div></section>
+      <section id="metrics"><h2>3つの物差し</h2>
+<div class="cards">
+<div class="metric"><h3>事前学習の損失（困惑度）</h3><dl><dt>測るもの</dt><dd>学習したての素のモデルが、文章をどれだけうまく予測できるか</dd><dt>長所</dt><dd>1つの数字で時系列に追える。Anthropicも「総計算量よりはるかに良い指標」と評価</dd><dt>弱点</dt><dd>研究室ごとにデータが違い、そのまま比べにくい。強化学習や推論時の工夫による伸びが映らない。下限がわからない</dd><dt>出どころ</dt><dd>OpenAIが提案（11/22）。弱点はOpenAI自身とAnthropic（12/04）が指摘</dd></dl></div>
+<div class="metric"><h3>学習の総計算量（FLOPs）</h3><dl><dt>測るもの</dt><dd>1回の学習に使った計算の総量</dd><dt>長所</dt><dd>計算資源は、AIの研究開発でおそらく最も重要な資源だとAnthropicも書いている</dd><dt>弱点</dt><dd>公開の議論では過大に見積もられがち。今年出したClaudeの多くは1e26 FLOPs未満で学習した</dd><dt>出どころ</dt><dd>Anthropic（12/04）が損失との比較で言及</dd></dl></div>
+<div class="metric"><h3>総合能力の指標（ECI）</h3><dl><dt>測るもの</dt><dd>複数の評価をまとめた総合点。Anthropicは社内版のAECIを使用</dd><dt>長所</dt><dd>強化学習による伸びも点数に出る。損失がほぼ同じGPT-4o、o1、o3で、127、142.5、149と差がついた</dd><dt>弱点</dt><dd>操作はできる（損失より手間はかかる）。AECIはClaudeを社内の最良設定、OpenAIを公開設定で測っており、条件がそろっていない</dd><dt>出どころ</dt><dd>Anthropic（12/04）</dd></dl></div>
+</div></section>
+      <section id="open"><h2>まだ決まっていないこと</h2>
+<ul><li>共通の上限の数値と、それを越えてよい条件</li><li>損失・計算量・総合能力のどれを物差しにするか</li><li>自主的な約束で足りるのか、法律で義務づけるのか</li><li>自己申告の数値を、誰が検証するのか</li><li>ほかの開発企業が、同じ枠組みに加わるか</li></ul></section>
+      <section id="practice"><h2>実務での読み方</h2>
+<ul><li>OpenAIもAnthropicも、次のモデルの時期を示していません。新モデルを前提にした計画は日付を決め打ちせず、今のモデルで回る形にしておきます。</li><li>新しいモデルを入れる前に、自社の仕事で「何ができれば合格か」を先に書いておきます。公開ベンチマークや各社の内部数値だけに頼らないためです。</li><li>DeepSeekの重みを自社で動かしているなら、次の最上位モデルがAPIだけの提供になる可能性も計画に入れておきます。</li></ul></section>
+      <section id="followups"><h2>続報</h2>
+<p class="note">当サイトのニュース一覧に載った関連報道です。見出しの紹介にとどめ、本文の内容はこのページでは確認していません。</p><ul><li><time datetime="2026-11-22">2026-11-22</time>　TechCrunch：<a class="followup-link" href="https://techcrunch.com/2026/11/22/openais-chief-scientist-has-thoughts-on-how-to-limit-ai-development/" rel="noopener">OpenAIの首席科学者、AI開発の速度制限に関する考えを発表</a></li><li><time datetime="2026-12-03">2026-12-03</time>　GIGAZINE：<a class="followup-link" href="https://gigazine.net/news/20261203-ai-is-a-national-emergency/" rel="noopener">バーニー・サンダース議員、AIを国家非常事態と宣言し一時停止を要求</a></li><li><time datetime="2026-12-09">2026-12-09</time>　The Verge：<a class="followup-link" href="https://www.theverge.com/policy/1052098/microsoft-president-brad-smith-ai-safety" rel="noopener">マイクロソフト、AIの制御喪失を警告し迅速な立法措置を要請</a></li><li><time datetime="2026-12-12">2026-12-12</time>　The Verge：<a class="followup-link" href="https://www.theverge.com/policy/1054194/elizabeth-warren-ai-jensen-huang" rel="noopener">ウォーレン上院議員、AI業界への規制強化を予告</a></li><li><time datetime="2026-12-12">2026-12-12</time>　TechCrunch：<a class="followup-link" href="https://techcrunch.com/2026/12/12/ex-openai-and-anthropic-safety-insiders-turn-to-lawmakers-to-rein-in-former-employers/" rel="noopener">OpenAIとAnthropicの元安全担当者、先端AI開発をめぐる立法を要請</a></li></ul></section>
+      <section id="background"><h2>前史</h2>
+<ul><li><time datetime="2026-06-06">2026-06-06</time>　<a class="slide-link" href="../day_slides/day_slide_2026_06_06.html">AIがAIを創る時代 — 再帰的自己改善（RSI）の最前線</a></li><li><time datetime="2026-08-08">2026-08-08</time>　<a class="slide-link" href="../day_slides/day_slide_2026_08_08.html">OpenAI Astra：初の「Critical」サイバー能力で一部開発を一時停止</a></li><li><time datetime="2026-09-27">2026-09-27</time>　<a class="slide-link" href="../day_slides/day_slide_2026_09_27.html">Gates、自己規制は足りない。連邦の法が要る。</a></li></ul></section>
+      <section id="sources"><h2>出典と確認範囲</h2>
+<p>確認日：2026年12月13日</p><p>OpenAIの2本、Amodei氏のエッセイ、Anthropicの記事は、2026年12月13日に本文を再取得し、このページの数字と固有名を照合しました。Reuters（Investing.com掲載）は再取得できず、12月3日のスライドの確認記録に基づいています。DeepSeekの公式PDFは未確認です。各社の数値はいずれも自己申告で、独立した検証ではありません。</p><ul><li><a class="source-link" href="https://openai.com/index/perplexity-and-intelligence/" rel="noopener">OpenAI「Perplexity and Intelligence」</a></li><li><a class="source-link" href="https://darioamodei.com/post/we-must-pace-the-frontier-part-2" rel="noopener">Dario Amodei「We Must Pace the Frontier, Part 2」</a></li><li><a class="source-link" href="https://openai.com/index/people-must-remain-in-control-of-the-future/" rel="noopener">OpenAI「People must remain in control of the future」</a></li><li><a class="source-link" href="https://www.investing.com/news/economy-news/chinas-deepseek-sets-limits-on-opensource-models-as-global-ai-safety-fears-mount-5064966" rel="noopener">Reuters（Investing.com掲載）</a></li><li><a class="source-link" href="https://www.anthropic.com/research/measuring-capabilities-pacing-frontier" rel="noopener">Anthropic「Measuring model capabilities for pacing the frontier」</a></li></ul></section>
+      <section id="changelog"><h2>更新履歴</h2>
+<ul><li><time datetime="2026-12-14">2026-12-14</time>　公開。11月22日〜12月4日の5件を収録。</li></ul></section>
+      <section id="related"><h2>関連記事</h2>
+<div class="related">
+          <a href="/presentations/topics.html?topic=pace"><span class="date">TOPIC</span>年表：開発ペース・規制の図解をたどる</a>
+          <a href="/presentations/hubs/ai-model-comparison-2026.html"><span class="date">HUB</span>主要モデルの比較ガイド</a>
+          <a href="/presentations/day_slides_index.html"><span class="date">ARCHIVE</span>日次スライド一覧</a>
+          <a href="/"><span class="date">LATEST</span>visionhub.jp トップ（日次AIニュース）</a>
+        </div></section>
+
+      <p style="color:var(--mute);font-size:12px;margin-top:48px;text-align:center">
+        最終更新：2026-12-14 ／ © 2026 awano27 — AI Intelligence Hub
+      </p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <span>© 2026 awano27 — AI Intelligence Hub — AIの最前線を5分で</span>
+      <span>
+        <a href="/about.html">About</a> ·
+        <a href="/privacy-policy.html">Privacy</a> ·
+        <a href="/contact.html">Contact</a> ·
+        <a href="https://github.com/awano27/ai-news-site">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>
