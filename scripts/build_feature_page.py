@@ -18,20 +18,15 @@ OG_IMAGE = f"{SITE}/assets/og/default.png"
 REQUIRED = (
     "slug", "eyebrow", "title", "h1", "description", "keywords", "published", "updated",
     "lede", "summary", "actors", "events", "axes", "metrics", "open_questions", "practice",
-    "followups", "followups_note", "background_slides", "verification", "changelog",
+    "followups", "followups_note", "background_slides", "verification", "changelog", "related",
 )
 EVENT_REQUIRED = ("date", "slide", "actor", "kind", "headline", "points", "sources")
 KIND_BADGE = {"official": "当事者の発表", "report": "報道"}
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-RELATED = (
-    ("TOPIC", "年表：開発ペース・規制の図解をたどる", "/presentations/topics.html?topic=pace"),
-    ("HUB", "主要モデルの比較ガイド", "/presentations/hubs/ai-model-comparison-2026.html"),
-    ("ARCHIVE", "日次スライド一覧", "/presentations/day_slides_index.html"),
-    ("LATEST", "visionhub.jp トップ（日次AIニュース）", "/"),
-)
-
 EXTRA_CSS = """
+    h1 .ph{display:inline-block}
+    .nav a{display:inline-block;white-space:nowrap}
     .summary{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:18px 24px;margin:0 0 28px}
     .summary ul{list-style:none;padding:0;margin:0}.summary li{margin:10px 0}
     .summary strong{display:block;color:var(--accent);font-size:14px}
@@ -126,6 +121,9 @@ def validate(page: dict, slides: dict) -> list[str]:
     for i, item in enumerate(page["changelog"]):
         date(f"changelog[{i}].date", item.get("date"))
     date("verification.checked_on", page["verification"].get("checked_on"))
+    for i, item in enumerate(page["related"]):
+        if not (item.get("tag") and item.get("text") and str(item.get("href", "")).startswith("/")):
+            errors.append(f"related[{i}]: needs tag, text and a site-relative href starting with '/'")
     return errors
 
 
@@ -136,6 +134,11 @@ def ja_date(iso: str) -> str:
 
 def e(text) -> str:
     return escape(str(text), quote=True)
+
+
+def phrases(text: str) -> str:
+    # A narrow screen then breaks a headline after 、 instead of stranding its last character.
+    return "".join(f'<span class="ph">{e(part)}</span>' for part in re.findall(r"[^、]+、?", text))
 
 
 def ext_link(label: str, url: str, cls: str) -> str:
@@ -228,9 +231,10 @@ def render_changelog(page, _slides):
     ) + "</ul>"
 
 
-def render_related(_page, _slides):
+def render_related(page, _slides):
     links = "".join(
-        f'\n          <a href="{e(href)}"><span class="date">{tag}</span>{e(text)}</a>' for tag, text, href in RELATED
+        f'\n          <a href="{e(r["href"])}"><span class="date">{e(r["tag"])}</span>{e(r["text"])}</a>'
+        for r in page["related"]
     )
     return f'<div class="related">{links}\n        </div>'
 
@@ -320,7 +324,7 @@ def render(page: dict, slides: dict) -> str:
   <main>
     <article class="container">
       <div class="eyebrow"><span class="dot"></span><span>{e(page["eyebrow"])}</span></div>
-      <h1>{e(page["h1"][0])}<br><span class="accent">{e(page["h1"][1])}</span></h1>
+      <h1>{phrases(page["h1"][0])}<br><span class="accent">{phrases(page["h1"][1])}</span></h1>
       <p class="byline">公開日　{ja_date(page["published"])} ／ 更新日　{ja_date(page["updated"])} ／ <a href="/about.html">awano27</a></p>
       <p class="lede">{e(page["lede"])}</p>
       <div class="summary" role="note" aria-label="要点"><ul>{summary}</ul></div>
