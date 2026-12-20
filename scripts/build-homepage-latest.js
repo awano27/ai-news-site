@@ -804,7 +804,7 @@ function main() {
       summary,
       sources: [
         {
-          name: 'AI Intelligence Hub',
+          name: 'VisionHub',
           url: slideUrl,
         },
       ],

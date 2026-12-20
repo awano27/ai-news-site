@@ -137,6 +137,26 @@ def test_homepage_layout_shows_identity_and_todays_slide_once():
     assert_home_layout((ROOT / "index.html").read_text(encoding="utf-8"))
 
 
+def test_homepage_uses_one_brand_and_matching_share_copy():
+    html = (ROOT / "index.html").read_text(encoding="utf-8")
+    page = BeautifulSoup(html, "html.parser")
+    assert "AI Intelligence Hub" not in html
+    title = page.title.get_text()
+    assert title == "VisionHub｜AIの発表を一次資料で確かめる、毎朝1枚の図解"
+
+    def meta(attr, key):
+        return page.select_one(f'meta[{attr}="{key}"]')["content"]
+
+    assert meta("property", "og:title") == meta("name", "twitter:title") == title
+    assert meta("property", "og:site_name") == "VisionHub"
+    description = meta("name", "description")
+    assert description.startswith("AIの新しい発表を毎朝1本選び、一次資料で確かめて")
+    assert meta("property", "og:description") == meta("name", "twitter:description") == description
+    assert json.loads(page.select_one('script[type="application/ld+json"]').string)["name"] == "VisionHub"
+    for selector in (".brand-text", ".hero-sitename", ".footer-brand span:last-child"):
+        assert page.select_one(selector).get_text(strip=True) == "VisionHub", selector
+
+
 def test_oct7_comparison_article_is_removed():
     article_path = "presentations/ai-news-comparison-2026-10-07.html"
     assert not (ROOT / article_path).exists()
