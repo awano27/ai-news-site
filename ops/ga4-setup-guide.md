@@ -16,7 +16,7 @@ https://analytics.google.com/ を開いてログイン（Search Console と同�
 
 - 左下の「**管理**」（歯車アイコン）→ **アカウント**列の「作成」→ **プロパティ**
 - アカウント名: `awano27` または任意
-- プロパティ名: `AI Intelligence Hub (visionhub.jp)`
+- プロパティ名: `VisionHub (visionhub.jp)`
 - タイムゾーン: **日本**
 - 通貨: **日本円 (JPY)**
 - ビジネス情報: 「ブログ/出版」「小規模」「リードの創出」などお好みで
