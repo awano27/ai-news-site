@@ -576,6 +576,14 @@ def test_primary_installs_lean_daily_dependencies():
     assert 'pip install -e .' not in install
 
 
+def test_pages_follows_the_ranking_build_because_its_bot_push_fires_no_deploy():
+    ranking = workflow('build-ranking-preview.yml')
+    pusher = str(ranking['jobs']['build']['steps'][-1])
+    assert 'git push' in pusher and 'secrets.' not in str(ranking)
+    followed = events(workflow('pages.yml'))['workflow_run']
+    assert ranking['name'] in followed['workflows'] and followed['branches'] == ['main']
+
+
 def test_pages_packaging_does_not_hide_cleanup_errors():
     assert '|| true' not in str(workflow('pages.yml'))
 
