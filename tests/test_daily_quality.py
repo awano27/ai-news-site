@@ -36,6 +36,16 @@ def test_quality_does_not_accept_generic_japanese_wrapper_or_chinese_only():
     assert is_japanese_summary('OpenAIが新しいモデルを公開しました。APIから利用できます。')
 
 
+def test_spliced_katakana_matches_published_glitches_but_not_glued_names():
+    from src.auto_collect.quality import spliced_katakana
+    for glitch in ('AIがチャットボットからアgentに進化した', '2026年最も好きなインストaller',
+                   'ナスdaqでIPOした', 'ニューラルインferenceアーキテクチャ'):
+        assert spliced_katakana(glitch), glitch
+    for clean in ('ツールyomiyasu-minを公開', 'エンジニアsnuri00氏が作成', 'マチ★アソビvol.31で発表',
+                  'OpenAIがiOSアプリを公開', 'マルチモーダルstealth frontier'):
+        assert not spliced_katakana(clean), clean
+
+
 def test_processor_marks_invalid_llm_english_response_as_fallback():
     class Provider:
         available=True

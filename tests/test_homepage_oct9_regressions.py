@@ -9,12 +9,12 @@ from tests.node_clock import fixed_node_clock
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def build(tmp_path, headlines):
+def build(tmp_path, headlines, slide='<title>独立スライド</title><h1>独立スライド</h1>'):
     scripts = tmp_path/'scripts'; scripts.mkdir()
     shutil.copy2(ROOT/'scripts/build-homepage-latest.js', scripts)
     shutil.copy2(ROOT/'index.html', tmp_path/'index.html')
     slides = tmp_path/'presentations/day_slides'; slides.mkdir(parents=True)
-    (slides/'day_slide_2026_10_09.html').write_text('<title>独立スライド</title><h1>独立スライド</h1>')
+    (slides/'day_slide_2026_10_09.html').write_text(slide)
     api = tmp_path/'public-pages/api/auto_daily_report'; api.mkdir(parents=True)
     (api/'latest.json').write_text(json.dumps({'date':'2026-10-09','headlines':headlines}))
     env = {**os.environ, 'NODE_OPTIONS': fixed_node_clock(tmp_path, '2026-10-09T03:00:00Z')}
@@ -27,7 +27,18 @@ def test_unknown_english_data_does_not_promise_nonexistent_japanese_report(tmp_p
     brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
     assert '日本語の要約は日次レポートで確認してください' not in brief
     assert '日本語要約は未作成' in brief
-    assert '影響対象は未確認' in brief
+    assert '誰に関係するか' not in brief and '影響対象は未確認' not in brief
+
+def test_reviewed_audience_still_renders_on_the_homepage(tmp_path):
+    html,_=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済みの内容です。','impact':'API利用者に関係する更新です。','score':70}])
+    brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
+    assert '<strong>誰に関係するか:</strong> API利用者に関係する更新です。' in brief
+
+def test_slide_site_suffix_is_not_shown_as_the_hero_title(tmp_path):
+    html,data=build(tmp_path,[],slide='<title>5つの制御を読む｜VisionHub</title><h1>5つの制御を読む</h1>')
+    hero=re.search(r'<h2 id="heroEdition"[^>]*>(.*?)</h2>',html,re.S).group(1)
+    assert hero == '5つの制御を読む'
+    assert data['highlight']['title'] == '5つの制御を読む'
 
 def test_news_selection_does_not_fabricate_slide_score_or_monthly_top10(tmp_path):
     html,data=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済み内容','impact':'利用者','score':70,'url':'https://example.com/story'}])

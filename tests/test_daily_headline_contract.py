@@ -53,6 +53,22 @@ def test_processor_retries_english_title_without_accepting_it_as_japanese():
     assert result["processing_status"]=="llm" and is_japanese(result["title"])
 
 
+def test_processor_retries_summary_with_english_spliced_into_katakana():
+    class Provider:
+        available=True
+        name="test"
+        def __init__(self): self.prompts=[]
+        def chat(self,prompt):
+            self.prompts.append(prompt)
+            word = "アgent" if len(self.prompts)==1 else "エージェント"
+            return json.dumps({"title_ja": "AIが進化した一年を振り返る",
+                               "summary": f"AIがチャットボットから{word}に進化した一年を振り返ります。", "score": 70})
+    provider=Provider()
+    result=LLMProcessor(provider)._process_one({"name":"The year AI evolved", "description":"public source", "source":"Official", "links":{"official":"https://example.com/a"}})
+    assert len(provider.prompts)==2
+    assert result["processing_status"]=="llm" and "エージェントに進化" in result["summary"]
+
+
 def test_processor_does_not_mark_repeated_english_headline_as_verified():
     class Provider:
         available=True

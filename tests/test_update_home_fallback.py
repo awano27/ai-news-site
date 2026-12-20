@@ -12,6 +12,7 @@ from scripts import update_home_fallback as subject
         ("<title>  &amp; 最新 AI <b>ニュース</b> | 2026-07-09 </title><h1>別題</h1>", "& 最新 AI ニュース"),
         ("<title>  </title><h1>  見出し &amp; 詳細 | 2026-07-09 </h1>", "見出し & 詳細"),
         ("<h1>日付なしの見出し</h1>", "日付なしの見出し"),
+        ("<title>5つの制御を読む｜VisionHub</title><h1>別題</h1>", "5つの制御を読む"),
         ("<title>" + "長" * 121 + "</title>", None),
         ("<title><span> </span></title><h1> </h1>", None),
     ],
