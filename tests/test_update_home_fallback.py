@@ -208,7 +208,6 @@ def test_main_writes_hero_twist_and_open_loop_from_slide(tmp_path, monkeypatch):
     index = tmp_path / "index.html"
     index.write_text(
         """<h1 id="heroIdentity">固定入口</h1>
-<p id="heroDescription">固定説明</p>
 <a id="heroNewsBtn" href="daily-news/">ニュース</a>
 <!-- fallback:latest-slide --><a id="heroTodayBtn" href="presentations/day_slides/day_slide_2026_08_12.html"><span id="heroTodayLabel">古いラベル</span></a><!-- fallback:end -->
 <a id="comparisonCard" href="presentations/ai_coding_agents_guide.html">比較</a>

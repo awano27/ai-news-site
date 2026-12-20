@@ -332,8 +332,6 @@ function preserveHomepageWithoutSlides() {
   html = replaceWeekGridWithEmptyState(html);
   html = replaceElementText(html, 'heroDate', '公開スライドなし');
   html = replaceElementText(html, 'todaySlideDate', '公開スライドなし');
-  html = replaceElementText(html, 'heroEdition', '公開スライドはまだありません');
-  html = replaceElementText(html, 'heroDescription', 'ニュースと過去のレポートを検索できます。');
   html = replaceElementText(html, 'heroTwist', '公開スライドはまだありません');
   html = replaceElementText(
     html,
@@ -438,8 +436,6 @@ function updateHomepage(data, slide, slideUrl) {
   html = replaceElementText(html, 'sitrepAction', '出典と確認条件をスライドで確認。', 'slide reading guide', false);
   html = replaceHrefById(html, 'heroTodayBtn', slideUrl, 'hero today CTA', false);
   html = replaceElementText(html, 'heroTodayLabel', heroTodayLabel(slideDate), 'hero today label', false);
-  html = replaceElementText(html, 'heroEdition', heroTitle || heroTwist);
-  html = replaceElementText(html, 'heroDescription', heroWhy);
   html = replaceElementText(html, 'heroTwist', heroTwist, 'hero twist', false);
   html = replaceElementText(html, 'heroWhy', heroWhy, 'hero explanation', false);
 

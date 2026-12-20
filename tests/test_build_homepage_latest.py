@@ -106,11 +106,31 @@ def assert_comparison_promo_removed(html):
     assert page.select_one(".news-comparison-feature") is None
     assert page.select_one("#news-comparison-title") is None
     assert "news-comparison-card" not in html
-    assert page.select_one("#featured-reports").find_next_sibling().get("id") == "daily-briefing"
 
 
 def test_comparison_promo_is_removed_without_an_empty_section():
     assert_comparison_promo_removed((ROOT / "index.html").read_text(encoding="utf-8"))
+
+
+HERO_IDENTITY = "AIの発表を、一次資料で確かめて毎朝1枚に。"
+
+
+def assert_home_layout(html):
+    """One screen says what the site is and shows today's slide once."""
+    page = BeautifulSoup(html, "html.parser")
+    headings = page.find_all("h1")
+    assert [h.get("id") for h in headings] == ["heroIdentity"]
+    assert headings[0].get_text(strip=True) == HERO_IDENTITY
+    hero = page.select_one("main#main > section.hero")
+    for elem_id in ("heroTwist", "heroWhy", "todaySlideDate", "heroSlideBtn"):
+        found = page.select("#" + elem_id)
+        assert len(found) == 1 and hero in found[0].parents, elem_id
+    for removed in ("featured-reports", "ranking", "categories", "heroEdition", "heroDescription"):
+        assert page.select_one("#" + removed) is None, removed
+
+
+def test_homepage_layout_shows_identity_and_todays_slide_once():
+    assert_home_layout((ROOT / "index.html").read_text(encoding="utf-8"))
 
 
 def test_oct7_comparison_article_is_removed():
@@ -152,8 +172,7 @@ def assert_entry_contract(html):
     assert "articles/claim-evidence-design.html" not in html
     assert_archive_at_page_end(html)
     page = Homepage(html)
-    assert [a.get("id") for t, a in page.elements if t == "h1"] == ["heroIdentity"]
-    assert page.by_id("heroDescription")[0] == "p"
+    assert_home_layout(html)
     for elem_id, destination in {
         "heroNewsBtn": "daily-news/",
         "comparisonCard": "presentations/ai_coding_agents_guide.html",
@@ -338,7 +357,7 @@ def test_daily_briefing_independent_dates_and_regeneration(tmp_path):
         assert '何が変わったか:' in fragment and '誰に関係するか:' in fragment
         assert '&lt;script&gt;' in fragment and '<script>' not in fragment
         assert f'id="dailyReportDate">{date}' in html
-        assert 'id="todaySlideDate" class="main-card-date">2026-10-06' in html
+        assert re.search(r'id="todaySlideDate"[^>]*>2026-10-06<', html)
     api.write_text('{}')
     subprocess.run([shutil.which("node"), str(script)], check=True, capture_output=True)
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
