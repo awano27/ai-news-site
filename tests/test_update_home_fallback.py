@@ -160,6 +160,14 @@ def test_titles_from_index_prefers_feat_title():
     assert titles["2026-08-13"] == "日付じゃない"
 
 
+def test_titles_from_index_reads_slide_title_with_nested_nowrap_spans():
+    html = (
+        '<a class="slide-card" href="day_slides/day_slide_2026_12_16.html"><span class="slide-date">12/16</span>'
+        '<span class="slide-title"><span class="nowrap">Google、</span><span class="nowrap">AI判定モデルを公開</span></span></a>'
+    )
+    assert subject.titles_from_index(html)["2026-12-16"] == "Google、AI判定モデルを公開"
+
+
 def test_week_cards_link_only_days_with_titles():
     html = subject.week_cards_html(
         newest=date(2026, 8, 14),
