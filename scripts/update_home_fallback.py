@@ -32,7 +32,7 @@ FEAT_TITLE_RE = re.compile(
 )
 SLIDE_TITLE_RE = re.compile(
     r'href="(?:\.\./)?day_slides/day_slide_(\d{4})_(\d{2})_(\d{2})\.html"[^>]*>'
-    r'(?:(?!</a>).)*?<span class="slide-title">(.*?)</span>',
+    r'(?:(?!</a>).)*?<span class="slide-title">((?:(?!</a>).)*?)</span>\s*</a>',
     re.S,
 )
 MAX_TITLE_LENGTH = 120
