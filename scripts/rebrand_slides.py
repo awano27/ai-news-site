@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Rename the retired "AI Intelligence Hub" brand to VisionHub. Idempotent.
 
-With no arguments it rewrites every day slide page, dated or variant. Pass file paths to
-rewrite other pages the same way. Files are written only when they change,
-byte for byte otherwise (line endings and any BOM are kept).
+With no arguments it rewrites every day slide page, dated or variant. Pass
+file paths to rewrite other pages the same way. Files are written only when
+they change, byte for byte otherwise (line endings and any BOM are kept).
 """
 from __future__ import annotations
 
@@ -13,14 +13,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SLIDES = ROOT / "presentations" / "day_slides"
-OLD, NEW = "AI Intelligence Hub", "VisionHub"
-# A few pages named both brands side by side; a plain rename would print
-# "VisionHub / VisionHub".
-PAIR_RE = re.compile(rf"{NEW}\s*/\s*{OLD}|{OLD}\s*/\s*{NEW}")
+
+# Applied in order. The specific forms come first so the plain rename at the
+# end never produces a doubled name such as "VisionHub / VisionHub".
+RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Both brands side by side: keep the VisionHub token in its own casing.
+    (re.compile(r"(VisionHub)\s*/\s*AI Intelligence Hub|AI Intelligence Hub\s*/\s*(VisionHub)", re.I),
+     r"\1\2"),
+    # Old name as the tagline under a VisionHub wordmark.
+    (re.compile(r"(VisionHub)(<(small|span)>)AI Intelligence Hub(</\3>)", re.I),
+     r"\1\2DAILY AI INSIGHTS\4"),
+    (re.compile(r"<b>AI</b>\s*Intelligence Hub"), "<b>VisionHub</b>"),
+    (re.compile(r"(<em>VisionHub</em>)\s*·\s*Intelligence Hub"), r"\1"),
+    (re.compile(r"AI Intelligence Hub"), "VisionHub"),
+    (re.compile(r"AI INTELLIGENCE HUB"), "VISIONHUB"),
+    # Header wordmark next to an "AI" logo mark.
+    (re.compile(r"(>AI</span>\s*(?:<span\b[^>]*>)?)(?:INTELLIGENCE HUB|Intelligence Hub)"),
+     r"\1VisionHub"),
+)
 
 
 def rebrand(text: str) -> str:
-    return PAIR_RE.sub(NEW, text).replace(OLD, NEW)
+    for pattern, replacement in RULES:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def rebrand_file(path: Path) -> bool:

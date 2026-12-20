@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from scripts import rebrand_slides
 
 SLIDE = (
@@ -36,6 +38,23 @@ def test_rebrands_every_slide_page_once_and_reruns_as_no_op(tmp_path: Path, monk
     assert rebrand_slides.main([]) == 0
     assert slide.read_bytes() == first
     assert "[rebrand_slides] 2 files, 0 changed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ('<span class="brand-mark">AI</span><span>INTELLIGENCE HUB</span>',
+     '<span class="brand-mark">AI</span><span>VisionHub</span>'),
+    ('<span class="ntt-brand-mark">AI</span>\n  <span class="ntt-brand-text">INTELLIGENCE HUB<small>DAILY AI INSIGHTS</small>',
+     '<span class="ntt-brand-mark">AI</span>\n  <span class="ntt-brand-text">VisionHub<small>DAILY AI INSIGHTS</small>'),
+    ('VISIONHUB<span>AI INTELLIGENCE HUB</span>', "VISIONHUB<span>DAILY AI INSIGHTS</span>"),
+    ('VisionHub<small>AI INTELLIGENCE HUB</small>', "VisionHub<small>DAILY AI INSIGHTS</small>"),
+    ("<span>AI INTELLIGENCE HUB / VISIONHUB<br>", "<span>VISIONHUB<br>"),
+    ("<b>AI</b> Intelligence Hub <span>/ Daily News</span>", "<b>VisionHub</b> <span>/ Daily News</span>"),
+    ("<em>VisionHub</em> · Intelligence Hub</div>", "<em>VisionHub</em></div>"),
+    ("AI INTELLIGENCE HUB · DAILY SLIDE", "VISIONHUB · DAILY SLIDE"),
+])
+def test_header_and_tagline_forms_become_a_single_visionhub(before: str, after: str) -> None:
+    assert rebrand_slides.rebrand(before) == after
+    assert rebrand_slides.rebrand(after) == after
 
 
 def test_explicit_paths_rebrand_other_pages(tmp_path: Path) -> None:
