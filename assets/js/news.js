@@ -1,5 +1,5 @@
 /*
- * news.js — AI Intelligence Hub
+ * news.js — VisionHub
  * ------------------------------------------------------------
  * Purpose:
  *   Progressively enhances existing news / archive pages by

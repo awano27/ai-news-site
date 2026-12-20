@@ -243,7 +243,7 @@ def recent(date: str, text: str) -> str:
     return llms_line(f"Recent day slide {date}", date, text)
 
 
-LLMS_HEAD = "# AI Intelligence Hub\n\n## Docs\n\n- [Home](https://visionhub.jp/): トップページ\n"
+LLMS_HEAD = "# VisionHub\n\n## Docs\n\n- [Home](https://visionhub.jp/): トップページ\n"
 LLMS_TAIL = "- [Day slides index](https://visionhub.jp/presentations/day_slides_index.html): 日次スライド一覧\n"
 LLMS_BEFORE = (
     LLMS_HEAD + today("2026-09-29", "九月二十九日の旧テキスト") + recent("2026-09-28", "九月二十八日号") + LLMS_TAIL
