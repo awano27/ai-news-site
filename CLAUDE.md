@@ -9,7 +9,7 @@ ai-news-site (visionhub.jp) — AIニュースの自動収集・日次レポー�
 - 日次レポートと daily-news/ は JST 05:53 に GitHub Actions の公開モデルで基本版を生成。08:00 の Windows タスク `visionhub-daily-news-override` が Ollama とローカルの X ブックマーク等で拡張版を生成する。時刻は起動予定で、公開確認は別途必要
 - 拡張版は当日基本版の全 URL を保持して新規記事を追加する。当日の拡張版が先に完成した場合、遅れた基本版は生成を省略する。運用は [日次公開手順](docs/daily-update-reliability.md) を参照
 - レポートアーカイブ: `presentations/daily_reports/index.json`（html_report 実行時に自動再生成）
-- トップ #categories: `news/latest.json` の sections ← build-homepage-latest.js が auto_daily_report/latest.json から生成
+- `news/latest.json` の sections ← build-homepage-latest.js が auto_daily_report/latest.json から生成（トップのカテゴリ欄・ランキング欄は 2026-12-20 に廃止、JSON は残す）
 - AI Ranking ページ: `build-ranking-preview.yml` が 08:30 JST に日次自動更新
 - CI ガード: `freshness-guard.yml`（最新スライドの index/sitemap 伝播監視 + daily-news の X 欠落を2日連続で検知＝`check_x_freshness.py`）、mojibake-guard、pages-heal
 
@@ -20,7 +20,7 @@ ai-news-site (visionhub.jp) — AIニュースの自動収集・日次レポー�
 1. **最新の `presentations/day_slides/day_slide_*.html` をテンプレに**、`--accent` 1色のみ変更して新規作成
    - `h1` = 今日の twist（標語禁止。「今日のAIを5分で」や名詞句の説明は置かない）
    - `meta name="description"` = 開ループ1文（理由・仕組みは書かない）
-   - `p.lead` = 回収（仕組み・だから何）。トップの h1（#heroIdentity）はサイトの価値説明として固定。ヒーローの主 CTA は今日の日次スライド（#heroTodayBtn、fallback marker 内。ラベル #heroTodayLabel は日次スクリプトが判定し、最新スライドが当日なら「今日のスライドを読む」、未出荷なら「最新のスライドを読む」）。ニュース入口（#heroNewsBtn）は副 CTA。設計記事の入口はカード 03（#implementationCard）と About とフッターに置き、ヒーローには出さない。スライド h1 はヒーロー内「今日の1枚」ブロックの h3#heroTwist、説明は #heroWhy へ反映する（#featured-reports は廃止）。サイト名は VisionHub としてヘッダーに残す
+   - `p.lead` = 回収（仕組み・だから何）。トップの h1（#heroIdentity）はサイトの価値説明として固定。ヒーローの主 CTA は今日の日次スライド（#heroTodayBtn、fallback marker 内。ラベル #heroTodayLabel は日次スクリプトが判定し、最新スライドが当日なら「今日のスライドを読む」、未出荷なら「最新のスライドを読む」）。ニュース入口（#heroNewsBtn）は副 CTA。設計記事の入口はトップに置かない。スライド h1 はヒーロー内「今日の1枚」ブロックの h3#heroTwist、説明は #heroWhy へ反映する（#featured-reports は廃止）。サイト名は VisionHub としてヘッダーに残す
 2. 更新は実質 **3ファイルのみ**:
    - `presentations/day_slides/day_slide_2026_MM_DD.html`（新規）
    - `presentations/day_slides_index.html`（月の件数 +1、リスト先頭に `<li>`。feat-title は**短い正式タイトルのみ**——本文貼付禁止）
