@@ -5,6 +5,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from tests.node_clock import fixed_node_clock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,8 +36,9 @@ def test_reviewed_audience_still_renders_on_the_homepage(tmp_path):
     brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
     assert '<strong>誰に関係するか:</strong> API利用者に関係する更新です。' in brief
 
-def test_slide_site_suffix_is_not_shown_as_the_hero_title(tmp_path):
-    html,data=build(tmp_path,[],slide='<title>5つの制御を読む｜VisionHub</title><h1>5つの制御を読む</h1>')
+@pytest.mark.parametrize('suffix',['｜VisionHub','｜VisionHub 2026.11.19'])
+def test_slide_site_suffix_is_not_shown_as_the_hero_title(tmp_path,suffix):
+    html,data=build(tmp_path,[],slide=f'<title>5つの制御を読む{suffix}</title><h1>5つの制御を読む</h1>')
     hero=re.search(r'<h2 id="heroEdition"[^>]*>(.*?)</h2>',html,re.S).group(1)
     assert hero == '5つの制御を読む'
     assert data['highlight']['title'] == '5つの制御を読む'

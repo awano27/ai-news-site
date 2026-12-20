@@ -50,3 +50,6 @@ def test_python_generator_does_not_cross_anchor_boundaries():
     titles = fallback.titles_from_index(html)
     assert 'HydraFusion' in titles['2026-10-01']
     assert 'Sol' in titles['2026-09-30']
+    import re
+    listed = set(re.findall(r'day_slide_(\d{4})_(\d{2})_(\d{2})\.html"[^>]*>(?:(?!</a>).)*?class="slide-title"', html, re.S))
+    assert listed and {'-'.join(day) for day in listed} <= set(titles)
