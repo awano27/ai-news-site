@@ -78,7 +78,7 @@ function extractTitle(html, date) {
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   const raw = titleMatch ? titleMatch[1].trim() : `AI Daily Briefing ${date}`;
   return decodeEntities(raw)
-    .replace(/(?:\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2})?\s*[｜|·]\s*VisionHub(?:\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2})?\s*$/i, '')
+    .replace(/(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*[｜|·]\s*VisionHub(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*$/i, '')
     .replace(/\s*\|\s*\d{4}-\d{2}-\d{2}\s*·\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*[-|]\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*\|\s*Day Slide\s*\d{4}-\d{2}-\d{2}\s*$/i, '')

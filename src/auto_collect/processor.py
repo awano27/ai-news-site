@@ -502,7 +502,7 @@ class LLMProcessor:
         if (isinstance(parsed, dict) and isinstance(parsed.get("title_ja"), str)
                 and parsed["title_ja"].strip() and is_japanese(parsed["title_ja"])
                 and is_japanese_summary(parsed.get("summary"))
-                and not any(spliced_katakana(parsed.get(key)) for key in ("title_ja", "tldr", "summary"))):
+                and not any(spliced_katakana(parsed.get(key)) for key in ("title_ja", "tldr", "summary", "impact_ja"))):
             return parsed
         return None
 
