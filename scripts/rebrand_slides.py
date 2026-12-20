@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rename the retired "AI Intelligence Hub" brand to VisionHub. Idempotent.
 
-With no arguments it rewrites every dated day slide. Pass file paths to
+With no arguments it rewrites every day slide page, dated or variant. Pass file paths to
 rewrite other pages the same way. Files are written only when they change,
 byte for byte otherwise (line endings and any BOM are kept).
 """
@@ -34,7 +34,7 @@ def rebrand_file(path: Path) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
-    paths = [Path(arg) for arg in args] or sorted(SLIDES.glob("day_slide_????_??_??.html"))
+    paths = [Path(arg) for arg in args] or sorted(SLIDES.glob("day_slide_*.html"))
     changed = sum(rebrand_file(path) for path in paths)
     print(f"[rebrand_slides] {len(paths)} files, {changed} changed")
     return 0

@@ -11,11 +11,13 @@ SLIDE = (
 )
 
 
-def test_rebrands_every_dated_slide_once_and_reruns_as_no_op(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_rebrands_every_slide_page_once_and_reruns_as_no_op(tmp_path: Path, monkeypatch, capsys) -> None:
     slide = tmp_path / "day_slide_2026_08_07.html"
     slide.write_bytes(SLIDE.encode("utf-8"))
-    undated = tmp_path / "day_slides_notes.html"
-    undated.write_bytes("AI Intelligence Hub".encode("utf-8"))
+    variant = tmp_path / "day_slide_2025_09_14_simple.html"
+    variant.write_bytes("© 2025 AI Intelligence Hub".encode("utf-8"))
+    unrelated = tmp_path / "day_slides_notes.html"
+    unrelated.write_bytes("AI Intelligence Hub".encode("utf-8"))
     monkeypatch.setattr(rebrand_slides, "SLIDES", tmp_path)
 
     assert rebrand_slides.main([]) == 0
@@ -27,12 +29,13 @@ def test_rebrands_every_dated_slide_once_and_reruns_as_no_op(tmp_path: Path, mon
     assert '"name": "VisionHub"' in text
     assert "Day Slide — VisionHub 系フォーマット" in text
     assert "<p>VisionHub · About</p>" in text
-    assert undated.read_bytes() == b"AI Intelligence Hub"
-    assert "[rebrand_slides] 1 files, 1 changed" in capsys.readouterr().out
+    assert variant.read_bytes() == "© 2025 VisionHub".encode("utf-8")
+    assert unrelated.read_bytes() == b"AI Intelligence Hub"
+    assert "[rebrand_slides] 2 files, 2 changed" in capsys.readouterr().out
 
     assert rebrand_slides.main([]) == 0
     assert slide.read_bytes() == first
-    assert "[rebrand_slides] 1 files, 0 changed" in capsys.readouterr().out
+    assert "[rebrand_slides] 2 files, 0 changed" in capsys.readouterr().out
 
 
 def test_explicit_paths_rebrand_other_pages(tmp_path: Path) -> None:
