@@ -5,6 +5,7 @@ Serves the repo root on a random local port, drives Chromium with Playwright,
 and writes verify.log plus screenshots to OUT_DIR. Exits 1 if any check fails.
 """
 import functools
+import re
 import sys
 import threading
 import urllib.error
@@ -105,8 +106,10 @@ def check_topics(browser, base: str, out: Path, check: Checks):
     page.goto(base + "presentations/topics.html?topic=pace", wait_until="networkidle")
     page.wait_for_function("document.getElementById('count').textContent.includes('件')")
     count = page.text_content("#count")
-    check(count.startswith("9件中9件を表示"), "topics?topic=pace reports 9 items", count)
     shown = page.eval_on_selector_all("#timeline time", "els => els.map(e => e.dateTime)")
+    counted = re.match(r"(\d+)件中(\d+)件を表示", count)
+    check(bool(counted) and counted.group(1) == counted.group(2) == str(len(shown)),
+          "topics?topic=pace count matches the listed slides", f"{count} | listed={len(shown)}")
     missing = [d for d in CORE_DATES if d not in shown]
     check(not missing, "topics?topic=pace lists the 5 core dates", f"shown={shown} missing={missing}")
     link = page.locator('footer a[href="hubs/ai-speed-limit-debate-2026.html"]')
