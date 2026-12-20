@@ -131,6 +131,21 @@ def assert_home_layout(html):
     assert "影響対象は未確認" not in html
     titles = [page.select_one("#heroTwist")] + page.select("#weekGrid .week-title")
     assert not [t.get_text() for t in titles if BRAND_SUFFIX.search(t.get_text(strip=True))]
+    main = page.find("main", id="main")
+    order = [el.get("id") or el.get("class")[-1] for el in main.find_all(["section", "aside"], recursive=False)]
+    assert order == ["hero", "sitrep", "this-week", "subscribe", "daily-briefing",
+                     "home-search", "home-guides", "resources", "archive"]
+    subscribe = main.find("section", id="subscribe", recursive=False)
+    assert subscribe.get("aria-labelledby") == "subscribeHeading" and subscribe.find(id="subscribeHeading")
+    readers = subscribe.find_all("a")
+    assert "feed.xml" in [a.get("href") for a in readers]
+    assert all(a.get("data-cta") for a in readers)
+    for link in readers:
+        if link["href"].startswith("http"):
+            assert link.get("target") == "_blank" and "noopener" in link.get("rel", [])
+    assert hero.select_one('a[href="#subscribe"][data-cta="hero-subscribe"]') is not None
+    ids = {element["id"] for element in page.select("[id]")}
+    assert [a["href"] for a in page.select('a[href^="#"]') if a["href"][1:] not in ids] == []
 
 
 def test_homepage_layout_shows_identity_and_todays_slide_once():
