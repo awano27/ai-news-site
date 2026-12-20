@@ -31,7 +31,7 @@ OUT_DIR = ROOT / "presentations" / "digests"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 BASE_URL = "https://visionhub.jp"
-SITE_NAME = "AI Intelligence Hub"
+SITE_NAME = "VisionHub"
 # Surface the full month: each daily slide contributes one curated topic, so a
 # low cap silently drops most of the month. Keep it generous but bounded.
 TOP_N_PER_CATEGORY = 24
@@ -301,7 +301,7 @@ def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict
 <body>
   <header class="site-header">
     <div class="container header-row">
-      <a class="brand" href="/"><span class="brand-mark">AI</span><span>INTELLIGENCE HUB</span></a>
+      <a class="brand" href="/"><span class="brand-mark">AI</span><span>VisionHub</span></a>
       <nav class="nav" aria-label="グローバル">
         <a href="/">ホーム</a><a href="/about.html">運営者</a>
         <a href="/privacy-policy.html">プライバシー</a><a href="/contact.html">お問い合わせ</a>

@@ -74,7 +74,7 @@ index.html / Hub / スライドに貼り付けできる、**404 リスクゼロ*
 ```html
 <footer class="site-footer">
   <div class="container footer-row">
-    <span>© 2026 awano27 — AI Intelligence Hub — AIの最前線を5分で</span>
+    <span>© 2026 awano27 — VisionHub — AIの最前線を5分で</span>
     <span>
       <a href="/about.html">About</a> ·
       <a href="/privacy-policy.html">Privacy</a> ·

@@ -23,7 +23,7 @@ from pathlib import Path
 from inject._framework import ROOT, Injector, iter_targets
 
 BASE_URL = "https://visionhub.jp"
-SITE_NAME = "AI Intelligence Hub"
+SITE_NAME = "VisionHub"
 
 PUBLISHER = {
     "@type": "Organization",

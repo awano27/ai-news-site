@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SLIDES = ROOT / "presentations" / "day_slides"
 ORG = {
     "@type": "Organization",
-    "name": "AI Intelligence Hub",
+    "name": "VisionHub",
     "url": "https://visionhub.jp/",
 }
 ARTICLE_TYPES = {"PresentationDigitalDocument", "NewsArticle"}
