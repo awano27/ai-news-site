@@ -78,6 +78,7 @@ function extractTitle(html, date) {
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   const raw = titleMatch ? titleMatch[1].trim() : `AI Daily Briefing ${date}`;
   return decodeEntities(raw)
+    .replace(/(?:\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2})?\s*[｜|·]\s*VisionHub(?:\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2})?\s*$/i, '')
     .replace(/\s*\|\s*\d{4}-\d{2}-\d{2}\s*·\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*[-|]\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*\|\s*Day Slide\s*\d{4}-\d{2}-\d{2}\s*$/i, '')
@@ -825,9 +826,9 @@ function updateDailyBriefing() {
     ? `presentations/daily_reports/auto_daily_report_${date.replace(/-/g, '_')}.html` : 'presentations/auto_daily_report.html';
   const content = date && items.length ? items.map(item => {
     const change = [item.tldr, item.summary].find(japanese) || '日本語要約は未作成です。原文の出典をご確認ください。';
-    const impact = japanese(item.impact) ? item.impact : '影響対象は未確認です。';
+    const audience = japanese(item.impact) ? `<p><strong>誰に関係するか:</strong> ${escapeHtml(short(item.impact))}</p>` : '';
     const sourceLink = /^https?:\/\//i.test(item.url || '') ? ` <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">出典を読む →</a>` : '';
-    return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p><p><strong>誰に関係するか:</strong> ${escapeHtml(short(impact))}</p>${sourceLink}</li>`;
+    return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p>${audience}${sourceLink}</li>`;
   }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
   const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';

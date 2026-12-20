@@ -16,6 +16,10 @@ from html import escape, unescape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.build_feed import SITE_TAIL_RE  # noqa: E402
+
 INDEX = ROOT / "index.html"
 SLIDES = ROOT / "presentations" / "day_slides"
 SLIDES_INDEX = ROOT / "presentations" / "day_slides_index.html"
@@ -64,7 +68,8 @@ def extract_slide_title(slide_html: str) -> str | None:
         match = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", slide_html, re.I | re.S)
         if not match:
             continue
-        text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", _plain_text(match.group(1))).strip()
+        text = SITE_TAIL_RE.sub("", _plain_text(match.group(1)))
+        text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", text).strip()
         if text and len(text) <= MAX_TITLE_LENGTH:
             return text
     return None
