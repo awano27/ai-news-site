@@ -16,15 +16,6 @@ const DAILY_LATEST_JSON = path.join(ROOT, 'public-pages', 'news', 'daily_latest.
 
 const WEEKDAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const EDITION_LABELS = new Map([['basic', '基本版'], ['extended', '拡張版']]);
-const CATEGORY_LABELS = {
-  business: 'BUSINESS · ビジネス',
-  tools: 'TOOLS · ツール',
-  company: 'COMPANY · 企業動向',
-  sns: 'SNS · 注目の投稿',
-  posts: 'POSTS · 解説',
-  research: 'RESEARCH · 研究',
-  tech: 'TECH · 技術',
-};
 
 // Source reviewed on 2026-10-18: this article covers an outdoor event, not AI.
 // Exclude only this URL from homepage promotion; retain the source archives.
@@ -217,10 +208,6 @@ function escapeHtml(value) {
   }[c]));
 }
 
-function clamp(n, lo, hi) {
-  return Math.max(lo, Math.min(hi, n));
-}
-
 function dateLabel(date) {
   // Use UTC noon for the calendar date so weekday is stable on UTC CI runners.
   // (JST midnight is still the previous UTC day, so getDay() on a UTC host was off-by-one.)
@@ -257,95 +244,9 @@ function sourceFromItem(item) {
   return {};
 }
 
-function sourceName(item) {
-  const src = sourceFromItem(item);
-  return src.name || 'AI Intelligence Hub';
-}
-
 function sourceUrl(item, fallback = '#') {
   const src = sourceFromItem(item);
   return src.url || fallback;
-}
-
-function scoreOf(item) {
-  return clamp(Number(item && item.stars) || 0, 0, 5);
-}
-
-function collectRankingItems(data, slideUrl) {
-  const pool = [];
-  const sections = data && data.sections ? data.sections : {};
-  for (const [category, items] of Object.entries(sections)) {
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      if (!item || !item.title) continue;
-      pool.push({
-        title: item.title,
-        category: item.category || category,
-        stars: item.stars || 0,
-        source: sourceName(item),
-        url: sourceUrl(item),
-      });
-    }
-  }
-
-  return pool
-    .sort((a, b) => scoreOf(b) - scoreOf(a))
-    .slice(0, 3);
-}
-
-function rankingCardHtml(item, index) {
-  const href = escapeHtml(item.url || '#');
-  const rel = href.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
-  const category = escapeHtml(item.category || 'NEWS');
-  const title = escapeHtml(item.title || 'ニュース一覧を開く');
-  const source = escapeHtml(item.source || 'AI Intelligence Hub');
-  return [
-    `          <a class="ranking-card" href="${href}"${rel} aria-label="${title}">`,
-
-    '            <div class="rc-body">',
-    `              <span class="rc-tag">${category}</span>`,
-    `              <h3 class="rc-title">${title}</h3>`,
-    `              <span class="rc-source">${source}</span>`,
-    '            </div>',
-    '          </a>',
-  ].join('\n');
-}
-
-function collectCategoryItems(data, excludeUrls) {
-  const sections = data && data.sections ? data.sections : {};
-  const preferred = ['tech', 'research', 'tools', 'business', 'company', 'sns', 'posts'];
-  const keys = preferred.concat(Object.keys(sections).filter((k) => !preferred.includes(k)));
-  const blocked = new Set((excludeUrls || []).filter(Boolean));
-  const seen = new Set();
-  const items = [];
-  for (const key of keys) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const list = sections[key];
-    if (!Array.isArray(list) || !list.length) continue;
-    const item = list.find((x) => x && x.title && !blocked.has(sourceUrl(x)));
-    if (!item) continue;
-    items.push({
-      label: CATEGORY_LABELS[key] || key.toUpperCase(),
-      title: item.title,
-      source: sourceName(item),
-      url: sourceUrl(item),
-    });
-    if (items.length >= 4) break;
-  }
-  return items;
-}
-
-function categoryCardHtml(item) {
-  const href = escapeHtml(item.url || '#');
-  const rel = href.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
-  return [
-    `          <a class="cat-card" href="${href}"${rel}>`,
-    `            <div class="cat-label">${escapeHtml(item.label)}</div>`,
-    `            <div class="cat-title">${escapeHtml(item.title)}</div>`,
-    `            <div class="cat-source"><span>${escapeHtml(item.source)}</span><span class="arr">→</span></div>`,
-    '          </a>',
-  ].join('\n');
 }
 
 function replaceFirst(html, pattern, replacement, label) {
@@ -443,16 +344,6 @@ function preserveHomepageWithoutSlides() {
   console.warn('[build-homepage-latest] no slide fallback written to index.html');
 }
 
-function replaceGrid(html, id, replacement) {
-  const start = html.indexOf(`<div id="${id}"`);
-  if (start === -1) throw new Error(`Missing #${id} in index.html`);
-  const lineStart = html.lastIndexOf('\n', start) + 1;
-  const endMarker = '\n      </div>\n    </section>';
-  const end = html.indexOf(endMarker, start);
-  if (end === -1) throw new Error(`Could not find closing section after #${id}`);
-  return html.slice(0, lineStart) + replacement + html.slice(end);
-}
-
 function weekFallback(slide, metadata) {
   const anchor = Date.parse(`${slide.date}T12:00:00Z`);
   const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -507,8 +398,6 @@ function updateHomepage(data, slide, slideUrl) {
   const heroTitle = extractTitle(slideHtml, slideDate);
   const heroTwist = extractHeroTwist(slideHtml, heroTitle);
   const heroWhy = extractHeroWhy(slideHtml, heroTitle);
-  const rankingItems = collectRankingItems(data, slideUrl);
-  const categoryItems = collectCategoryItems(data, rankingItems.map((item) => item.url));
   let html = fs.readFileSync(INDEX_HTML, 'utf8');
 
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?\/>\n\s*/i, '');
@@ -554,26 +443,14 @@ function updateHomepage(data, slide, slideUrl) {
   html = replaceElementText(html, 'heroTwist', heroTwist, 'hero twist', false);
   html = replaceElementText(html, 'heroWhy', heroWhy, 'hero explanation', false);
 
-  html = replaceElementText(html, 'rankingNewsDate', data.news_date || '未確認');
-  const newsArchive = data.news_date && `daily-news/archive/${data.news_date}.html`;
-  html = replaceHrefById(html, 'rankingNewsLink', newsArchive && fs.existsSync(path.join(ROOT, newsArchive)) ? newsArchive : 'daily-news/', 'news picks link', false);
-  const rankingFallback = rankingItems.length
-    ? rankingItems.map(rankingCardHtml).join('\n')
-    : `          <a class="ranking-card" href="daily-news/">\n            <div class="rc-body"><h3 class="rc-title">ニュース一覧を開く</h3><span class="rc-source">AI Intelligence Hub</span></div>\n          </a>`;
-  html = replaceGrid(
-    html,
-    'rankingGrid',
-    `        <div id="rankingGrid" class="ranking-grid">\n${rankingFallback}\n        </div>`
-  );
-
-  const catFallback = categoryItems.length
-    ? categoryItems.map(categoryCardHtml).join('\n')
-    : `          <div class="cat-card"><div class="cat-label">ARCHIVE</div><div class="cat-title">最新スライドと過去ニュースはアーカイブから確認できます。</div><div class="cat-source"><a href="presentations/news_archive.html">アーカイブを見る →</a></div></div>`;
+  // The runtime only replaces this clock with news/latest.json from the same
+  // or a newer edition, so the built edition travels with the clock.
   const editionAttr = EDITION_LABELS.has(data.dailyReportEdition) ? ` data-news-edition="${data.dailyReportEdition}"` : '';
-  html = replaceGrid(
+  html = replaceFirst(
     html,
-    'catGrid',
-    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
+    /<span\b[^>]*\bid="heroUpdatedAt"[^>]*>/,
+    `<span data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} id="heroUpdatedAt">`,
+    'news clock edition'
   );
 
   html = replaceFirst(
