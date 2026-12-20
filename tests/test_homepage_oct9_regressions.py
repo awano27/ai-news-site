@@ -27,7 +27,8 @@ def test_unknown_english_data_does_not_promise_nonexistent_japanese_report(tmp_p
     brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
     assert '日本語の要約は日次レポートで確認してください' not in brief
     assert '日本語要約は未作成' in brief
-    assert '影響対象は未確認' in brief
+    assert '影響対象は未確認' not in brief
+    assert '誰に関係するか' not in brief
 
 def test_news_appears_once_without_fabricated_picks_or_monthly_top10(tmp_path):
     html,data=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済み内容','impact':'利用者','score':70,'url':'https://example.com/story'}])

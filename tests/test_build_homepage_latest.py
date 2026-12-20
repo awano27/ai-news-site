@@ -113,6 +113,7 @@ def test_comparison_promo_is_removed_without_an_empty_section():
 
 
 HERO_IDENTITY = "AIの発表を、一次資料で確かめて毎朝1枚に。"
+BRAND_SUFFIX = re.compile(r"[｜|]\s*(?:VisionHub|AI Intelligence Hub)\s*$")
 
 
 def assert_home_layout(html):
@@ -127,6 +128,9 @@ def assert_home_layout(html):
         assert len(found) == 1 and hero in found[0].parents, elem_id
     for removed in ("featured-reports", "ranking", "categories", "heroEdition", "heroDescription"):
         assert page.select_one("#" + removed) is None, removed
+    assert "影響対象は未確認" not in html
+    titles = [page.select_one("#heroTwist")] + page.select("#weekGrid .week-title")
+    assert not [t.get_text() for t in titles if BRAND_SUFFIX.search(t.get_text(strip=True))]
 
 
 def test_homepage_layout_shows_identity_and_todays_slide_once():
@@ -331,6 +335,36 @@ def test_entry_contract_rejects_broken_heading_or_primary_link(old, new):
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     with pytest.raises(AssertionError):
         assert_entry_contract(html.replace(old, new, 1))
+
+
+@pytest.mark.parametrize("suffix", ["｜VisionHub", " | VisionHub", "｜AI Intelligence Hub"])
+def test_build_drops_brand_suffix_and_unknown_audience(tmp_path, suffix):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is required for the homepage build integration test")
+    script = tmp_path / "scripts/build-homepage-latest.js"
+    script.parent.mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts/build-homepage-latest.js", script)
+    shutil.copy2(ROOT / "index.html", tmp_path / "index.html")
+    slide_dir = tmp_path / "presentations/day_slides"
+    slide_dir.mkdir(parents=True)
+    (slide_dir / "day_slide_2026_10_06.html").write_text(f"<title>見出しだけの回{suffix}</title>", encoding="utf-8")
+    api = tmp_path / "public-pages/api/auto_daily_report/latest.json"
+    api.parent.mkdir(parents=True)
+    api.write_text(json.dumps({"date": "2026-10-06", "headlines": [
+        {"title": "English only", "tldr": "No Japanese copy", "impact": "", "score": 2},
+        {"title": "日本語の記事", "tldr": "変更点です。", "impact": "開発者に関係します。", "score": 1},
+    ]}), encoding="utf-8")
+    result = subprocess.run([node, str(script)], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    page = BeautifulSoup(html, "html.parser")
+    assert page.select_one("#heroTwist").get_text(strip=True) == "見出しだけの回"
+    assert page.select_one("#weekGrid .is-today .week-title").get_text(strip=True) == "見出しだけの回"
+    brief = page.select_one("#dailyHeadlines")
+    assert [p.get_text(strip=True) for p in brief.find_all("p") if "誰に関係するか" in p.get_text()] == ["誰に関係するか:開発者に関係します。"]
+    assert "影響対象は未確認" not in html
+    assert_home_layout(html)
 
 
 def test_daily_briefing_independent_dates_and_regeneration(tmp_path):
