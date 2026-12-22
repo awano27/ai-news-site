@@ -827,7 +827,13 @@ function updateDailyBriefing() {
   const content = date && items.length ? items.map(item => {
     const change = [item.tldr, item.summary].find(japanese) || '日本語要約は未作成です。原文の出典をご確認ください。';
     const audience = japanese(item.impact) ? `<p><strong>誰に関係するか:</strong> ${escapeHtml(short(item.impact))}</p>` : '';
-    const sourceLink = /^https?:\/\//i.test(item.url || '') ? ` <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">出典を読む →</a>` : '';
+    const evidence = item.correction_note && item.claim_evidence;
+    const firstClaim = evidence && evidence.claims?.find(claim => claim.status === 'matched');
+    const sourceId = firstClaim?.source_refs?.[0]?.source_id;
+    const primary = evidence && evidence.sources?.find(source => source.id === sourceId)?.url;
+    const sourceUrl = normalizedArticleUrl(primary) ? primary : item.url;
+    const sourceLabel = sourceUrl !== item.url ? '一次資料を読む →' : '出典を読む →';
+    const sourceLink = /^https?:\/\//i.test(sourceUrl || '') ? ` <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${sourceLabel}</a>` : '';
     return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p>${audience}${sourceLink}</li>`;
   }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
@@ -920,6 +926,14 @@ function main() {
     latestNews.sections = publishedNews.sections;
   }
 
+  // Keep a complete same-day section list, but refresh any corrected records
+  // from the reviewed report so a regeneration cannot revive the old copy.
+  const report = readJson(AUTO_DAILY_JSON, {});
+  const correctedArticles = new Map(
+    (report.date === latestNews.dailyDate && Array.isArray(report.headlines) ? report.headlines : [])
+      .filter(item => normalizedArticleUrl(item?.url) && item.correction_note && item.claim_evidence?.claims?.length)
+      .map(item => [normalizedArticleUrl(item.url), item])
+  );
   const data = {
     generated_at: dailyGenerationTime(latestNews.dailyDate, slide.date),
     news_date: latestNews.dailyDate,
@@ -941,6 +955,16 @@ function main() {
     sections: Object.fromEntries(Object.entries(latestNews.sections).map(([key, items]) =>
       [key, items.map(item => {
         const reviewed = reviewedSummary(item);
+        const corrected = correctedArticles.get(normalizedArticleUrl(reviewed?.url || reviewed?.source?.url));
+        if (corrected) return {
+          ...reviewed,
+          title: corrected.title,
+          blurb: blurbFor(corrected),
+          ...('tldr' in reviewed ? { tldr: corrected.tldr } : {}),
+          ...('summary' in reviewed ? { summary: corrected.summary } : {}),
+          evidence_label: corrected.evidence_label,
+          ...claimEvidenceFor(corrected, latestNews.dailyDate),
+        };
         return reviewed === item ? item : { ...reviewed, blurb: reviewed.tldr };
       }).filter(isHomepageNews)])),
   };
