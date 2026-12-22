@@ -280,6 +280,38 @@
       opacity: 0.95;
       z-index: -2;
     }
+    /* Layer 1b: looping film of the same portrait, faded in over the still once it plays */
+    .hero-video {
+      position: absolute;
+      top: 0; right: 0;
+      width: 50%; height: 100%;
+      object-fit: cover;
+      object-position: 70% center;
+      opacity: 0;
+      transition: opacity 0.8s ease;
+      z-index: -2;
+      pointer-events: none;
+    }
+    .hero-video.is-playing { opacity: 1; }
+    .hero-video-toggle {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px;
+      margin-right: 8px;
+      vertical-align: middle;
+      border: 1px solid rgba(255,255,255,0.35);
+      border-radius: 50%;
+      background: rgba(7,15,38,0.6);
+      color: #fff;
+      cursor: pointer;
+    }
+    .hero-video-toggle:hover { color: var(--yellow); border-color: var(--yellow); }
+    .hero-video-toggle[hidden] { display: none; }
+    .hero-video-toggle svg { width: 16px; height: 16px; fill: currentColor; }
+    .hero-video-toggle .icon-play, .hero-video-toggle.is-paused .icon-pause { display: none; }
+    .hero-video-toggle.is-paused .icon-play { display: block; }
+    @media (max-width: 768px), (prefers-reduced-motion: reduce) {
+      .hero-video, .hero-video-toggle { display: none; }
+    }
     /* Layer 2: navy/blue color wash and left-edge fade to blend the photo into the dark side */
     .hero-tint {
       position: absolute;
@@ -1123,6 +1155,7 @@
     <!-- =============== Hero =============== -->
     <section class="hero">
       <div class="hero-bg" aria-hidden="true"></div>
+      <video id="heroVideo" class="hero-video" data-src="assets/hero-quanta.mp4" muted loop playsinline preload="none" tabindex="-1" aria-hidden="true"></video>
       <div class="hero-tint" aria-hidden="true"></div>
       <div class="container">
         <div class="hero-inner reveal d1">
@@ -1163,6 +1196,10 @@
         </div>
       </div>
       <div class="hero-credit">
+        <button id="heroVideoToggle" class="hero-video-toggle" type="button" aria-label="背景動画を一時停止" hidden>
+          <svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/></svg>
+          <svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg>
+        </button>
         Portrait: Max Planck (1938) · Photo by Hugo Erfurth · <a href="credits.html">credits</a>
       </div>
     </section>
@@ -2169,6 +2206,38 @@
       if (!collapsed() && btn.getAttribute('aria-expanded') === 'true') setOpen(false, false);
     });
   })();
+  </script>
+  <script>
+    // Hero film: load after the page, only on wide screens that allow motion and data use.
+    (function () {
+      const video = document.getElementById('heroVideo');
+      const toggle = document.getElementById('heroVideoToggle');
+      const network = navigator.connection || {};
+      if (!matchMedia('(min-width: 769px) and (prefers-reduced-motion: no-preference)').matches) return;
+      if (network.saveData || /2g/.test(network.effectiveType || '')) return;
+      let stoppedByReader = false;
+      const play = () => video.play().catch(() => {});
+      const showState = () => {
+        toggle.classList.toggle('is-paused', stoppedByReader);
+        toggle.setAttribute('aria-label', stoppedByReader ? '背景動画を再生' : '背景動画を一時停止');
+      };
+      video.addEventListener('playing', () => {
+        video.classList.add('is-playing');
+        toggle.hidden = false;
+      }, { once: true });
+      toggle.addEventListener('click', () => {
+        stoppedByReader = !stoppedByReader;
+        stoppedByReader ? video.pause() : play();
+        showState();
+      });
+      window.addEventListener('load', () => {
+        video.src = video.dataset.src;
+        new IntersectionObserver(entries => {
+          const visible = entries[entries.length - 1].isIntersecting;
+          visible && !stoppedByReader ? play() : video.pause();
+        }).observe(video);
+      });
+    })();
   </script>
 </body>
 </html>
