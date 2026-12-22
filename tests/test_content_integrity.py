@@ -246,3 +246,44 @@ def test_dayfile_top15_generation_uses_the_same_crusoe_correction(tmp_path) -> N
     assert "訂正: 2026-09-05: 企業価値・調達額・契約額を別の指標として訂正。" in html
     assert article["source_attribution"] == "TechCrunch（Bloomberg報道）"
     assert len(article["financial_claims"]) == 3
+
+
+def test_nanda_forecast_correction_removes_countdown_and_rebuilds_report(tmp_path) -> None:
+    url = "https://gigazine.net/news/20261221-ex-google-deepmind-interpretability-team-ai-safety/"
+    primary = "https://www.theguardian.com/commentisfree/2026/dec/18/google-deepmind-ai-development"
+    old_tldr = "安全性確保の猶予はあと1年しかない"
+    old_metric = "最大12ヶ月（AIの制御が不可能になるまでの猶予時間）"
+    dayfile = tmp_path / "1222.txt"
+    dayfile.write_text(
+        "2026年12月22日のAIニュース速報 - 元の見出し\n"
+        "■ 元の見出し（AI Model / スコア: 85）\n"
+        "  ソース: GIGAZINE\n"
+        f"  🎯 TL;DR: {old_tldr}\n"
+        f"  {old_tldr}\n  ・{old_metric}\n  📊 数値: {old_metric}\n"
+        "  🏷️ Label: Fact\n"
+        f"  URL: {url}\n",
+        encoding="utf-8",
+    )
+
+    parsed = parse_daily_txt(dayfile)
+    corrected = parsed["headlines"][0]
+    assert corrected["url"] == url
+    assert "監視" in corrected["title"]
+    assert "6〜12カ月" in corrected["tldr"] and "と見積もった" in corrected["tldr"]
+    assert "AI全体が制御不能になる時期" in corrected["summary"]
+    assert corrected["evidence_label"] == "Claim" and corrected["metrics"] == []
+    assert corrected["evidence"]["metrics"] == []
+    assert not corrected.get("financial_claims")
+    assert corrected["claim_evidence"]["claims"][0]["evidence_label"] == "Forecast"
+    assert corrected["claim_evidence"]["sources"][0]["url"] == primary
+    assert apply_article_correction(corrected) == corrected
+    html, _ = generate_html(parsed)
+    assert "Forecast" in html and primary in html
+    assert old_tldr not in html and old_metric not in html
+    daily_row = daily_news_page._flatten_news([{
+        "url": url + "?utm_source=rss", "title": "元の見出し",
+        "tldr": old_tldr, "summary": old_metric, "evidence_label": "Fact",
+    }])[0]
+    assert daily_row["title"] == corrected["title"]
+    assert daily_row["evidence_label"] == "Claim"
+    assert old_metric not in daily_news_page._render_news_card(daily_row)

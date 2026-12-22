@@ -1,9 +1,7 @@
-"""Deterministic guards for sourced numerical claims in Daily News.
+"""Durable source-specific corrections and guards for financial claims.
 
-The collector normally treats summaries as presentation text.  A small set of
-articles needs a durable, source-specific correction when a report contains
-several financial metrics.  This module keeps those corrections structured so
-the renderer can use the same values on every regeneration.
+Keep reviewed wording and its evidence together so regenerating either the
+daily report or the live news timeline does not restore an earlier error.
 """
 
 from __future__ import annotations
@@ -190,6 +188,47 @@ _CRUSOE_CLAIM_EVIDENCE: Dict[str, Any] = {
     "subject_fingerprint": "001df1d0715df1c5075aa744f7694896348297cff4bac7223895f7f8956bbe12",
 }
 
+NANDA_2026_12_22_URL = (
+    "https://gigazine.net/news/20261221-ex-google-deepmind-interpretability-team-ai-safety"
+)
+_NANDA_PRIMARY_SOURCE = (
+    "https://www.theguardian.com/commentisfree/2026/dec/18/google-deepmind-ai-development"
+)
+_NANDA_CLAIM_EVIDENCE: Dict[str, Any] = {
+    "version": 1,
+    "sources": [{
+        "id": "guardian-nanda-20261218",
+        "publisher": "The Guardian（ニール・ナンダ氏の寄稿）",
+        "title": "ナンダ氏によるAI開発のペースと安全性についての寄稿",
+        "url": _NANDA_PRIMARY_SOURCE,
+        "published_at": "2026-12-18",
+    }],
+    "claims": [{
+        "id": "nanda-monitoring-forecast",
+        "label": "推論過程を読む監視手法の見通し",
+        "statement": "ナンダ氏は、AIが出力する推論過程を読む監視手法が、安全性の手がかりとして信頼できるのはあと6〜12カ月と見積もった。",
+        "evidence_label": "Forecast",
+        "basis": "reporting",
+        "status": "matched",
+        "source_refs": [{
+            "source_id": "guardian-nanda-20261218",
+            "section": "推論過程の監視について述べた段落",
+            "supports": "本人が、安全性の手がかりとして推論過程を使える期間を6〜12カ月と見積もっている。",
+        }],
+        "conditions": ["この見積もりは、モデルが出力する推論過程を読む監視手法に限る。"],
+        "as_of": "2026-12-18",
+        "uncertainty": "本人の予測であり、AI全体が制御不能になる時期や、他の監視手法の限界を示すものではない。",
+        "verification": {
+            "checked_at": "2026-12-22",
+            "method": "ai_document_review",
+            "fingerprint": "2bfd49831273441c12d65302cc8102722998b48d6374f5930fdba751f949e11e",
+            "note": "本人の寄稿で予測の対象と期間を照合。予測自体を検証したものではない。",
+        },
+    }],
+    "subject_fingerprint": "4248ca2685373c9d3e4b108681e850da7922b455c2a382525b6f54c16acdb074",
+}
+
+
 ARTICLE_CORRECTIONS: Dict[str, Dict[str, Any]] = {
     CRUSOE_2026_09_05_URL: {
         "tldr": "TechCrunchはBloomberg報道として、Crusoeが約30億米ドルを調達し、企業価値が約300億米ドルになったと報じた。",
@@ -202,12 +241,35 @@ ARTICLE_CORRECTIONS: Dict[str, Dict[str, Any]] = {
         "source_attribution": "TechCrunch（Bloomberg報道）",
         "correction_note": "2026-09-05: 企業価値・調達額・契約額を別の指標として訂正。",
         "claim_evidence": _CRUSOE_CLAIM_EVIDENCE,
+        "metrics": [
+            "企業価値: 約300億米ドル（TechCrunchのBloomberg報道）",
+            "調達額: 約30億米ドル（TechCrunchのBloomberg報道）",
+            "契約額: 約130億米ドル・5年（TechCrunchのBloomberg報道）",
+        ],
         "financial_claims": [
             {"metric": "valuation", "currency": "USD", "amount": "30", "unit": "billion", "event_date": "unknown", "reported_at": "2026-09-03"},
             {"metric": "funding", "currency": "USD", "amount": "3", "unit": "billion", "event_date": "unknown", "reported_at": "2026-09-03"},
             {"metric": "contract", "currency": "USD", "amount": "13", "unit": "billion", "event_date": "unknown", "reported_at": "2026-09-03", "term": "5 years"},
         ],
-    }
+    },
+    NANDA_2026_12_22_URL: {
+        "title": "元DeepMind研究チーム責任者、AIの推論過程を読む監視の限界を指摘",
+        "tldr": "ナンダ氏は英紙への寄稿で、AIモデルが出力する推論過程を読む監視が安全性の手がかりとして信頼できるのはあと6〜12カ月と見積もった。",
+        "summary": (
+            "Google DeepMindで解釈可能性の研究チームを率いたニール・ナンダ氏は、英紙Guardianへの寄稿で、"
+            "モデルが出力する推論過程を読んで危険な挙動を検知する手法について、"
+            "安全性を判断する手がかりとして信頼できるのはあと6〜12カ月との見通しを示した。"
+            "AI全体が制御不能になる時期を示したものではない。"
+        ),
+        "source_attribution": "GIGAZINE",
+        "correction_note": "2026-12-22: 本人寄稿を確認し、予測の対象を、推論過程を読む監視手法に限定しました。",
+        "impact": "AIの安全性評価や監視を担当する研究者・開発者に関わる見通しです。",
+        "points": [
+            "・対象は、モデルが出力する推論過程を読み、危険な挙動の兆候を探る監視手法。",
+            "・6〜12カ月は、2026年12月18日付の寄稿で示されたナンダ氏個人の見積もり。",
+        ],
+        "claim_evidence": _NANDA_CLAIM_EVIDENCE,
+    },
 }
 
 
@@ -221,13 +283,9 @@ def apply_article_correction(article: Dict[str, Any]) -> Dict[str, Any]:
     # Do not retain generated evidence from the pre-correction summary.  Its
     # wording and any implied causal claims were not independently reviewed.
     evidence = {
-        "metrics": [
-            "企業価値: 約300億米ドル（TechCrunchのBloomberg報道）",
-            "調達額: 約30億米ドル（TechCrunchのBloomberg報道）",
-            "契約額: 約130億米ドル・5年（TechCrunchのBloomberg報道）",
-        ],
+        "metrics": list(correction.get("metrics", [])),
         "competitors": [],
-        "impact_ja": "",
+        "impact_ja": correction.get("impact", ""),
         "actionable": "",
         "evidence_label": "Claim",
     }
@@ -238,12 +296,12 @@ def apply_article_correction(article: Dict[str, Any]) -> Dict[str, Any]:
             "summary": correction["summary"],
             "source_attribution": correction["source_attribution"],
             "correction_note": correction["correction_note"],
-            "financial_claims": validate_financial_claims(correction["financial_claims"]),
-            "points": [],
+            "financial_claims": validate_financial_claims(correction.get("financial_claims", [])),
+            "points": list(correction.get("points", [])),
             "metrics": list(evidence["metrics"]),
             "evidence": evidence,
-            "evidence_label": "Claim",
-            "impact": "",
+            "evidence_label": evidence["evidence_label"],
+            "impact": evidence["impact_ja"],
             "actionable": "",
             "competitors": [],
             "claim_evidence": deepcopy(correction["claim_evidence"]),

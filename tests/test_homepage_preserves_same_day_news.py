@@ -70,3 +70,47 @@ def test_slide_refresh_keeps_only_current_day_news(tmp_path,same_day,date_format
     first=(news/'latest.json').read_bytes()
     subprocess.run([node,str(scripts/'build-homepage-latest.js')],cwd=tmp_path,capture_output=True,check=True)
     assert (news/'latest.json').read_bytes()==first
+
+
+def test_same_day_homepage_keeps_sections_but_uses_report_correction(tmp_path):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is required")
+    for folder in ["scripts", "presentations/day_slides", "public-pages/api/auto_daily_report", "news"]:
+        (tmp_path / folder).mkdir(parents=True)
+    script = tmp_path / "scripts/build-homepage-latest.js"
+    shutil.copy2(ROOT / "scripts/build-homepage-latest.js", script)
+    shutil.copy2(ROOT / "index.html", tmp_path / "index.html")
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    (tmp_path / f"presentations/day_slides/day_slide_{today:%Y_%m_%d}.html").write_text("<title>Slide</title>")
+    url = "https://example.com/secondary-report/"
+    primary = "https://example.com/primary-opinion"
+    stale_title = "事実と誤認する古い見出し"
+    forecast_title = "監視手法の限界についての予測"
+    unchanged = {"title": "関係のない掲載項目", "blurb": "維持する", "source": {"url": "https://example.com/unchanged"}}
+    forecast = {
+        "title": forecast_title, "tldr": "ある監視手法が使える期間についての見積もり。", "url": url,
+        "evidence_label": "Claim", "correction_note": "予測と事実を区別",
+        "claim_evidence": {"sources": [{"id": "primary", "url": primary}],
+                           "claims": [{"id": "forecast", "status": "matched", "source_refs": [{"source_id": "primary"}]}]},
+    }
+    report = {"date": str(today), "edition": "extended", "headlines": [forecast]}
+    (tmp_path / "public-pages/api/auto_daily_report/latest.json").write_text(json.dumps(report))
+    output = tmp_path / "news/latest.json"
+    output.write_text(json.dumps({
+        "news_date": str(today), "dailyReportEdition": "extended",
+        "sections": {"tech": [{"title": stale_title, "blurb": stale_title,
+                               "evidence_label": "Fact", "source": {"url": url}}, unchanged]},
+    }))
+
+    subprocess.run([node, str(script)], cwd=tmp_path, capture_output=True, check=True)
+    first = output.read_bytes()
+    corrected, still_present = json.loads(first)["sections"]["tech"]
+    assert corrected["title"] == forecast_title and corrected["blurb"] == forecast["tldr"]
+    assert corrected["evidence_label"] == "Claim"
+    assert corrected["claim_evidence"] == forecast["claim_evidence"]
+    assert still_present == unchanged
+    html = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert forecast_title in html and stale_title not in html and primary in html
+    subprocess.run([node, str(script), "--check"], cwd=tmp_path, capture_output=True, check=True)
+    assert output.read_bytes() == first
