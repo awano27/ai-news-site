@@ -53,3 +53,12 @@ def test_python_generator_does_not_cross_anchor_boundaries():
     import re
     listed = set(re.findall(r'day_slide_(\d{4})_(\d{2})_(\d{2})\.html"[^>]*>(?:(?!</a>).)*?class="slide-title"', html, re.S))
     assert listed and {'-'.join(day) for day in listed} <= set(titles)
+
+
+def test_fallback_week_titles_keep_text_inside_nested_spans():
+    import sys
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from update_home_fallback import titles_from_index
+    html = ('<a class="slide-card" href="day_slides/day_slide_2026_12_16.html"><span class="slide-date">12/16</span>'
+            '<span class="slide-title"><span class="nowrap">Google、</span><span class="nowrap">AI判定モデルを公開</span></span></a>')
+    assert titles_from_index(html) == {'2026-12-16': 'Google、AI判定モデルを公開'}

@@ -161,14 +161,6 @@ def test_titles_from_index_prefers_feat_title():
     assert titles["2026-08-13"] == "日付じゃない"
 
 
-def test_titles_from_index_reads_slide_title_with_nested_nowrap_spans():
-    html = (
-        '<a class="slide-card" href="day_slides/day_slide_2026_12_16.html"><span class="slide-date">12/16</span>'
-        '<span class="slide-title"><span class="nowrap">Google、</span><span class="nowrap">AI判定モデルを公開</span></span></a>'
-    )
-    assert subject.titles_from_index(html)["2026-12-16"] == "Google、AI判定モデルを公開"
-
-
 def test_week_cards_link_only_days_with_titles():
     html = subject.week_cards_html(
         newest=date(2026, 8, 14),
@@ -218,7 +210,6 @@ def test_main_writes_hero_twist_and_open_loop_from_slide(tmp_path, monkeypatch):
     index = tmp_path / "index.html"
     index.write_text(
         """<h1 id="heroIdentity">固定入口</h1>
-<p id="heroDescription">固定説明</p>
 <a id="heroNewsBtn" href="daily-news/">ニュース</a>
 <!-- fallback:latest-slide --><a id="heroTodayBtn" href="presentations/day_slides/day_slide_2026_08_12.html"><span id="heroTodayLabel">古いラベル</span></a><!-- fallback:end -->
 <a id="comparisonCard" href="presentations/ai_coding_agents_guide.html">比較</a>

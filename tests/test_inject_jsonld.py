@@ -20,7 +20,7 @@ def test_desired_keeps_existing_fields_and_adds_missing():
     for key, value in KEEP.items():
         assert out[key] == value
     assert out["@type"] == ["PresentationDigitalDocument", "NewsArticle"]
-    assert out["author"]["name"] == "AI Intelligence Hub"
+    assert out["author"]["name"] == "VisionHub"
     assert out["publisher"]["url"] == "https://visionhub.jp/"
     assert out["image"] == "https://visionhub.jp/x.jpg"
     assert out["inLanguage"] == "ja"

@@ -5,15 +5,33 @@ from __future__ import annotations
 import json
 import re
 import sys
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 SLIDES = ROOT / "presentations" / "day_slides"
+SITE = "https://visionhub.jp"
 START, END = "<!-- slide-nav:start -->", "<!-- slide-nav:end -->"
 BLOCK_RE = re.compile(re.escape(START) + r".*?" + re.escape(END), re.S)
 DATE_RE = re.compile(r"day_slide_(\d{4})_(\d{2})_(\d{2})\.html$")
+TITLE_RE = re.compile(r"<title\b[^>]*>(.*?)</title>", re.I | re.S)
+# The share card already names the site, so drop the trailing site name (and
+# the date some titles append after it) from the shared text.
+BRAND_TAIL_RE = re.compile(r"\s*[｜|]\s*(?:VisionHub|AI Intelligence Hub)(?:\s+[\d./-]+)?\s*$", re.I)
+SUBSCRIBE = (
+    ("slide-subscribe-feedly", "Feedly",
+     "https://feedly.com/i/subscription/feed%2Fhttps%3A%2F%2Fvisionhub.jp%2Ffeed.xml"),
+    ("slide-subscribe-rss", "RSS", f"{SITE}/feed.xml"),
+)
+# Matches the nav pills; colors come from the panel through currentColor.
+PILL_STYLE = (
+    "display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;"
+    "border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);"
+    "border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap"
+)
+NEW_TAB = ' target="_blank" rel="noopener"'
 InjectionStatus = Literal["changed", "unchanged", "skipped-no-body"]
 
 
@@ -88,6 +106,51 @@ def render_related(entries: list[tuple[str, str]] | None) -> str:
     )
 
 
+def share_title(html: str) -> str:
+    match = TITLE_RE.search(html)
+    title = " ".join(unescape(match.group(1)).split()) if match else ""
+    return BRAND_TAIL_RE.sub("", title)
+
+
+def share_targets(name: str, title: str) -> tuple[tuple[str, str, str], ...]:
+    url = f"{SITE}/presentations/day_slides/{name}"
+    return (
+        ("slide-share-x", "X",
+         f"https://x.com/intent/post?text={quote(title, safe='')}&url={quote(url, safe='')}"),
+        ("slide-share-hatena", "はてなブックマーク",
+         f"https://b.hatena.ne.jp/entry/s/visionhub.jp/presentations/day_slides/{name}"),
+        ("slide-share-line", "LINE",
+         f"https://social-plugins.line.me/lineit/share?url={quote(url, safe='')}"),
+        ("slide-share-bluesky", "Bluesky",
+         f"https://bsky.app/intent/compose?text={quote(f'{title} {url}', safe='')}"),
+    )
+
+
+def render_link_group(label: str, links: tuple[tuple[str, str, str], ...]) -> str:
+    anchors = "".join(
+        f'<a href="{escape(href)}" data-cta="{cta}"'
+        f'{"" if href.startswith(SITE) else NEW_TAB}'
+        f' style="{PILL_STYLE}">{escape(text)}</a>'
+        for cta, text, href in links
+    )
+    return (
+        f'<div role="group" aria-label="{label}" style="display:flex;flex-wrap:wrap;align-items:center;'
+        f'justify-content:center;gap:8px"><span style="padding:0 4px;font:700 14px/1.2 sans-serif">{label}</span>'
+        f"{anchors}</div>"
+    )
+
+
+def render_share(name: str, title: str) -> str:
+    return (
+        '<section aria-label="共有と購読" style="box-sizing:border-box;width:min(100% - 24px,1100px);'
+        'margin:24px auto 0;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);'
+        'border-radius:14px;color:#fff;display:flex;flex-wrap:wrap;justify-content:center;gap:12px 32px;'
+        'overflow:hidden">'
+        f'{render_link_group("この1枚を共有", share_targets(name, title))}'
+        f'{render_link_group("毎朝受け取る", SUBSCRIBE)}</section>\n'
+    )
+
+
 def build_block(path: Path, previous: Path | None, following: Path | None,
                 related: list[tuple[str, str]] | None = None) -> str:
     match = DATE_RE.search(path.name)
@@ -109,7 +172,8 @@ def build_block(path: Path, previous: Path | None, following: Path | None,
         f'<a href="{href}" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">{label}</a>'
         for href, label in links
     )
-    return f'{START}\n{render_related(related)}<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden">{anchors}</nav>\n{END}'
+    share = render_share(path.name, share_title(path.read_text(encoding="utf-8")))
+    return f'{START}\n{render_related(related)}{share}<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden">{anchors}</nav>\n{END}'
 
 
 def inject(path: Path, block: str, dry_run: bool = False) -> InjectionStatus:

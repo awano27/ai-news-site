@@ -24,8 +24,8 @@ SLIDES = ROOT / "presentations" / "day_slides"
 OUTPUT = ROOT / "feed.xml"
 BASE_URL = "https://visionhub.jp"
 FEED_URL = f"{BASE_URL}/feed.xml"
-FEED_TITLE = "AI Intelligence Hub — Day Slides"
-AUTHOR = "AI Intelligence Hub"
+FEED_TITLE = "VisionHub — Day Slides"
+AUTHOR = "VisionHub"
 LIMIT = 30
 
 DATE_RE = re.compile(r"day_slide_(\d{4})_(\d{2})_(\d{2})\.html$")

@@ -29,7 +29,8 @@ def test_unknown_english_data_does_not_promise_nonexistent_japanese_report(tmp_p
     brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
     assert '日本語の要約は日次レポートで確認してください' not in brief
     assert '日本語要約は未作成' in brief
-    assert '誰に関係するか' not in brief and '影響対象は未確認' not in brief
+    assert '影響対象は未確認' not in brief
+    assert '誰に関係するか' not in brief
 
 def test_reviewed_audience_still_renders_on_the_homepage(tmp_path):
     html,_=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済みの内容です。','impact':'API利用者に関係する更新です。','score':70}])
@@ -37,20 +38,21 @@ def test_reviewed_audience_still_renders_on_the_homepage(tmp_path):
     assert '<strong>誰に関係するか:</strong> API利用者に関係する更新です。' in brief
 
 @pytest.mark.parametrize('suffix',['｜VisionHub','｜VisionHub 2026.11.19'])
-def test_slide_site_suffix_is_not_shown_as_the_hero_title(tmp_path,suffix):
-    html,data=build(tmp_path,[],slide=f'<title>5つの制御を読む{suffix}</title><h1>5つの制御を読む</h1>')
-    hero=re.search(r'<h2 id="heroEdition"[^>]*>(.*?)</h2>',html,re.S).group(1)
-    assert hero == '5つの制御を読む'
+def test_slide_site_suffix_is_not_shown_in_homepage_titles(tmp_path,suffix):
+    html,data=build(tmp_path,[],slide=f'<title>5つの制御を読む{suffix}</title>')
+    today=re.search(r'class="week-card is-today"[^>]*>.*?<div class="week-title">(.*?)</div>',html,re.S).group(1)
+    assert today == '5つの制御を読む'
     assert data['highlight']['title'] == '5つの制御を読む'
 
-def test_news_selection_does_not_fabricate_slide_score_or_monthly_top10(tmp_path):
+def test_news_appears_once_without_fabricated_picks_or_monthly_top10(tmp_path):
     html,data=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済み内容','impact':'利用者','score':70,'url':'https://example.com/story'}])
-    ranking=html.split('id="rankingGrid"')[1].split('</section>')[0]
-    assert '独立スライド' not in ranking
-    assert 'rc-score' not in ranking
+    brief=html.split('id="dailyHeadlines"')[1].split('</ol>')[0]
+    assert '日本語ニュース' in brief
+    assert html.count('href="https://example.com/story"') == 1
+    for removed in ('id="rankingGrid"', 'id="catGrid"', 'id="ranking"', 'id="categories"', '最新掲載ニュースの注目3本', 'rc-score'):
+        assert removed not in html
     assert 'TOP 10 をすべて見る' not in html
     assert 'stars' not in data['highlight']
-    assert '最新掲載ニュースの注目3本' in html
 
 
 def test_js_behavior_regressions():

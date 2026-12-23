@@ -91,8 +91,8 @@ const assert = require('node:assert/strict');
 const html = require('node:fs').readFileSync('index.html', 'utf8');
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
   .find(m => m[1].includes('news/latest.json'))[1];
-const grid = html.match(/<div id="catGrid"[^>]+>/)[0];
-const attrs = Object.fromEntries([...grid.matchAll(/(data-news-[\w-]+)="([^"]*)"/g)].map(m => m.slice(1)));
+const clock = html.match(/<span\b[^>]*\bid="heroUpdatedAt"[^>]*>/)[0];
+const attrs = Object.fromEntries([...clock.matchAll(/(data-news-[\w-]+)="([^"]*)"/g)].map(m => m.slice(1)));
 const day = attrs['data-news-date'];
 const built = process.argv[1] || undefined;
 assert.equal(attrs['data-news-edition'], built);
@@ -100,16 +100,14 @@ for (const edition of ['basic', 'extended', undefined]) {
   const feed = {news_date: day, dailyReportEdition: edition, generated_at: day + 'T05:00:00+09:00',
     sections: {tech: [{title: 'From fetched JSON'}]}};
   const elements = {
-    catGrid: {getAttribute: name => attrs[name], removeAttribute() {}, innerHTML: 'built'},
     heroSlideBtn: {getAttribute: () => 'day_slide_' + day.replace(/-/g, '_') + '.html'},
-    heroUpdatedAt: {textContent: 'built'}
+    heroUpdatedAt: {getAttribute: name => attrs[name], textContent: 'built'}
   };
   const document = {getElementById: id => elements[id], querySelectorAll: () => []};
   const fetch = async url => ({ok: url === 'news/latest.json', json: () => feed});
   require('node:vm').runInNewContext(script, {document, fetch, URL});
   setImmediate(() => {
     const accept = !built || built === edition;
-    assert.equal(elements.catGrid.innerHTML.includes('From fetched JSON'), accept);
     assert.equal(elements.heroUpdatedAt.textContent !== 'built', accept);
   });
 }

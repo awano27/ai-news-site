@@ -1,4 +1,4 @@
-# AI Intelligence Hub - ai-news-site
+# VisionHub - ai-news-site
 
 **visionhub.jp** のメインソースコードです。
 

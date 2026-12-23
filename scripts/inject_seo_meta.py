@@ -24,7 +24,7 @@ from pathlib import Path
 from inject._framework import HEAD_CLOSE_RE, ROOT, Injector, iter_targets, strip_marker_block
 
 BASE_URL = "https://visionhub.jp"
-SITE_NAME = "AI Intelligence Hub"
+SITE_NAME = "VisionHub"
 DEFAULT_OG_IMAGE = f"{BASE_URL}/assets/og/default.png"
 
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)

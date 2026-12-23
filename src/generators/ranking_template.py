@@ -16,7 +16,7 @@ def get_template_string() -> str:
     <title>{{ title }}</title>
     <meta name="description" content="{{ title }}（{{ period_start }} 〜 {{ period_end }}）。AIニュースのスコア、掲載日、出典を確認できます。" />
     <meta property="og:type" content="article" />
-    <meta property="og:site_name" content="AI Intelligence Hub" />
+    <meta property="og:site_name" content="VisionHub" />
     <meta property="og:title" content="{{ title }}" />
     <meta property="og:description" content="{{ title }}（{{ period_start }} 〜 {{ period_end }}）。" />
     <meta property="og:locale" content="ja_JP" />
@@ -287,7 +287,7 @@ def get_template_string() -> str:
         <div class="container header-row">
             <a class="brand" href="../index.html">
                 <span class="brand-mark">AI</span>
-                <span class="brand-text">AI Intelligence Hub</span>
+                <span class="brand-text">VisionHub</span>
             </a>
             <nav class="nav" aria-label="セクション">
                 <a href="#overview">概要</a>
@@ -378,7 +378,7 @@ def get_template_string() -> str:
         <div class="container">
             <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
                 <span class="brand-mark">AI</span>
-                <strong style="color:#fff; letter-spacing:0.04em;">AI Intelligence Hub</strong>
+                <strong style="color:#fff; letter-spacing:0.04em;">VisionHub</strong>
             </div>
             <p style="margin-bottom:6px;">{{ generation_timestamp }} ｜ {{ total_items }} 件を掲載</p>
             <p style="margin-bottom:16px; color:#bfc7d7;"><em>本レポートは直近1ヶ月のAIニュースアーカイブから抽出・スコアリングしたデータに基づきます。</em></p>

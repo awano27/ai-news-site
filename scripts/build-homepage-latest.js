@@ -16,15 +16,6 @@ const DAILY_LATEST_JSON = path.join(ROOT, 'public-pages', 'news', 'daily_latest.
 
 const WEEKDAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
 const EDITION_LABELS = new Map([['basic', '基本版'], ['extended', '拡張版']]);
-const CATEGORY_LABELS = {
-  business: 'BUSINESS · ビジネス',
-  tools: 'TOOLS · ツール',
-  company: 'COMPANY · 企業動向',
-  sns: 'SNS · 注目の投稿',
-  posts: 'POSTS · 解説',
-  research: 'RESEARCH · 研究',
-  tech: 'TECH · 技術',
-};
 
 // Source reviewed on 2026-10-18: this article covers an outdoor event, not AI.
 // Exclude only this URL from homepage promotion; retain the source archives.
@@ -78,7 +69,7 @@ function extractTitle(html, date) {
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   const raw = titleMatch ? titleMatch[1].trim() : `AI Daily Briefing ${date}`;
   return decodeEntities(raw)
-    .replace(/(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*[｜|·]\s*VisionHub(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*$/i, '')
+    .replace(/(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*[｜|·]\s*(?:VisionHub|AI Intelligence Hub)(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?\s*$/i, '')
     .replace(/\s*\|\s*\d{4}-\d{2}-\d{2}\s*·\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*[-|]\s*AI Daily Briefing\s*$/i, '')
     .replace(/\s*\|\s*Day Slide\s*\d{4}-\d{2}-\d{2}\s*$/i, '')
@@ -218,10 +209,6 @@ function escapeHtml(value) {
   }[c]));
 }
 
-function clamp(n, lo, hi) {
-  return Math.max(lo, Math.min(hi, n));
-}
-
 function dateLabel(date) {
   // Use UTC noon for the calendar date so weekday is stable on UTC CI runners.
   // (JST midnight is still the previous UTC day, so getDay() on a UTC host was off-by-one.)
@@ -258,95 +245,9 @@ function sourceFromItem(item) {
   return {};
 }
 
-function sourceName(item) {
-  const src = sourceFromItem(item);
-  return src.name || 'AI Intelligence Hub';
-}
-
 function sourceUrl(item, fallback = '#') {
   const src = sourceFromItem(item);
   return src.url || fallback;
-}
-
-function scoreOf(item) {
-  return clamp(Number(item && item.stars) || 0, 0, 5);
-}
-
-function collectRankingItems(data, slideUrl) {
-  const pool = [];
-  const sections = data && data.sections ? data.sections : {};
-  for (const [category, items] of Object.entries(sections)) {
-    if (!Array.isArray(items)) continue;
-    for (const item of items) {
-      if (!item || !item.title) continue;
-      pool.push({
-        title: item.title,
-        category: item.category || category,
-        stars: item.stars || 0,
-        source: sourceName(item),
-        url: sourceUrl(item),
-      });
-    }
-  }
-
-  return pool
-    .sort((a, b) => scoreOf(b) - scoreOf(a))
-    .slice(0, 3);
-}
-
-function rankingCardHtml(item, index) {
-  const href = escapeHtml(item.url || '#');
-  const rel = href.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
-  const category = escapeHtml(item.category || 'NEWS');
-  const title = escapeHtml(item.title || 'ニュース一覧を開く');
-  const source = escapeHtml(item.source || 'AI Intelligence Hub');
-  return [
-    `          <a class="ranking-card" href="${href}"${rel} aria-label="${title}">`,
-
-    '            <div class="rc-body">',
-    `              <span class="rc-tag">${category}</span>`,
-    `              <h3 class="rc-title">${title}</h3>`,
-    `              <span class="rc-source">${source}</span>`,
-    '            </div>',
-    '          </a>',
-  ].join('\n');
-}
-
-function collectCategoryItems(data, excludeUrls) {
-  const sections = data && data.sections ? data.sections : {};
-  const preferred = ['tech', 'research', 'tools', 'business', 'company', 'sns', 'posts'];
-  const keys = preferred.concat(Object.keys(sections).filter((k) => !preferred.includes(k)));
-  const blocked = new Set((excludeUrls || []).filter(Boolean));
-  const seen = new Set();
-  const items = [];
-  for (const key of keys) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const list = sections[key];
-    if (!Array.isArray(list) || !list.length) continue;
-    const item = list.find((x) => x && x.title && !blocked.has(sourceUrl(x)));
-    if (!item) continue;
-    items.push({
-      label: CATEGORY_LABELS[key] || key.toUpperCase(),
-      title: item.title,
-      source: sourceName(item),
-      url: sourceUrl(item),
-    });
-    if (items.length >= 4) break;
-  }
-  return items;
-}
-
-function categoryCardHtml(item) {
-  const href = escapeHtml(item.url || '#');
-  const rel = href.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
-  return [
-    `          <a class="cat-card" href="${href}"${rel}>`,
-    `            <div class="cat-label">${escapeHtml(item.label)}</div>`,
-    `            <div class="cat-title">${escapeHtml(item.title)}</div>`,
-    `            <div class="cat-source"><span>${escapeHtml(item.source)}</span><span class="arr">→</span></div>`,
-    '          </a>',
-  ].join('\n');
 }
 
 function replaceFirst(html, pattern, replacement, label) {
@@ -432,8 +333,6 @@ function preserveHomepageWithoutSlides() {
   html = replaceWeekGridWithEmptyState(html);
   html = replaceElementText(html, 'heroDate', '公開スライドなし');
   html = replaceElementText(html, 'todaySlideDate', '公開スライドなし');
-  html = replaceElementText(html, 'heroEdition', '公開スライドはまだありません');
-  html = replaceElementText(html, 'heroDescription', 'ニュースと過去のレポートを検索できます。');
   html = replaceElementText(html, 'heroTwist', '公開スライドはまだありません');
   html = replaceElementText(
     html,
@@ -442,16 +341,6 @@ function preserveHomepageWithoutSlides() {
   );
   fs.writeFileSync(INDEX_HTML, html, 'utf8');
   console.warn('[build-homepage-latest] no slide fallback written to index.html');
-}
-
-function replaceGrid(html, id, replacement) {
-  const start = html.indexOf(`<div id="${id}"`);
-  if (start === -1) throw new Error(`Missing #${id} in index.html`);
-  const lineStart = html.lastIndexOf('\n', start) + 1;
-  const endMarker = '\n      </div>\n    </section>';
-  const end = html.indexOf(endMarker, start);
-  if (end === -1) throw new Error(`Could not find closing section after #${id}`);
-  return html.slice(0, lineStart) + replacement + html.slice(end);
 }
 
 function weekFallback(slide, metadata) {
@@ -508,8 +397,6 @@ function updateHomepage(data, slide, slideUrl) {
   const heroTitle = extractTitle(slideHtml, slideDate);
   const heroTwist = extractHeroTwist(slideHtml, heroTitle);
   const heroWhy = extractHeroWhy(slideHtml, heroTitle);
-  const rankingItems = collectRankingItems(data, slideUrl);
-  const categoryItems = collectCategoryItems(data, rankingItems.map((item) => item.url));
   let html = fs.readFileSync(INDEX_HTML, 'utf8');
 
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?\/>\n\s*/i, '');
@@ -550,31 +437,17 @@ function updateHomepage(data, slide, slideUrl) {
   html = replaceElementText(html, 'sitrepAction', '出典と確認条件をスライドで確認。', 'slide reading guide', false);
   html = replaceHrefById(html, 'heroTodayBtn', slideUrl, 'hero today CTA', false);
   html = replaceElementText(html, 'heroTodayLabel', heroTodayLabel(slideDate), 'hero today label', false);
-  html = replaceElementText(html, 'heroEdition', heroTitle || heroTwist);
-  html = replaceElementText(html, 'heroDescription', heroWhy);
   html = replaceElementText(html, 'heroTwist', heroTwist, 'hero twist', false);
   html = replaceElementText(html, 'heroWhy', heroWhy, 'hero explanation', false);
 
-  html = replaceElementText(html, 'rankingNewsDate', data.news_date || '未確認');
-  const newsArchive = data.news_date && `daily-news/archive/${data.news_date}.html`;
-  html = replaceHrefById(html, 'rankingNewsLink', newsArchive && fs.existsSync(path.join(ROOT, newsArchive)) ? newsArchive : 'daily-news/', 'news picks link', false);
-  const rankingFallback = rankingItems.length
-    ? rankingItems.map(rankingCardHtml).join('\n')
-    : `          <a class="ranking-card" href="daily-news/">\n            <div class="rc-body"><h3 class="rc-title">ニュース一覧を開く</h3><span class="rc-source">AI Intelligence Hub</span></div>\n          </a>`;
-  html = replaceGrid(
-    html,
-    'rankingGrid',
-    `        <div id="rankingGrid" class="ranking-grid">\n${rankingFallback}\n        </div>`
-  );
-
-  const catFallback = categoryItems.length
-    ? categoryItems.map(categoryCardHtml).join('\n')
-    : `          <div class="cat-card"><div class="cat-label">ARCHIVE</div><div class="cat-title">最新スライドと過去ニュースはアーカイブから確認できます。</div><div class="cat-source"><a href="presentations/news_archive.html">アーカイブを見る →</a></div></div>`;
+  // The runtime only replaces this clock with news/latest.json from the same
+  // or a newer edition, so the built edition travels with the clock.
   const editionAttr = EDITION_LABELS.has(data.dailyReportEdition) ? ` data-news-edition="${data.dailyReportEdition}"` : '';
-  html = replaceGrid(
+  html = replaceFirst(
     html,
-    'catGrid',
-    `        <div id="catGrid" class="cat-grid" data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} data-excluded-news-urls="${escapeHtml(JSON.stringify([...HOMEPAGE_NEWS_EXCLUSIONS]))}">\n${catFallback}\n          <noscript>\n            <div class="cat-card"><div class="cat-label">LATEST</div><div class="cat-title">${escapeHtml(heroTitle)}</div><div class="cat-source"><a href="${slideUrl}">今日のスライドを見る →</a></div></div>\n          </noscript>\n        </div>`
+    /<span\b[^>]*\bid="heroUpdatedAt"[^>]*>/,
+    `<span data-news-date="${escapeHtml(data.news_date || '')}"${editionAttr} id="heroUpdatedAt">`,
+    'news clock edition'
   );
 
   html = replaceFirst(
@@ -826,7 +699,7 @@ function updateDailyBriefing() {
     ? `presentations/daily_reports/auto_daily_report_${date.replace(/-/g, '_')}.html` : 'presentations/auto_daily_report.html';
   const content = date && items.length ? items.map(item => {
     const change = [item.tldr, item.summary].find(japanese) || '日本語要約は未作成です。原文の出典をご確認ください。';
-    const audience = japanese(item.impact) ? `<p><strong>誰に関係するか:</strong> ${escapeHtml(short(item.impact))}</p>` : '';
+    const impact = japanese(item.impact) ? `<p><strong>誰に関係するか:</strong> ${escapeHtml(short(item.impact))}</p>` : '';
     const evidence = item.correction_note && item.claim_evidence;
     const firstClaim = evidence && evidence.claims?.find(claim => claim.status === 'matched');
     const sourceId = firstClaim?.source_refs?.[0]?.source_id;
@@ -834,7 +707,7 @@ function updateDailyBriefing() {
     const sourceUrl = normalizedArticleUrl(primary) ? primary : item.url;
     const sourceLabel = sourceUrl !== item.url ? '一次資料を読む →' : '出典を読む →';
     const sourceLink = /^https?:\/\//i.test(sourceUrl || '') ? ` <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${sourceLabel}</a>` : '';
-    return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p>${audience}${sourceLink}</li>`;
+    return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p>${impact}${sourceLink}</li>`;
   }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
   const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';
@@ -945,7 +818,7 @@ function main() {
       summary,
       sources: [
         {
-          name: 'AI Intelligence Hub',
+          name: 'VisionHub',
           url: slideUrl,
         },
       ],
