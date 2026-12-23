@@ -115,7 +115,7 @@ def render(title: str, kicker: str, out_path: Path) -> None:
     # Brand header
     brand_font = load_font(30)
     small_font = load_font(20)
-    draw.text((MARGIN, MARGIN - 12), "AI INTELLIGENCE HUB", font=brand_font, fill=ACCENT)
+    draw.text((MARGIN, MARGIN - 12), "VISIONHUB", font=brand_font, fill=ACCENT)
     draw.text(
         (MARGIN, MARGIN + 26),
         "visionhub.jp  /  AIの最前線を5分で",
@@ -195,7 +195,7 @@ def main() -> int:
     default_out = OG_DIR / "default.png"
     if args.force or not default_out.exists():
         render(
-            "毎日更新のAIニュースとスライド — AI Intelligence Hub",
+            "毎日更新のAIニュースとスライド — VisionHub",
             "VISIONHUB.JP",
             default_out,
         )
@@ -221,7 +221,7 @@ def main() -> int:
             text = slide.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        title = get_title(text, fallback="AI Intelligence Hub")
+        title = get_title(text, fallback="VisionHub")
         h = content_hash(title)
 
         key = slide.name

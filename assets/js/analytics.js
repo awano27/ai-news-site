@@ -141,7 +141,7 @@
         var slot=cta && cta.getAttribute('data-cta');
         if (t.closest('#searchResults')) slot='search-result';
         else if (t.closest(related)) slot='related-slide';
-        var known=['hero-today','hero-slide','hero-my-tools','sitrep','topics','site-search','topic-slide','search-result','related-slide'];
+        var known=['hero-today','hero-slide','hero-my-tools','sitrep','topics','site-search','topic-slide','search-result','related-slide','hero-subscribe','subscribe-feedly','subscribe-inoreader','subscribe-rss','slide-share-x','slide-share-hatena','slide-share-line','slide-share-bluesky','slide-subscribe-feedly','slide-subscribe-rss'];
         if (cta || slot) send('cta_click',{link_type:type,placement:known.indexOf(slot)>=0?slot:'other'});
         if (!cta && type==='external') send('outbound_click',{link_type:type});
       } catch (_) {}

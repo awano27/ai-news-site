@@ -212,7 +212,7 @@ def extract_slide_record(path: Path) -> dict | None:
     title = TRAILING_DATE_RE.sub("", _plain_text(title_m.group(1) if title_m else "")).strip()
     if not title:
         return None
-    row = {"date": day, "title": title, "category": "スライド", "source": "AI Intelligence Hub",
+    row = {"date": day, "title": title, "category": "スライド", "source": "VisionHub",
            "url": f"/presentations/day_slides/{path.name}", "type": "slide"}
     description = _SlideDescriptionParser()
     # Most slides carry the first description in the head. Keep parsing across

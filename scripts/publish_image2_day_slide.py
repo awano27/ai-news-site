@@ -288,7 +288,7 @@ def render_html(plan: PublishPlan, slide_titles: list[str]) -> str:
   <meta name="description" content="{summary}">
   <link rel="canonical" href="{plan.abs_page_url}">
   <meta property="og:type" content="article">
-  <meta property="og:site_name" content="AI Intelligence Hub">
+  <meta property="og:site_name" content="VisionHub">
   <meta property="og:title" content="{title} | {plan.date_dash}">
   <meta property="og:description" content="{summary}">
   <meta property="og:url" content="{plan.abs_page_url}">

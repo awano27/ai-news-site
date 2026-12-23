@@ -260,7 +260,7 @@ def json_ld(page: dict, url: str) -> str:
         "description": page["description"],
         "datePublished": page["published"], "dateModified": page["updated"], "inLanguage": "ja",
         "author": {"@type": "Person", "name": "awano27", "alternateName": "Claudian", "url": f"{SITE}/about.html"},
-        "publisher": {"@type": "Organization", "name": "AI Intelligence Hub", "url": f"{SITE}/",
+        "publisher": {"@type": "Organization", "name": "VisionHub", "url": f"{SITE}/",
                       "logo": {"@type": "ImageObject", "url": OG_IMAGE, "width": 1200, "height": 630}},
         "image": [OG_IMAGE],
         "mainEntityOfPage": url,
@@ -292,7 +292,7 @@ def render(page: dict, slides: dict) -> str:
   <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large" />
   <meta name="author" content="awano27 (Claudian)" />
   <meta property="og:type" content="article" />
-  <meta property="og:site_name" content="AI Intelligence Hub" />
+  <meta property="og:site_name" content="VisionHub" />
   <meta property="og:title" content="{title}" />
   <meta property="og:description" content="{desc}" />
   <meta property="og:url" content="{url}" />
@@ -313,7 +313,7 @@ def render(page: dict, slides: dict) -> str:
 <body>
   <header class="site-header">
     <div class="container header-row">
-      <a class="brand" href="/"><span class="brand-mark">AI</span><span>INTELLIGENCE HUB</span></a>
+      <a class="brand" href="/"><span class="brand-mark">AI</span><span>VisionHub</span></a>
       <nav class="nav" aria-label="グローバル">
         <a href="/">ホーム</a><a href="/presentations/recommended_tools/">ツール</a><a href="/about.html">運営者</a>
         <a href="/privacy-policy.html">プライバシー</a><a href="/contact.html">お問い合わせ</a>
@@ -332,14 +332,14 @@ def render(page: dict, slides: dict) -> str:
 {sections}
 
       <p style="color:var(--mute);font-size:12px;margin-top:48px;text-align:center">
-        最終更新：{e(page["updated"])} ／ © 2026 awano27 — AI Intelligence Hub
+        最終更新：{e(page["updated"])} ／ © 2026 awano27 — VisionHub
       </p>
     </article>
   </main>
 
   <footer class="site-footer">
     <div class="container footer-row">
-      <span>© 2026 awano27 — AI Intelligence Hub — AIの最前線を5分で</span>
+      <span>© 2026 awano27 — VisionHub — AIの最前線を5分で</span>
       <span>
         <a href="/about.html">About</a> ·
         <a href="/privacy-policy.html">Privacy</a> ·

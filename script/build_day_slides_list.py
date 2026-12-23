@@ -270,11 +270,11 @@ def render(data: dict) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>日次スライド一覧 — AI Intelligence Hub</title>
+  <title>日次スライド一覧 — VisionHub</title>
   <meta name="description" content="{escape(description_meta, quote=True)}" />
   <link rel="canonical" href="https://visionhub.jp/presentations/day_slides_list.html" />
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="AI Intelligence Hub">
+  <meta property="og:site_name" content="VisionHub">
   <meta property="og:title" content="日次スライド一覧 — AI NEWSSTAND">
   <meta property="og:description" content="{escape(description_meta, quote=True)}">
   <meta property="og:url" content="https://visionhub.jp/presentations/day_slides_list.html">
@@ -428,7 +428,7 @@ def render(data: dict) -> str:
     <div class="ntt-header-row">
       <a class="ntt-brand" href="/">
         <span class="ntt-brand-mark">AI</span>
-        <span class="ntt-brand-text">INTELLIGENCE HUB<small>DAILY AI INSIGHTS</small></span>
+        <span class="ntt-brand-text">VisionHub<small>DAILY AI INSIGHTS</small></span>
       </a>
       <nav class="ntt-nav">
         <a href="/#this-week" class="is-active">最新スライド</a>
