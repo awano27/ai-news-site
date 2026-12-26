@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>「GPT-6.3 Astra」が「GPT-6」で切れた不具合を、同じ入力で直して確かめる｜VisionHub AI実験室 第1回</title>
+  <meta name="description" content="要約から1文を取り出す処理が、型番の小数点を文末と判定していました。修正前と現行の処理を同じ19件の入力で比べた結果、まだ正しく区切れない例、手元で試す手順を紹介します。">
+  <link rel="canonical" href="https://visionhub.jp/presentations/ai-lab-01-model-name-truncation.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="VisionHub">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:title" content="「GPT-6.3 Astra」が「GPT-6」で切れた不具合を、同じ入力で直して確かめる">
+  <meta property="og:description" content="修正前と現行の処理を同じ19件の入力で比べた結果、まだ正しく区切れない例、手元で試す手順を紹介します。">
+  <meta property="og:url" content="https://visionhub.jp/presentations/ai-lab-01-model-name-truncation.html">
+  <meta property="og:image" content="https://visionhub.jp/assets/og-image.png">
+  <link rel="stylesheet" href="../assets/ntt-theme.css">
+  <link rel="stylesheet" href="../assets/css/engineering-note.css">
+  <script src="../assets/js/analytics.js" defer></script>
+  <script src="../assets/js/copy-code.js" defer></script>
+</head>
+<body class="ntt-page">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="ntt-header">
+    <div class="ntt-header-row">
+      <a class="ntt-brand" href="../index.html" aria-label="VisionHub トップ"><span class="ntt-brand-mark" aria-hidden="true">AI</span><span class="ntt-brand-text">VisionHub<small>DAILY AI INSIGHTS</small></span></a>
+      <nav class="ntt-nav" aria-label="サイト内"><a class="ntt-cta" href="my_tools.html#making">個人開発の記録</a></nav>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <article>
+      <header>
+        <p class="accent">VisionHub AI実験室 ／ 第1回</p>
+        <h1>「GPT-6.3 Astra」が<wbr>「GPT-6」で<wbr>切れた。<wbr>どう直し、<wbr>どう確かめるか</h1>
+        <p class="lead">日次レポートの一覧が、型番の小数点を文末と判定していました。現行の処理は、直す対象と守る挙動の14件にすべて合格しました。別に試した苦手な入力5件は、いまも正しく区切れません。</p>
+        <p class="byline">awano27　<time datetime="2026-12-26">2026年12月26日</time>　公開コードと保存データを使ったローカルの実験。調査、実行、執筆にはClaude Codeを使用</p>
+        <ul class="jump" aria-label="記事内の移動">
+          <li><a href="#results">14件の結果を見る</a></li>
+          <li><a href="#try">手元で試す</a></li>
+          <li><a href="#limits">まだ直っていない入力</a></li>
+          <li><a href="#agents">AIエージェントで試す手順</a></li>
+        </ul>
+      </header>
+
+      <section aria-labelledby="happened">
+        <p class="accent">01 ／ 何が起きたか</p>
+        <h2 id="happened">本文は正しいのに、一覧だけが切れていた</h2>
+        <p>2026年12月19日の日次レポートには、「GPT-6.3 Astra」がMicrosoft Copilotに加わったという記事がありました。保存された要約には型番が最後まで入っています。ところが、一覧の説明は <code>Microsoft Copilotに「GPT-6</code> で終わっていました。</p>
+        <p>一覧には、短い説明を別に作って表示します。その欄が空のときだけ、要約の先頭の1文を使います。切れたのは、この予備の処理を通った記事です。</p>
+        <p>同じ形の途中切れがほかにもないか、修正直前の版に残っていた日次レポートを調べました。一覧に説明がある183本、2,695行のうち、14行がピリオドの位置で切れていました。日付では10日分です。「DeepSeek-V4.1-Flash」や「$1.7 billion」も同じ切れ方でした。</p>
+        <details>
+          <summary>14行の数え方と範囲</summary>
+          <p>対象は、修正直前のコミット <code>df358847</code> にある2026年4月12日から12月26日の日次レポート242本です。このうち59本の一覧には、説明の文がありません。</p>
+          <p>一覧の説明が要約の先頭と一致し、続きが「ピリオドの直後に英数字」で始まる行を数えました。同じ記事が2回載った日は2行と数えています。これとは別に、90文字の上限で切れた行が32行ありました。</p>
+          <p>以前の<a href="visionhub-publishing.html#copy-title">7日分の再生成結果</a>は、閉じていない括弧なども含めて途中切れを数えています。期間と数え方が違うため、件数はそのまま比べられません。</p>
+        </details>
+      </section>
+
+      <section aria-labelledby="fix">
+        <p class="accent">02 ／ どう直したか</p>
+        <h2 id="fix">ピリオドの「次の文字」と、括弧の閉じ方を見る</h2>
+        <p>旧処理は、句点、感嘆符、疑問符、ピリオドのどれかが最初に出た位置で区切り、さらに90文字で切っていました。</p>
+        <pre><code># 旧処理（該当部分）
+m = re.split(r"[。！？.!?]\s*", s, maxsplit=1)
+tldr = (m[0] if m else s).strip()[:90]</code></pre>
+        <p>現行の処理は、次の4点を変えています。</p>
+        <ol>
+          <li>ピリオドは、直後が空白か文字列の終わりのときだけ文末の候補にします。「6.3」や「Node.js」は候補になりません。</li>
+          <li>「U.S.」のように、1文字の英字に続くピリオドは候補から外します。</li>
+          <li>かぎ括弧や丸括弧が閉じていなければ、次の候補まで進みます。</li>
+          <li>90文字の上限をなくし、長い1文も最後まで残します。</li>
+        </ol>
+        <pre><code># 現行処理（該当部分）
+_END = re.compile(r'[。！？!?]+[」』”）)]*|(?&lt;!\b[A-Za-z])\.(?=\s|$)')
+
+for match in _END.finditer(text):
+    part = text[:match.end()]
+    if all(part.count(left) == part.count(right) for left, right in _OPEN):
+        return part
+return text</code></pre>
+        <p>コードには「長い1文を残すのは意図したもの」とのコメントがあります。ほかにどんな直し方を検討したかは、記録に残っていません。</p>
+        <p class="fine">履歴で確かめる　<a href="https://github.com/awano27/ai-news-site/blob/df3588475341a1df42f8333e5c696b88380ca2aa/src/auto_collect/html_report_renderer.py#L132-L136">旧処理のコード</a>　／　<a href="https://github.com/awano27/ai-news-site/blob/e56239ddca4098add04af9d1e7b1fd84c6bdc3bf/src/auto_collect/copy_quality.py#L32-L38">現行処理のコード</a>　／　<a href="https://github.com/awano27/ai-news-site/commit/e56239ddca4098add04af9d1e7b1fd84c6bdc3bf">修正を取り込んだ変更（12月26日）</a></p>
+      </section>
+
+      <section aria-labelledby="results">
+        <p class="accent">03 ／ 実験の結果</p>
+        <h2 id="results">直す対象は0件から7件へ。通常の文末も7件とも維持</h2>
+        <p>入力を「直す対象」と「壊してはいけない挙動」に分けました。直す対象だけを試すと、何も切らずに全文を返す処理でも合格に近づいてしまうためです。</p>
+        <dl class="totals">
+          <div><dt>直す対象</dt><dd>0/7 → 7/7</dd></div>
+          <div><dt>壊してはいけない挙動</dt><dd>7/7 → 7/7</dd></div>
+          <div><dt>苦手な入力（合否の対象外）</dt><dd>1/5 → 0/5</dd></div>
+        </dl>
+        <p class="fine">左が旧処理、右が現行処理です。2026年12月26日、Windows 11とPython 3.11.15で実行しました。Python 3.10.20と3.13.14でも同じ結果です。</p>
+        <div class="table-scroll" role="region" aria-label="直す対象　7件" tabindex="0">
+          <table>
+            <caption>直す対象　7件</caption>
+            <thead><tr><th scope="col">確かめること</th><th scope="col">入力</th><th scope="col">旧処理の出力</th><th scope="col">現行処理の出力</th></tr></thead>
+            <tbody>
+              <tr data-case="model-version-in-quote">
+                <th scope="row">型番の小数点とかぎ括弧</th>
+                <td>Microsoft Copilotに「GPT-6.3 Astra」が追加され、Word、Excel、PowerPointのCopilotとAIエージェント「Copilot Cowork」、AIエージェント作成ツール「Copilot Studio」で利用可能に。</td>
+                <td data-legacy><b class="ng">不合格</b>　Microsoft Copilotに「GPT-6</td>
+                <td data-current><b class="ok">合格</b>　Microsoft Copilotに「GPT-6.3 Astra」が追加され、Word、Excel、PowerPointのCopilotとAIエージェント「Copilot Cowork」、AIエージェント作成ツール「Copilot Studio」で利用可能に。</td>
+              </tr>
+              <tr data-case="decimal-price">
+                <th scope="row">小数の金額</th>
+                <td>テスト用の単価は1件0.12ドルです。上限は月30ドルです。</td>
+                <td data-legacy><b class="ng">不合格</b>　テスト用の単価は1件0</td>
+                <td data-current><b class="ok">合格</b>　テスト用の単価は1件0.12ドルです。</td>
+              </tr>
+              <tr data-case="dotted-tool-name">
+                <th scope="row">名前に含まれるピリオド</th>
+                <td>検証用の画面はNode.jsで動かしました。次は表示を確認します。</td>
+                <td data-legacy><b class="ng">不合格</b>　検証用の画面はNode</td>
+                <td data-current><b class="ok">合格</b>　検証用の画面はNode.jsで動かしました。</td>
+              </tr>
+              <tr data-case="english-decimal">
+                <th scope="row">英文の小数と、その後の文末</th>
+                <td>The test budget is $1.7 million. The next review is in May.</td>
+                <td data-legacy><b class="ng">不合格</b>　The test budget is $1</td>
+                <td data-current><b class="ok">合格</b>　The test budget is $1.7 million.</td>
+              </tr>
+              <tr data-case="initials">
+                <th scope="row">1文字ずつの略語</th>
+                <td>The U.S. team tested three models. Results vary by task.</td>
+                <td data-legacy><b class="ng">不合格</b>　The U</td>
+                <td data-current><b class="ok">合格</b>　The U.S. team tested three models.</td>
+              </tr>
+              <tr data-case="sentence-inside-quote">
+                <th scope="row">かぎ括弧の中にある文末</th>
+                <td>担当者は「まず試します。来月に判断します」と話しました。次の議題は費用です。</td>
+                <td data-legacy><b class="ng">不合格</b>　担当者は「まず試します</td>
+                <td data-current><b class="ok">合格</b>　担当者は「まず試します。来月に判断します」と話しました。</td>
+              </tr>
+              <tr data-case="over-90-characters">
+                <th scope="row">90文字を超える1文</th>
+                <td>この例文は、一覧に表示する短い説明が九十文字を超えたときに、文の途中で切り捨てられず、条件や対象範囲を示す後半の語句まで残るかどうかを確かめるために、句点までの長さをわざと伸ばして作ったテスト用の一文です。次の文は表示しません。</td>
+                <td data-legacy><b class="ng">不合格</b>　この例文は、一覧に表示する短い説明が九十文字を超えたときに、文の途中で切り捨てられず、条件や対象範囲を示す後半の語句まで残るかどうかを確かめるために、句点までの長さをわざと伸ばして</td>
+                <td data-current><b class="ok">合格</b>　この例文は、一覧に表示する短い説明が九十文字を超えたときに、文の途中で切り捨てられず、条件や対象範囲を示す後半の語句まで残るかどうかを確かめるために、句点までの長さをわざと伸ばして作ったテスト用の一文です。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine">最初の1件は12月19日のレポートに保存されていた要約です。残りは架空の例です。末尾の句点やピリオドの有無は、合否に数えません。</p>
+        <details>
+          <summary>壊してはいけない挙動の7件を見る</summary>
+          <div class="table-scroll" role="region" aria-label="壊してはいけない挙動　7件" tabindex="0">
+          <table>
+            <caption>壊してはいけない挙動　7件</caption>
+            <thead><tr><th scope="col">確かめること</th><th scope="col">入力</th><th scope="col">旧処理の出力</th><th scope="col">現行処理の出力</th></tr></thead>
+            <tbody>
+              <tr data-case="japanese-period">
+                <th scope="row">句点で終わる通常の文</th>
+                <td>対象は社内の開発者です。来月から試します。</td>
+                <td data-legacy><b class="ok">合格</b>　対象は社内の開発者です</td>
+                <td data-current><b class="ok">合格</b>　対象は社内の開発者です。</td>
+              </tr>
+              <tr data-case="exclamation">
+                <th scope="row">感嘆符で終わる文</th>
+                <td>試作版を公開しました！詳しい手順は明日案内します。</td>
+                <td data-legacy><b class="ok">合格</b>　試作版を公開しました</td>
+                <td data-current><b class="ok">合格</b>　試作版を公開しました！</td>
+              </tr>
+              <tr data-case="question">
+                <th scope="row">疑問符で終わる文</th>
+                <td>何が変わるのでしょうか？変更点は二つあります。</td>
+                <td data-legacy><b class="ok">合格</b>　何が変わるのでしょうか</td>
+                <td data-current><b class="ok">合格</b>　何が変わるのでしょうか？</td>
+              </tr>
+              <tr data-case="english-two-sentences">
+                <th scope="row">文末のピリオドの後に別の英文が続く</th>
+                <td>The first test passed. The next run starts tomorrow.</td>
+                <td data-legacy><b class="ok">合格</b>　The first test passed</td>
+                <td data-current><b class="ok">合格</b>　The first test passed.</td>
+              </tr>
+              <tr data-case="english-then-japanese">
+                <th scope="row">英文の後に日本語の文が続く</th>
+                <td>The release notes are ready. 日本語版は来週公開します。</td>
+                <td data-legacy><b class="ok">合格</b>　The release notes are ready</td>
+                <td data-current><b class="ok">合格</b>　The release notes are ready.</td>
+              </tr>
+              <tr data-case="closing-parenthesis">
+                <th scope="row">丸括弧で閉じてから終わる文</th>
+                <td>試作版を公開しました（社内のみ）。外部公開は未定です。</td>
+                <td data-legacy><b class="ok">合格</b>　試作版を公開しました（社内のみ）</td>
+                <td data-current><b class="ok">合格</b>　試作版を公開しました（社内のみ）。</td>
+              </tr>
+              <tr data-case="no-terminator">
+                <th scope="row">文末記号がない短文</th>
+                <td>主要3モデルの比較表を公開</td>
+                <td data-legacy><b class="ok">合格</b>　主要3モデルの比較表を公開</td>
+                <td data-current><b class="ok">合格</b>　主要3モデルの比較表を公開</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        </details>
+        <p>これは、VisionHubの文字列処理を調べた結果です。AI製品の性能を測ったものではありません。19件は不具合を見つけるために選んだ入力なので、合格数を記事全体の正しさの割合とは読めません。</p>
+      </section>
+
+      <section aria-labelledby="try">
+        <p class="accent">04 ／ 手元で試す</p>
+        <h2 id="try">自分の文を入れて、2つの処理を比べる</h2>
+        <figure>
+          <label for="demo-text">調べる文</label>
+          <textarea id="demo-text" rows="3">面接で「弱点は？」と聞かれたときの答え方を紹介します。次は逆質問です。</textarea>
+          <div class="presets" aria-label="例文を入れる">
+            <button type="button" data-text="The U.S. team tested three models. Results vary by task.">英文の略語</button>
+            <button type="button" data-text="担当者は「まず試します。来月に判断します」と話しました。次の議題は費用です。">括弧の中の文末</button>
+            <button type="button" data-text="面接で「弱点は？」と聞かれたときの答え方を紹介します。次は逆質問です。">まだ切れる例</button>
+          </div>
+          <dl class="outputs" aria-live="polite">
+            <div><dt>旧処理</dt><dd id="demo-legacy">面接で「弱点は</dd></div>
+            <div><dt>現行処理</dt><dd id="demo-current">面接で「弱点は？」</dd></div>
+          </dl>
+          <figcaption>ブラウザ内で動く移植版です。入力した文は送信しません。19件の入力で、Python版と同じ出力になることをテストしています。</figcaption>
+        </figure>
+
+        <h3>Pythonで実験を再現する</h3>
+        <p>Python 3.10以上があれば、追加のパッケージなしで動きます。通信するのはファイルの取得だけです。PowerShellでは次を実行します。</p>
+        <div class="command"><pre><code>New-Item -ItemType Directory ai-lab-01 | Out-Null
+Set-Location ai-lab-01
+foreach ($name in 'cases.json','legacy.py','current.py','starter.py','run.py') {
+  Invoke-WebRequest "https://visionhub.jp/examples/ai-lab-01/$name" -OutFile $name
+}
+python run.py legacy current</code></pre></div>
+        <p>不合格になった入力について、期待した文と実際の出力が表示されます。最後の合計が上の表と同じなら再現できています。<code>starter.py</code> を書き換えて次を実行すると、自分の実装を同じ条件で判定できます。</p>
+        <div class="command"><pre><code>python run.py starter</code></pre></div>
+        <p><a href="../examples/ai-lab-01/README.md">macOS・Linuxの手順と、終了コードの意味を読む（README）</a>　／　<a href="../examples/ai-lab-01/cases.json">19件の入力と期待出力（JSON）</a>　／　<a href="../examples/ai-lab-01/results.json">実行結果（JSON）</a></p>
+      </section>
+
+      <section aria-labelledby="limits">
+        <p class="accent">05 ／ 限界</p>
+        <h2 id="limits">まだ正しく区切れない入力がある</h2>
+        <p>現行処理が苦手な形を選んで試したところ、5件とも期待どおりになりませんでした。最後の1件は、旧処理のほうが正しく区切れます。略語の途中で切らない規則が、1文字の単語で終わる英文にも効いてしまうためです。</p>
+        <div class="table-scroll" role="region" aria-label="現行処理が苦手な入力　5件" tabindex="0">
+          <table>
+            <caption>現行処理が苦手な入力　5件</caption>
+            <thead><tr><th scope="col">確かめること</th><th scope="col">入力</th><th scope="col">旧処理の出力</th><th scope="col">現行処理の出力</th></tr></thead>
+            <tbody>
+              <tr data-case="quoted-question">
+                <th scope="row">閉じ括弧の直前にある疑問符</th>
+                <td>面接で「弱点は？」と聞かれたときの答え方を紹介します。次は逆質問です。</td>
+                <td data-legacy><b class="ng">不合格</b>　面接で「弱点は</td>
+                <td data-current><b class="ng">不合格</b>　面接で「弱点は？」</td>
+              </tr>
+              <tr data-case="brand-exclamation">
+                <th scope="row">名前に含まれる感嘆符</th>
+                <td>架空の検索サービスHello! Searchを試しました。次は速度を測ります。</td>
+                <td data-legacy><b class="ng">不合格</b>　架空の検索サービスHello</td>
+                <td data-current><b class="ng">不合格</b>　架空の検索サービスHello!</td>
+              </tr>
+              <tr data-case="title-abbreviation">
+                <th scope="row">2文字以上の略語</th>
+                <td>Example Inc. published a test report. It has 12 pages.</td>
+                <td data-legacy><b class="ng">不合格</b>　Example Inc</td>
+                <td data-current><b class="ng">不合格</b>　Example Inc.</td>
+              </tr>
+              <tr data-case="numbered-list">
+                <th scope="row">番号付きの手順</th>
+                <td>1. 入力を確認します。2. 結果を記録します。</td>
+                <td data-legacy><b class="ng">不合格</b>　1</td>
+                <td data-current><b class="ng">不合格</b>　1.</td>
+              </tr>
+              <tr data-case="single-letter-ending">
+                <th scope="row">1文字の英単語で終わる文</th>
+                <td>We picked plan B. The cost did not change.</td>
+                <td data-legacy><b class="ok">合格</b>　We picked plan B</td>
+                <td data-current><b class="ng">不合格</b>　We picked plan B. The cost did not change.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>実際のデータにも、同じ形はあるか</h3>
+        <p>2026年10月9日から12月26日までの保存データ71日分、要約6,673件に現行処理を当てました。途中切れの可能性がある形を機械的に探すと10件見つかり、読んで確かめると5件が文の途中で切れていました。4件は「弱点は？」のように閉じ括弧の直前に記号がある文、1件は人名の前の「Dr.」です。</p>
+        <p>この5件にはすべて短い説明が別にあり、通常は一覧に要約の1文を使いません。画面で切れて見えたという意味ではありません。探した形は限られるため、残りの6,663件に途中切れがないとも言えません。</p>
+        <h3>この実験で分からないこと</h3>
+        <ul>
+          <li>要約の内容が事実か、翻訳が正しいか。</li>
+          <li>短い説明がすでにある記事を、別の検査がどこまで正しく扱えるか。</li>
+          <li>読者が記事を選びやすくなったか。公開後の閲覧や操作への影響は測っていません。</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="agents">
+        <p class="accent">06 ／ AIエージェントで試す</p>
+        <h2 id="agents">同じ不具合を、Claude CodeやCodexに直してもらうなら</h2>
+        <p>この小さな不具合は、<a href="ai_coding_agents_guide.html#comparison">コーディングエージェントの比較表</a>を読んだ後の試し運転にも使えます。開始時のファイルとハッシュ、依頼文、権限、15分の制限時間、合格条件をそろえる手順を用意しました。</p>
+        <p><strong>製品ごとの結果は未測定です。</strong>VisionHubは、この手順で外部のAIを実行していません。上の実験結果を、特定の製品の成績として読まないでください。</p>
+        <p>記録用の表には、成功数と試行数のほか、余計な変更、追加指示の回数、レビュー時間、費用を書く欄があります。1回だけの成功や失敗で順位を決めないためです。</p>
+        <p><a href="../examples/ai-lab-01/compare-agents.md">依頼文と合格条件、記録表を開く</a></p>
+      </section>
+
+      <section aria-labelledby="next">
+        <p class="accent">続けて読む</p>
+        <h2 id="next">次に確かめること</h2>
+        <ul class="next">
+          <li><a href="visionhub-publishing.html#copy-title">7日分のレポートを作り直して何が変わったか</a></li>
+          <li><a href="failure-log-01-leftover-commit-deadlock.html">AI開発で失敗した話　1回の公開失敗が、翌朝からの処理を止め続けた例</a></li>
+          <li><a href="../articles/claim-evidence-design.html#reproduce">文が切れていなくても、根拠の確認が古くなる場合を試す</a></li>
+        </ul>
+      </section>
+    </article>
+  </main>
+  <footer class="ntt-footer"><div class="ntt-footer-row"><a class="ntt-footer-brand" href="../index.html">VisionHub</a><a href="my_tools.html#making">個人開発の記録に戻る →</a></div></footer>
+  <script>
+    // demo-functions-start
+    function legacySentence(value) {
+      return Array.from(value.split(/[。！？.!?]\s*/)[0].trim()).slice(0, 90).join('');
+    }
+    function currentSentence(value) {
+      const text = value.trim().split(/\s+/).join(' ');
+      const end = /[。！？!?]+[」』”）)]*|(?<!(?<![\p{L}\p{N}_])[A-Za-z])\.(?=\s|$)/gu;
+      const pairs = ['「」', '『』', '（）', '()', '【】', '“”', '[]'];
+      const count = (part, mark) => part.split(mark).length;
+      for (const match of text.matchAll(end)) {
+        const part = text.slice(0, match.index + match[0].length);
+        if (pairs.every(([left, right]) => count(part, left) === count(part, right))) return part;
+      }
+      return text;
+    }
+    // demo-functions-end
+    const field = document.getElementById('demo-text');
+    function compare() {
+      document.getElementById('demo-legacy').textContent = legacySentence(field.value) || '（空）';
+      document.getElementById('demo-current').textContent = currentSentence(field.value) || '（空）';
+    }
+    field.addEventListener('input', compare);
+    document.querySelectorAll('.presets button').forEach((button) => {
+      button.addEventListener('click', () => { field.value = button.dataset.text; compare(); });
+    });
+    compare();
+  </script>
+</body>
+</html>

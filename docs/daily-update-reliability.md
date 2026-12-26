@@ -63,6 +63,23 @@ Select-String -Path "logs/auto_collect/$day.log" -SimpleMatch "[Timing]"
 
 サイトマップは Pages が配信直前の HTML 一式から生成する。互換用 JSON のジョブはサイトマップをコミットしない。新しい作業環境でファイルを取得しただけで無関係なページの更新日が変わり、配信が重複するのを防ぐ。リポジトリのサイトマップはスライド公開などで更新するため、最新ニュースの掲載状況は [配信中のサイトマップ](https://visionhub.jp/sitemap.xml) で確認する。
 
+### 掲載後に足す続報と数字の読み方
+
+過去の版の本文と新着・続報の判定は変えない。`scripts/annotate_news.py` が `<!-- news-note:start -->` から `<!-- news-note:end -->` までの注記だけを入れ直し、[続報の一覧](../presentations/story-updates.html) と `public-pages/news/story_threads.json` を作る。日次処理では検索同期の後に実行し、失敗しても当日版の公開は続く。
+
+- 当日の続報判定で変更点が記録された記事は自動で結ばれる。判定の参照範囲（7日）を超える続報は [story_threads.json](../config/story_threads.json) に、前後の掲載日とURL、変わったこと、確認日、出典と確認方法を書く。製品名が同じだけの記事、同じ発表の別媒体の記事は結ばない。
+- 主要ニュースの数字は [number_readings.json](../config/number_readings.json) に書く。開けなかった資料は `access: unavailable` とし、主張の根拠に使わない。`verification.fingerprint` は原文を照合した人が `claim_fingerprint` で計算して記録する。
+- 書き込む前に `python scripts/annotate_news.py --check` で対象数を確認できる。終了コード1なら、未反映か記録の誤りがある。日次処理では警告だけになるため、記録を直した日は手動でも実行する。`publish_daily_report.py` は、注記を除いた本文が公開済みの版と違うページがあると公開を止める。
+
+### 週刊・月刊、期限、ツール記録の更新
+
+週刊・月刊、カレンダー、ツール記録は日次処理に接続していない。人が元データを確かめてから手動で実行する。どれも通信せず、入力に誤りがあれば前回のページを残す。
+
+- 週刊・月刊は `python scripts/build_digests.py --candidates 2026-W52` で候補を出し、`config/digests/` に編集データを書いて `python scripts/build_digests.py` を実行する。
+- 変更・終了カレンダーは [service_changes.json](../config/service_changes.json) を直して `python scripts/build_service_changes.py` を実行する。「適用の確認が必要」と出た項目は、公式資料で状態を確かめる。
+- ツールの利用記録は [tool_reviews.json](../config/tool_reviews.json) と [記録の書き方](tool-review-template.md) を使い、`python scripts/build_tool_reviews.py` を実行する。
+- 最後に `node scripts/build-homepage-latest.js` を実行すると、トップの「ニュースの続き」が最新の確定版と近い期限に変わる。
+
 ### Pages が再配信を省く条件
 
 アーカイブ成功後と Pages 単独の定期起動の初回に限り、ビルドの検査後に配信中の版を照合する。コミットと日付が取得した main と一致し、ホーム、日次記事、検索、品質、アーカイブ、主要 URL、互換 API 2本、旧ニュース一覧の版情報の確認に合格し、照合前後で配信の実行番号も変わらなければ、アップロードと再配信を省く。結果は Pages のビルドの実行概要に残る。照合不能時は通常の配信に進む。push、手動配信、失敗後の再実行、基本版や互換用 JSON から明示的に依頼された配信は従来どおり実行する。

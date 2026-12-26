@@ -5,7 +5,7 @@
 <main class="wrap" id="main">
 <div class="hero"><p class="kicker">開発・コード修正</p><h1>AIにコード修正を任せる</h1><p class="lead">直したい動作と、変えてはいけない動作を先に決める。AIに実装とテストを任せ、差分を人が確認する。</p><p class="small">掲載情報は2026年11月22日確認。現在の提供条件は未確認です。製品間の比較実測は行っていません。</p></div>
 <section class="paper recommend" aria-labelledby="default"><p class="kicker">迷ったらこの構成</p><h2 id="default">普段のエディターで、小さな不具合を1件直す。</h2><p>既存のテストが動くリポジトリで、会社やチームが承認しているエージェントを使います。VS CodeでGitHub Copilotを使っているなら、まずエディター内のCopilotセッションから。最初に取り入れるなら、再現条件と「どうなれば完了か」に加え、何を確認できなかったかを先に報告するルールを決めます。</p></section>
-<div class="jump" role="navigation" aria-label="このページ内"><a href="#x-practices">Xのおすすめ実践</a><a href="#choose">使い分け</a><a href="#steps">始める3ステップ</a><a href="#prompt">依頼文テンプレート</a><a href="#review">レビュー</a><a href="#sources">出典</a></div>
+<div class="jump" role="navigation" aria-label="このページ内"><a href="#x-practices">Xのおすすめ実践</a><a href="#choose">使い分け</a><a href="#steps">始める3ステップ</a><a href="#impact">影響調査の依頼文</a><a href="#prompt">依頼文テンプレート</a><a href="#review">レビュー</a><a href="#sources">出典</a></div>
 <section id="x-practices" aria-labelledby="x-title">
 <h2 id="x-title">Xで見つけた、今取り入れたい3つのやり方</h2>
 <p>選んだ基準は、モデルの人気ではなく「次の修正から手順を変えられるか」。投稿の日付は日本時間です。製品仕様は公式資料、使い方や実績は公開事例として区別しています。</p>
@@ -49,6 +49,39 @@
 <li><strong>失敗を再現してから、最小限だけ直す</strong>不具合を再現するテストを追加し、期待した理由で失敗することを確認。最小限の修正後に同じテストを実行し、これまで動いていたケースも確かめます。再現できない場合は推測で書き換えず、足りない条件を確認します。<a href="#verification">[4]</a></li>
 <li><strong>差分と実行結果を人が確認する</strong>変更点、実際に実行したコマンド、成功・失敗・未実行を分けて報告させます。共有リポジトリではPRにまとめ、CIの実行結果とレビューを通してからマージします。<a href="#azure">[5]</a></li>
 </ol></section>
+<section id="impact"><p class="kicker">エンジニア向けレシピ</p><h2>変更する前に、影響する範囲を調べる</h2>
+<p>AIにコードを直させる前に、どこが壊れ得るかを一覧にします。持ち帰るのは、調査の依頼文と、確認するテストの一覧です。</p>
+<div class="fiction"><p><strong>入力例（架空の例）</strong>　金額の表示を「1200円」から「1,200円」に変えたい、という依頼です。社外に出せないコードは、会社が認めた環境だけで扱います。</p><pre>pricing.py     def format_price(amount): return f"{amount}円"
+invoice.py     f"合計 {format_price(amount)}"
+csv_export.py  f"{name},{format_price(amount)}"
+csv_import.py  name, price = line.split(",")
+test_prices.py 合計の表示（800円）、CSVの書き出しと読み戻し（1200円）</pre></div>
+<div class="tpl"><div class="tpl-head"><span>影響調査の依頼文</span><button class="copy" type="button" aria-live="polite">コピー</button></div><pre><code>目的：（変えたい関数や設定）の出力を、（今の値）から（新しい値）に変えたときの影響を調べる。
+今回は調査だけ。コードは変更しない。
+
+調べること：
+1. 直接の呼び出し元
+2. 結果を分割、変換、保存、比較している箇所
+3. 名前を文字列で参照している箇所（設定、テンプレートなど）
+4. 影響を受ける既存のテストと、足りないテスト
+
+報告の形：
+影響箇所 ｜ 根拠（ファイル:行） ｜ 起こり得る変化 ｜ 確認するテスト ｜ 状態（確認済み・推定・未確認）
+
+守ること：
+- 根拠の行を示せないものは「推定」と書く。
+- 見つからなかった場合は、検索した語と範囲を書く。「影響なし」とは書かない。
+- 実行していないテストを「通過」と書かない。
+- 範囲外の変更、依存の追加、commitはしない。</code></pre></div>
+<h3>説明用の出力例</h3>
+<div class="scroll" tabindex="0" role="region" aria-label="影響調査の出力例。狭い画面では左右にスクロールできます"><table><thead><tr><th>影響箇所</th><th>根拠</th><th>起こり得る変化</th><th>確認するテスト</th><th>状態</th></tr></thead><tbody>
+<tr><td>請求書の合計</td><td>invoice.py:5</td><td>表示が「合計 1,200円」になる</td><td>1,000円以上の金額を追加。今の800円では変化を検出できない</td><td>確認済み</td></tr>
+<tr><td>CSVの読み戻し</td><td>csv_export.py:5、csv_import.py:2</td><td>金額のカンマが列の区切りと混ざり、読み込みに失敗する</td><td>書き出しと読み戻しを続けて行うテスト</td><td>確認済み</td></tr>
+<tr><td>メールの文面</td><td>渡されたファイルにない</td><td>判断できない</td><td>テンプレートを「format_price」で検索</td><td>未確認</td></tr>
+</tbody></table></div>
+<p class="small">この架空のコードだけを、2026年12月26日にPythonで実行しました。変更前は2件とも成功しました。変更後は800円の表示テストが成功したまま、CSVのテストが失敗しました。AIが出した回答ではなく、AI製品の評価でもありません。</p>
+<div class="routes"><div class="paper"><h3>誤りやすい点</h3><ul><li>呼び出し元だけを調べ、書き出したデータを読む側を見落とす。</li><li>テストが通ったことを、変更を確かめた証拠とみなす。</li><li>「検索で見つからない」を「影響がない」と言い換える。</li></ul></div><div class="paper"><h3>合格基準</h3><ul><li>どの行にも、ファイルと行番号、または調べた範囲がある。</li><li>変更前と変更後で結果が変わるテストが1件以上ある。</li><li>未確認の項目に、誰が見ても実行できる次の確認が書かれている。</li></ul></div></div>
+</section>
 <section id="prompt"><h2>コピペ用：既存の挙動を壊さずに修正する</h2><p>架空の表示フォーマッターを直す例です。実際の依頼では対象ファイルとテストコマンドを自分の環境に置き換えてください。</p><details open><summary>エージェントへの依頼文</summary><pre>目的：項目がゼロ件のとき、一覧の表示を「項目なし」にする。
 
 受け入れ条件：
@@ -76,4 +109,22 @@
   <p>ニュースとスライドが同じ日に更新されると、どちらの日付を読んでもテストを通過します。<a href="./visionhub-publishing.html#dates-title">VisionHubで対象日をずらした再現例</a>では、日付を切り替えて判定を比べられます。</p>
   <p>画面を開くだけの操作でも、保存済みの記録を変えてしまうことがあります。<a href="./my_tools.html#kaizenlog">KaizenLogで表示専用に直した事例</a>を参考に、操作前後で変わってはいけないデータもテストに加えましょう。</p>
 </section>
-</main><footer><div class="wrap small"><a href="./ai-task-guide.html">← タスク一覧に戻る</a></div></footer></body></html>
+</main><footer><div class="wrap small"><a href="./ai-task-guide.html">← タスク一覧に戻る</a></div></footer><script>
+  document.querySelectorAll('.tpl .copy').forEach(function (btn) {
+    var label = btn.textContent;
+    btn.addEventListener('click', function () {
+      var code = btn.closest('.tpl').querySelector('code');
+      function show(text) {
+        btn.textContent = text;
+        setTimeout(function () { btn.textContent = label; }, 2400);
+      }
+      function selectText() {
+        getSelection().selectAllChildren(code);
+        show('選択しました。手動でコピーしてください');
+      }
+      if (!navigator.clipboard) return selectText();
+      navigator.clipboard.writeText(code.textContent).then(function () { show('コピーしました'); }, selectText);
+    });
+  });
+</script>
+</body></html>
