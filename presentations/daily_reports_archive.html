@@ -103,12 +103,11 @@
         ※ 1トピック深掘りの日次スライドは <a href="day_slides_index.html">日次スライド索引</a> / <a href="day_slides_list.html">スライド一覧</a> を参照してください。
       </p>
 
-      <h2>月次ダイジェスト</h2>
+      <h2>週刊・月刊まとめ</h2>
       <p class="lede" style="margin-top:-8px">
-        その月の重要ニュースをカテゴリ別に整理した月次版。SEOクエリ「YYYY年◯月 AIニュース まとめ」対応。
+        その週や月に、使い方や導入の判断が変わったニュースを読み返せます。
       </p>
-      <div id="digestRow" class="digest-row">
-        <div class="empty">月次ダイジェストを読み込み中…</div>
+      <div id="digestRow" class="digest-row"><a class="digest-card" href="digests/index.html"><span class="m">週刊・月刊の一覧</span></a>
       </div>
 
       <h2>日次レポート（日付順）</h2>
@@ -159,20 +158,16 @@
     }
     function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
-    // Static: months that have a digest page under presentations/digests/
-    var DIGEST_MONTHS = ['2026-04','2026-03','2026-02','2026-01','2025-12','2025-11','2025-10','2025-09','2025-08'];
-    var MONTH_JP = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
-
     function renderDigests(){
-      var row = document.getElementById('digestRow');
-      row.innerHTML = DIGEST_MONTHS.map(function(ym){
-        var p = ym.split('-');
-        var href = 'digests/'+ym+'.html';
-        return '<a class="digest-card" href="'+href+'">'+
-                 '<span class="m">'+(+p[0])+'年 '+MONTH_JP[+p[1]-1]+'</span>'+
-                 '<span class="s">'+ym+' ダイジェスト</span>'+
-               '</a>';
-      }).join('');
+      return fetch('digests/index.json').then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(data){
+        document.getElementById('digestRow').innerHTML = data.digests.map(function(d){
+          var from = d.period_start.split('-').map(Number), to = d.period_end.split('-').map(Number);
+          return '<a class="digest-card" href="digests/'+esc(d.id)+'.html">'+
+                   '<span class="m">'+from[0]+'年 '+from[1]+'月'+(d.kind==='weekly' ? from[2]+'日〜'+to[1]+'月'+to[2]+'日' : '')+'</span>'+
+                   '<span class="s">'+(d.kind==='weekly' ? '週刊' : '月刊')+'まとめ'+(d.status==='final' ? '' : '（途中経過）')+'</span>'+
+                 '</a>';
+        }).join('');
+      }).catch(function(){});
     }
 
     function renderDays(entries, filter){

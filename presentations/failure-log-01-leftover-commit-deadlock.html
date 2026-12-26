@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1回の公開失敗が、翌朝からの処理を止め続けた｜AI開発で失敗した話 第1回</title>
+  <meta name="description" content="AIニュースの日次処理で、公開に失敗したコミットが手元に残り、翌朝からの生成を止め続けました。原因、最初の対策で起きた別の欠落、4つの方式を比べる再現手順を紹介します。">
+  <link rel="canonical" href="https://visionhub.jp/presentations/failure-log-01-leftover-commit-deadlock.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="VisionHub">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:title" content="1回の公開失敗が、翌朝からの処理を止め続けた">
+  <meta property="og:description" content="公開に失敗したコミットが手元に残り、翌朝からの生成を止め続けた障害の記録です。原因、最初の対策で起きた別の欠落、4つの方式を比べる再現手順を紹介します。">
+  <meta property="og:url" content="https://visionhub.jp/presentations/failure-log-01-leftover-commit-deadlock.html">
+  <meta property="og:image" content="https://visionhub.jp/assets/og-image.png">
+  <link rel="stylesheet" href="../assets/ntt-theme.css">
+  <link rel="stylesheet" href="../assets/css/engineering-note.css">
+  <script src="../assets/js/analytics.js" defer></script>
+  <script src="../assets/js/copy-code.js" defer></script>
+</head>
+<body class="ntt-page">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="ntt-header">
+    <div class="ntt-header-row">
+      <a class="ntt-brand" href="../index.html" aria-label="VisionHub トップ"><span class="ntt-brand-mark" aria-hidden="true">AI</span><span class="ntt-brand-text">VisionHub<small>DAILY AI INSIGHTS</small></span></a>
+      <nav class="ntt-nav" aria-label="サイト内"><a class="ntt-cta" href="my_tools.html#making">個人開発の記録</a></nav>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <article>
+      <header>
+        <p class="accent">AI開発で失敗した話 ／ 第1回</p>
+        <h1>1回の<wbr>公開失敗が、<wbr>翌朝からの<wbr>処理を<wbr>止め続けた</h1>
+        <p class="lead">AIニュースの日報は毎朝出ているのに、Xの投稿が3日続けて載りませんでした。止めていたのはモデルではなく、公開に失敗して手元に残った1つのコミットです。最初の対策は処理を動かしましたが、今度は過去1日分のページを捨てました。</p>
+        <p class="byline">awano27　<time datetime="2026-12-26">2026年12月26日</time>　公開リポジトリの変更履歴と、ローカルでの再現に基づく記録。調査、実行、執筆にはClaude Codeを使用</p>
+        <ul class="jump" aria-label="記事内の移動">
+          <li><a href="#cause">原因を読む</a></li>
+          <li><a href="#compare">4つの方式の結果</a></li>
+          <li><a href="#try">手元で再現する</a></li>
+          <li><a href="#apply">自分の開発で確かめる</a></li>
+        </ul>
+      </header>
+
+      <section aria-labelledby="condition">
+        <p class="accent">01 ／ 発生条件</p>
+        <h2 id="condition">2つの処理が、同じファイルを順番に書き換える</h2>
+        <p>2026年7月の日次ニュースは、1日に2回作られていました。朝7時ごろにクラウドが基本の版を公開し、8時台に手元のPCがXの投稿を加えた版で置き換えます。どちらも同じ「最新版」のファイルを書き換えます。</p>
+        <p>7月23日から、手元のPCによる版が公開されなくなりました。履歴に残るXの投稿数は次のとおりです。</p>
+        <div class="table-scroll" role="region" aria-label="日ごとのXの投稿数" tabindex="0">
+          <table class="narrow">
+            <caption>公開データに記録されたXの投稿数（2026年7月）</caption>
+            <thead><tr><th scope="col">日付</th><th scope="col">クラウドの版</th><th scope="col">手元のPCの版</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">7月21日</th><td>0件（7時02分）</td><td>27件（8時22分）</td></tr>
+              <tr><th scope="row">7月22日</th><td>0件（7時06分）</td><td>7件（8時38分）</td></tr>
+              <tr><th scope="row">7月23日</th><td>0件（7時08分）</td><td>公開の記録なし</td></tr>
+              <tr><th scope="row">7月24日</th><td>0件（7時06分）</td><td>公開の記録なし</td></tr>
+              <tr><th scope="row">7月25日</th><td>0件（7時06分）</td><td>8件（11時35分、対策後）</td></tr>
+              <tr><th scope="row">7月26日</th><td>0件（7時06分）</td><td>24件（8時15分）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine"><code>daily-news/data.json</code> の変更履歴から集計。時刻はコミットの日時です。7月20日にも手元の版がありませんが、<a href="https://github.com/awano27/ai-news-site/commit/c1de6fbc3aa8aced0331ff6c290432cc4b1b7588">別の原因による失敗</a>と記録されているため、この表に含めていません。</p>
+      </section>
+
+      <section aria-labelledby="flow">
+        <p class="accent">02 ／ 入力と出力</p>
+        <h2 id="flow">翌朝の入力に、前日の失敗が混ざる</h2>
+        <p>毎朝の処理が受け取る入力は、その日のニュースだけではありませんでした。前日の作業フォルダーの状態も入力になっていました。</p>
+        <ol>
+          <li>手元のPCが生成している間に、クラウドの更新が先に公開されます。</li>
+          <li>手元の版は公開を拒否されます。生成した結果は、1つのコミットとしてPCに残ります。</li>
+          <li>翌朝、処理は最初に、残ったコミットを最新の公開版へ載せ替えます（<code>git rebase</code>）。</li>
+          <li>両方が同じファイルを書き換えているため、衝突して中断します。</li>
+          <li>Xの投稿を集める手順まで進まずに終わります。コミットは残るので、次の朝も3から繰り返します。</li>
+        </ol>
+        <p>出力は、クラウドが作った「Xが0件の日報」です。ページ自体は毎日更新されるため、サイトを見ても処理の停止には気づきにくい状態でした。</p>
+      </section>
+
+      <section aria-labelledby="cause">
+        <p class="accent">03 ／ 原因</p>
+        <h2 id="cause">失敗の後始末を、翌朝の必須手順にしていた</h2>
+        <p>直接の原因は、自動生成したファイル同士の衝突です。ただし、衝突が1回起きるだけなら被害は1日分で済みます。何日も止まった理由は、次の2つでした。</p>
+        <ul>
+          <li><strong>残ったコミットを区別していなかった。</strong>作り直せる自動生成の結果も、人が書いた変更も、同じように載せ替えようとしました。</li>
+          <li><strong>「0件」に2つの意味があった。</strong>投稿が本当になかった日と、集める前に止まった日を、公開データから見分けられませんでした。</li>
+        </ul>
+        <p>要約するモデルを替えたり、依頼文を直したりしても、この障害は直りません。生成の前後にある、保存と再開の処理に原因がありました。</p>
+      </section>
+
+      <section aria-labelledby="options">
+        <p class="accent">04 ／ 対策と採用理由</p>
+        <h2 id="options">最初の対策は、動くようにしてデータを失った</h2>
+        <h3>7月25日　自動生成のコミットなら捨てる</h3>
+        <p>件名が自動生成の形式に一致し、当日分ではないコミットを、公開版に合わせて捨てるようにしました。理由は、同じファイルを当日の処理が作り直すからです。人が書いたコミットが混ざる場合は捨てません。</p>
+        <p>同じ日に、<a href="https://github.com/awano27/ai-news-site/commit/9ff84d06f">Xの投稿が2日続けて0件なら検査を失敗にする仕組み</a>も加えました。投稿がない日もあるため、1日だけの0件では止めません。</p>
+        <h3>10月29日　その日にしかないページまで捨てた</h3>
+        <p>この前提には漏れがありました。「最新版」は翌日も作り直せますが、10月29日付のニュース一覧や日次レポートを作るのは、10月29日の処理だけです。その日の公開が失敗し、次の処理がコミットを捨てたため、日付付きのページが公開版に残りませんでした。10月31日に、<a href="https://github.com/awano27/ai-news-site/commit/b52b3cf59">未公開だったコミットから手作業で戻した記録</a>があります。</p>
+        <h3>11月1日　退避してから、その日だけのファイルを戻す</h3>
+        <p>現在は、捨てる前に別の名前でコミットを退避します。次に、過去の日付が付き、公開版にまだないファイルだけを最新の公開版に載せ直します。当日分は退避してから作り直します。どちらにも当てはまらない人の変更は、衝突したら処理を止めて残します。</p>
+        <h3>採用しなかった方法と、その理由</h3>
+        <ul>
+          <li><strong>衝突したら手元を優先する。</strong>7月25日の修正では、開始時の載せ替えにもこの設定が入りました。8月2日に外しています。人の変更が残っていた場合に、公開版を黙って上書きするためです。</li>
+          <li><strong>戻したファイルだけを先に公開する。</strong>11月1日の変更で見送っています。その公開をきっかけに別の自動処理が動き、後から行う本番の公開とまた競合するためです。</li>
+        </ul>
+        <p>これ以外に検討した案は、記録に残っていません。</p>
+        <p class="fine">履歴で確かめる　<a href="https://github.com/awano27/ai-news-site/commit/b557109e3268aa708faf52cdb4bd47936afc206d">7月25日の修正</a>　／　<a href="https://github.com/awano27/ai-news-site/commit/c1de6fbc3aa8aced0331ff6c290432cc4b1b7588">8月2日の見直し</a>　／　<a href="https://github.com/awano27/ai-news-site/commit/032858f3917ad4316b29c78b994e2dbd386d85a8">11月1日の修正</a></p>
+      </section>
+
+      <section aria-labelledby="compare">
+        <p class="accent">05 ／ 検証結果</p>
+        <h2 id="compare">4つの方式に、同じ失敗を1回だけ起こす</h2>
+        <p>Gitのリポジトリを一時フォルダーに作り、3日分の処理を動かしました。どの方式でも1日目の公開をわざと失敗させ、2日目からは邪魔をしません。別の場面として、人が書いた変更が公開版と衝突する場合も試しました。</p>
+        <div class="table-scroll" role="region" aria-label="4つの方式の再現結果" tabindex="0">
+          <table>
+            <caption>再現した結果（2026年12月26日に実行）</caption>
+            <thead><tr><th scope="col">残ったコミットの扱い</th><th scope="col">2日目と3日目</th><th scope="col">公開版に届かない日付付きファイル</th><th scope="col">人の変更と衝突したとき</th></tr></thead>
+            <tbody>
+              <tr data-method="rebase"><th scope="row">載せ替えてから始める<br><small>7月25日より前</small></th><td data-later>始まらない</td><td data-missing>3日分すべて</td><td data-human>止まる</td></tr>
+              <tr data-method="theirs"><th scope="row">衝突したら手元を優先する<br><small>比較用。8月2日に外した設定だけを試す</small></th><td data-later>公開できた</td><td data-missing>なし</td><td data-human>上書きして進む</td></tr>
+              <tr data-method="discard"><th scope="row">自動生成なら捨てる<br><small>7月25日の修正</small></th><td data-later>公開できた</td><td data-missing>1日目の分</td><td data-human>止まる</td></tr>
+              <tr data-method="rescue"><th scope="row">退避し、その日だけのファイルを戻す<br><small>11月1日の修正</small></th><td data-later>公開できた</td><td data-missing>なし</td><td data-human>止まる</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>2日目が動いたかどうかだけを見ると、下の3つは同じ成功に見えます。過去のファイルが残ったか、人の変更を守ったかまで調べると差が出ます。</p>
+        <p>この表は、残ったコミットの扱いだけを書き直した教材の結果です。実際の処理については、リポジトリにある関連テスト5件を同じ日に実行し、すべて成功しました。過去分の復元、当日分の作り直し、人の変更との衝突を確かめるテストです。</p>
+        <p>履歴を見ると、7月25日の修正にはテストの追加がありません。捨てる動きを確かめるテストが入ったのは8月2日です。11月1日は順番が変わり、データを失う状態を再現するテストを先に記録してから、処理を直しています。</p>
+        <details>
+          <summary>実行した環境とテスト</summary>
+          <p>Windows 11（ビルド26300）、Python 3.11.15、Git 2.56.0、PowerShell 7。教材はPython 3.10.20と3.13.14でも同じ結果でした。macOSとLinuxでは実行していません。</p>
+          <pre><code>python -m pytest -q tests/test_daily_override_automation.py -k "stale or leftover or rescues or conflict or todays"</code></pre>
+        </details>
+      </section>
+
+      <section aria-labelledby="try">
+        <p class="accent">06 ／ 手元で試す</p>
+        <h2 id="try">使い捨てのリポジトリで再現する</h2>
+        <p>Python 3.10以上とGit 2.28以上があれば動きます。手元のリポジトリやGitの設定は変更しません。PowerShellでは次を実行します。</p>
+        <div class="command"><pre><code>New-Item -ItemType Directory failure-log-01 | Out-Null
+Set-Location failure-log-01
+foreach ($name in 'reproduce.py','expected.json') {
+  Invoke-WebRequest "https://visionhub.jp/examples/failure-log-01/$name" -OutFile $name
+}
+python reproduce.py</code></pre></div>
+        <p>確認したPCでは約40秒から1分半かかりました。最後に「expected.json と一致しました。」と表示されれば、上の表と同じ結果です。</p>
+        <p><a href="../examples/failure-log-01/README.md">macOS・Linuxの手順と、再現していない範囲を読む（README）</a>　／　<a href="../examples/failure-log-01/reproduce.py">再現スクリプト</a></p>
+      </section>
+
+      <section aria-labelledby="remaining">
+        <p class="accent">07 ／ 残る制約</p>
+        <h2 id="remaining">翌日へ広がるのは止めた。公開の失敗は別の問題</h2>
+        <ul>
+          <li>11月7日の変更には、直近28回の朝のうち8回が公開の失敗で終わったとあります。その日に、最新の公開版へ載せ直して再検査し、1回だけ再試行する処理が入りました。その後の失敗率は、今回測っていません。</li>
+          <li>残ったコミットの種類は件名で見分けます。人が同じ形式の件名を付けると、自動生成と判定されます。その場合も、捨てる前に退避したコミットは残ります。</li>
+          <li>欠落の検査は、Xの投稿が2日続けて0件のときに反応します。1日だけの停止は、この検査では見つかりません。</li>
+          <li>当時の実行ログは、公開リポジトリにありません。この記事の経緯は、変更履歴とその説明から確かめた範囲です。</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="apply">
+        <p class="accent">08 ／ 他の開発への応用</p>
+        <h2 id="apply">失敗した次の実行を、テストに入れる</h2>
+        <p>AIの出力を保存し、毎日や毎時に続けて動かす処理なら、同じ形の障害が起こりえます。成功した1回と失敗した1回に加えて、失敗した状態から始まる次の1回を試します。</p>
+        <p>そのとき、前回の残りを次の3つに分けておくと、捨ててよいものを決められます。</p>
+        <div class="table-scroll" role="region" aria-label="前回の残りの分け方" tabindex="0">
+          <table class="narrow">
+            <caption>前回の残りの分け方（編集部の提案）</caption>
+            <thead><tr><th scope="col">残ったもの</th><th scope="col">次の実行での扱い</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">次の実行で作り直せるもの</th><td>退避してから捨てる</td></tr>
+              <tr><th scope="row">その回にしかないもの</th><td>退避し、新しい状態の上に戻す</td></tr>
+              <tr><th scope="row">人が書いたもの、判断できないもの</th><td>自動で触らず、止めて知らせる</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>出力には件数だけでなく、「取得して0件」「取得できなかった」「まだ実行していない」のどれかを残します。今回の処理では、この区別がなく、3日間気づけませんでした。</p>
+        <h3>個人開発の2つのツールにある、似た設計</h3>
+        <p>次の2つは、<a href="my_tools.html">自作ツールの紹介</a>（2026年11月3日確認）に載せた仕様です。この記事のためにコードを読み直してはいません。今回の障害への対策として作ったものでもありません。</p>
+        <ul>
+          <li><a href="my_tools.html#dayloop">dayloopで、取り込みの失敗を「依頼なし」と区別した変更</a>。「0件」の意味を分ける例です。架空の入力例と回帰テストへのリンクもあります。</li>
+          <li><a href="my_tools.html#kaizenlog">KaizenLogが、手書きのメモを残して日誌を更新する方法</a>。自動で書き換える範囲を限る例です。</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="next">
+        <p class="accent">AI開発で失敗した話 ／ 関連する記録</p>
+        <h2 id="next">別の失敗から確かめる</h2>
+        <ul class="next">
+          <li><a href="ai-lab-01-model-name-truncation.html">AI実験室 第1回　モデル名が「GPT-6」で切れた不具合を、同じ入力で試す</a></li>
+          <li><a href="../articles/claim-evidence-design.html#problem">設計上の課題　企業価値と調達額を取り違えた例と、根拠を記録する仕組み</a></li>
+          <li><a href="visionhub-publishing.html#dates-title">運用の記録　ニュースとスライドの更新日を取り違えた例</a></li>
+        </ul>
+      </section>
+    </article>
+  </main>
+  <footer class="ntt-footer"><div class="ntt-footer-row"><a class="ntt-footer-brand" href="../index.html">VisionHub</a><a href="my_tools.html#making">個人開発の記録に戻る →</a></div></footer>
+</body>
+</html>

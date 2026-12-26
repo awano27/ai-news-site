@@ -14,6 +14,7 @@ from typing import Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.build_search_index import canonical_url
 from src.auto_collect.editions import edition_day
+from src.auto_collect.news_notes import as_published
 from src.auto_collect.publication_priority import EDITIONS, prefer_existing, should_publish
 
 
@@ -248,6 +249,24 @@ def _check_daily_publication(repo: Path, report_date: date) -> list[str]:
     return []
 
 
+_EDITION_PAGE = re.compile(r"(?:daily-news/archive/|presentations/daily_reports/auto_daily_report_)"
+                           r"(\d{4})[-_](\d{2})[-_](\d{2})\.html")
+
+
+def _earlier_edition_errors(repo: Path, report_date: date, changed_paths: Sequence[str], base: str) -> list[str]:
+    """A later run may add marked notes to an earlier edition, nothing else."""
+    errors = []
+    for path in changed_paths:
+        match = _EDITION_PAGE.fullmatch(path)
+        if not match or "-".join(match.groups()) == report_date.isoformat():
+            continue
+        before, page = _git(repo, ("show", f"{base}:{path}"), check=False), repo / path
+        if (before.returncode or not page.is_file()
+                or as_published(before.stdout) != as_published(page.read_text(encoding="utf-8"))):
+            errors.append(f"publication cannot change the published text of an earlier edition: {path}")
+    return errors
+
+
 def _strict_bundle_errors(repo: Path, report_date: date, changed_paths: Sequence[str]) -> list[str]:
     """Errors that make the working tree an unpublishable strict bundle for report_date."""
     errors = []
@@ -304,6 +323,7 @@ def _push_with_one_rebase_retry(repo: Path, report_date: date, *, require_qualit
         rebased_manifest = _load_manifest_from_head(repo, report_date)
         rebased_paths = _head_commit_paths(repo)
         errors = validate_changes(repo, rebased_manifest, changed_paths=rebased_paths)
+        errors += _earlier_edition_errors(repo, report_date, rebased_paths, "HEAD~1")
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"post-rebase publication validation failed: {error}", file=sys.stderr)
         return 1
@@ -333,6 +353,7 @@ def publish(repo: Path, report_date: date, message: str, *, push: bool = False,
         manifest = _load_manifest_from_head(repo, report_date)
         changed_paths = _changed_paths(repo, manifest)
         errors = validate_changes(repo, manifest, changed_paths=changed_paths)
+        errors += _earlier_edition_errors(repo, report_date, changed_paths, "HEAD")
         if not errors:
             candidate = _daily_data(repo)
             if _superseded(_daily_data(repo, "HEAD"), candidate, report_date, edition):
