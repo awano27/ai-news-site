@@ -393,7 +393,7 @@ body::after {
 }
 .row-title {
   flex: 1; font-size: 1.04rem; font-weight: 500; color: var(--t1);
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   letter-spacing: -.005em;
 }
 .row:hover .row-title { color: var(--cream); }
@@ -439,7 +439,7 @@ body::after {
   padding: 0 16px 0 50px;
 }
 .row.open .row-detail {
-  max-height: 1200px; opacity: 1;
+  max-height: none; opacity: 1;
   padding: 0 16px 16px 50px;
 }
 .d-summary {
@@ -674,6 +674,14 @@ body::after {
 .chart-canvas-wrap { position: relative; height: 180px; min-width: 0; }
 
 /* ═══ TL;DR + LABELS ═══ */
+.story-notes { color: var(--t2); font-size: .9rem; line-height: 1.75; margin: .6rem 0; max-width: 75ch; }
+.story-notes p { margin: .45rem 0; }
+.story-notes a, .story-notes summary { color: var(--cyan); cursor: pointer; }
+.selection-note { margin: 1rem 0 2rem; }
+.story-label { color: var(--cyan); font-size: .78rem; }
+.row, .gh, .mdl, .top3-card { overflow-wrap: anywhere; }
+.gh-info { min-width: 0; }
+.gh-desc, .gh-name, .gh-name a { white-space: normal; overflow-wrap: anywhere; }
 .row-tldr {
   font-size: .86rem; color: var(--t2); line-height: 1.55;
   padding: 0 18px 12px 50px;
@@ -853,6 +861,11 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
 </style>
 <!-- GA4_INJECTED v1 -->
 <script src="/assets/js/analytics.js" defer></script>
+<noscript><style>
+  .row .row-detail { display:block; opacity:1; visibility:visible; max-height:none; overflow:visible; padding-bottom:20px }
+  .row-head { cursor:default }
+  .row-arr,.row-tldr,.expand-btn,.tc-filter,#sort-score,#cat-filters,#search-input { display:none }
+</style></noscript>
 </head>
 <body>
 
@@ -867,7 +880,7 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
   <nav class="bar-nav">
     <a href="#dashboard" class="on">ダッシュボード</a>
     {{NAV_WATCH}}
-    <a href="#top3">まず読む</a>
+    {{NAV_TOP3}}
     <a href="#headlines">シグナル一覧</a>
     {{NAV_FUNDING}}
     {{NAV_GITHUB}}
@@ -896,6 +909,8 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
 
   {{TOP3_SECTION}}
 
+  {{EDITORIAL_METHOD}}
+
   <div class="sec-actions list-head" id="headlines-head">
     <div class="sec-h"><em>&#9654;</em> シグナル一覧 <small class="sec-sub">ダッシュボードの根拠になる全{{HL_COUNT}}件</small></div>
   </div>
@@ -909,8 +924,8 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
 
   <div class="score-legend">
     <span>スコア:</span>
-    <span><i class="dot dot-s"></i> 85+ 最重要</span>
-    <span><i class="dot dot-a"></i> 70+ 重要</span>
+    <span><i class="dot dot-s"></i> 80+ 最重要</span>
+    <span><i class="dot dot-a"></i> 67+ 重要</span>
     <span><i class="dot dot-b"></i> 50+ 注目</span>
     <span><i class="dot dot-c"></i> &lt;50 参考</span>
   </div>
@@ -923,6 +938,7 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
         <button class="expand-btn" data-target="headlines">すべて開く</button>
       </div>
     </div>
+    <p id="filter-empty" role="status" hidden>条件に合う記事がありません。検索語またはテーマを変更してください。</p>
     {{HEADLINES}}
   </section>
 
@@ -975,7 +991,19 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
 
   // Accordion toggle
   document.querySelectorAll('.row-head').forEach(function(h) {
+    h.tabIndex = 0;
+    h.setAttribute('role', 'button');
+    function syncDetail() {
+      var expanded = h.parentElement.classList.contains('open');
+      h.setAttribute('aria-expanded', String(expanded));
+      h.parentElement.querySelector('.row-detail').inert = !expanded;
+    }
+    syncDetail();
+    new MutationObserver(syncDetail).observe(h.parentElement, { attributes: true, attributeFilter: ['class'] });
     h.addEventListener('click', function() { h.parentElement.classList.toggle('open'); });
+    h.addEventListener('keydown', function(event) {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); h.click(); }
+    });
   });
 
   // Mobile menu toggle
@@ -1036,28 +1064,31 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
     });
   }
 
-  // Search filter
   var searchInput = document.getElementById('search-input');
-  if (searchInput) {
-    searchInput.addEventListener('input', function() {
-      var q = searchInput.value.toLowerCase();
-      document.querySelectorAll('#headlines .row').forEach(function(row) {
-        var title = row.querySelector('.row-title');
-        var detail = row.querySelector('.d-summary');
-        var text = (title ? title.textContent : '') + ' ' + (detail ? detail.textContent : '');
-        row.style.display = text.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
-      });
+  var activeTheme = '';
+  function filterRows() {
+    var q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    var visible = 0;
+    document.querySelectorAll('#headlines .row').forEach(function(row) {
+      var text = Array.from(row.querySelectorAll('.row-title, .d-summary, .row-src')).map(function(el) {
+        return el.textContent;
+      }).join(' ').toLowerCase();
+      var match = (!activeTheme || row.getAttribute('data-theme') === activeTheme) && text.includes(q);
+      row.style.display = match ? '' : 'none';
+      if (match) visible++;
     });
+    var empty = document.getElementById('filter-empty');
+    if (empty) empty.hidden = visible > 0;
   }
+  if (searchInput) searchInput.addEventListener('input', filterRows);
 
   // Theme filter (tags above the list + "一覧で見る" on theme cards)
   function applyTheme(theme) {
     document.querySelectorAll('#cat-filters .tag').forEach(function(t) {
       t.classList.toggle('active', (t.getAttribute('data-theme') || '') === theme);
     });
-    document.querySelectorAll('#headlines .row').forEach(function(r) {
-      r.style.display = !theme || r.getAttribute('data-theme') === theme ? '' : 'none';
-    });
+    activeTheme = theme;
+    filterRows();
   }
   document.querySelectorAll('#cat-filters .tag').forEach(function(tag) {
     tag.addEventListener('click', function() {
@@ -1074,7 +1105,11 @@ button.tag { font: inherit; font-family: var(--mono); font-size: .78rem; cursor:
   // Open the target row when arriving from a theme card / Top 3 link
   function openHashRow() {
     var row = location.hash && document.getElementById(location.hash.slice(1));
-    if (row && row.classList.contains('row')) { applyTheme(''); row.classList.add('open'); }
+    if (row && row.classList.contains('row')) {
+      if (searchInput) searchInput.value = '';
+      applyTheme('');
+      row.classList.add('open');
+    }
   }
   window.addEventListener('hashchange', openHashRow);
   openHashRow();

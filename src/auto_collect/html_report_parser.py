@@ -12,7 +12,7 @@ from typing import List, Dict
 
 from . import trend_tracker
 from .content_integrity import apply_financial_integrity
-from .claim_evidence import require_valid_evidence
+from .claim_evidence import require_valid_evidence, article_fingerprint
 
 
 def parse_daily_txt(txt_path: Path) -> Dict:
@@ -114,8 +114,10 @@ def parse_daily_txt(txt_path: Path) -> Dict:
         line_s = line.strip()
         if line_s.startswith("ソース:"):
             current_item["source"] = line_s[4:].strip()
+        elif line_s.startswith("📝 要約:"):
+            current_item["summary"] = line_s.removeprefix("📝 要約:").strip()
         elif line_s.startswith("🎯"):
-            tldr_text = line_s.replace("🎯", "").strip()
+            tldr_text = line_s.removeprefix("🎯").strip()
             tldr_text = re.sub(r"^TL;DR\s*:\s*", "", tldr_text, flags=re.IGNORECASE).strip()
             current_item["tldr"] = tldr_text
         elif line_s.startswith("📊"):
@@ -136,6 +138,15 @@ def parse_daily_txt(txt_path: Path) -> Dict:
             current_item["correction_note"] = line_s.split("訂正:", 1)[-1].strip()
         elif line_s.startswith("⚠ 整合性:"):
             current_item["integrity_status"] = line_s.split("整合性:", 1)[-1].strip()
+        elif line_s.startswith("🧭 Editorial:"):
+            metadata = json.loads(line_s.split("Editorial:", 1)[-1])
+            if (not isinstance(metadata, dict) or "editorial" in current_item
+                    or not isinstance(metadata.get("editorial"), dict)
+                    or set(metadata) - {"editorial", "copy_check", "reviewed_summary", "summary_model"}
+                    or not all(isinstance(value, str if key == "summary_model" else dict)
+                               for key, value in metadata.items())):
+                raise ValueError(f"Invalid editorial metadata in {txt_path}")
+            current_item.update(metadata)
         elif line_s.startswith("🔎 Claim Evidence:"):
             encoded = line_s.split("Claim Evidence:", 1)[-1].strip()
             try:
@@ -167,6 +178,8 @@ def parse_daily_txt(txt_path: Path) -> Dict:
         checked_items = []
         for item in result[section]:
             checked = apply_financial_integrity({**item, "date": result["date"]})
+            if "editorial" in checked and checked["editorial"].get("copy_hash") != article_fingerprint(checked):
+                raise ValueError(f"Editorial metadata does not match copy in {txt_path}")
             if checked.get("claim_evidence") is not None:
                 require_valid_evidence(checked["claim_evidence"], checked)
             checked_items.append(checked)
@@ -189,9 +202,9 @@ def build_report_data(
     s = a = b = c = 0
     for h in headlines:
         sc = h.get("score", 0)
-        if sc >= 85:
+        if sc >= 80:
             s += 1
-        elif sc >= 70:
+        elif sc >= 67:
             a += 1
         elif sc >= 50:
             b += 1

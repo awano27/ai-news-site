@@ -401,6 +401,11 @@ def apply_financial_integrity(article: Dict[str, Any]) -> Dict[str, Any]:
         re.search(r"前年|昨年|前回|過去|previous|prior|earlier", combined, re.IGNORECASE)
     )
     try:
+        # A held item may cross a projection that retains only the safe
+        # summary, or only the status plus old metrics. Redact both consistently
+        # until a source document has explicitly cleared the conflict.
+        if checked.get("integrity_status") == "pending_fact_check":
+            raise FinancialClaimError(checked.get("integrity_warning") or "financial values awaiting review")
         if historical_comparison and candidate_claims and not explicit_claims:
             checked["integrity_warning"] = (
                 "financial values span a prior-period comparison; manual source review recommended"

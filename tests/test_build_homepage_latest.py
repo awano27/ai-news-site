@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from html.parser import HTMLParser
 import shutil
@@ -208,7 +209,15 @@ def test_sitemap_regeneration_does_not_restore_oct7_comparison():
 
 def assert_entry_contract(html):
     assert_comparison_promo_removed(html)
-    assert "articles/claim-evidence-design.html" not in html
+    guide = BeautifulSoup(html, "html.parser").select_one(".home-guides")
+    assert [title.get_text(strip=True) for title in guide.select("h3")] == ["知る", "理解する", "試す", "検証する"]
+    assert {a['href'] for a in guide.select("a")} >= {
+        "articles/claim-evidence-design.html#reproduce", "presentations/visionhub-publishing.html#dates-title",
+        "presentations/visionhub-publishing.html#copy-title",
+        "presentations/my_tools.html#kimeru", "presentations/my_tools.html#kaizenlog", "presentations/my_tools.html#dayloop",
+        "presentations/ai-task-guide.html#tasks", "presentations/hubs/ai-model-comparison-2026.html",
+        "presentations/ai-coding-workflow-guide.html#prompt", "presentations/ai-meeting-notes-guide.html#template",
+    }
     assert_archive_at_page_end(html)
     page = Homepage(html)
     assert_home_layout(html)
@@ -358,7 +367,7 @@ def test_build_homepage_recovers_empty_state_when_a_slide_returns(tmp_path: Path
     assert "今日のスライドを読む" not in updated
     assert 'href="presentations/day_slides/day_slide_2026_09_05.html"' in updated
     assert 'href="daily-news/"' in updated
-    assert 'href="articles/claim-evidence-design.html"' not in updated
+    assert 'href="articles/claim-evidence-design.html#reproduce"' in updated
 
 
 @pytest.mark.parametrize("old,new", [
@@ -386,23 +395,28 @@ def test_build_drops_brand_suffix_and_unknown_audience(tmp_path, suffix):
     (slide_dir / "day_slide_2026_10_06.html").write_text(f"<title>見出しだけの回{suffix}</title>", encoding="utf-8")
     api = tmp_path / "public-pages/api/auto_daily_report/latest.json"
     api.parent.mkdir(parents=True)
+    from tests.node_clock import fixed_node_clock
     api.write_text(json.dumps({"date": "2026-10-06", "headlines": [
-        {"title": "English only", "tldr": "No Japanese copy", "impact": "", "score": 2},
-        {"title": "日本語の記事", "tldr": "変更点です。", "impact": "開発者に関係します。", "score": 1},
+        {"title": "English only", "tldr": "No Japanese copy", "impact": "", "score": 3, "url": "https://example.org/en"},
+        {"title": "別の日本語記事", "tldr": "変更点の補足です。", "impact": "", "score": 2, "url": "https://example.org/other"},
+        {"title": "日本語の記事", "tldr": "変更点です。", "impact": "開発者に関係します。", "score": 1, "url": "https://example.org/jp"},
     ]}), encoding="utf-8")
-    result = subprocess.run([node, str(script)], cwd=tmp_path, capture_output=True, text=True, check=False)
+    env = {**os.environ, 'NODE_OPTIONS': fixed_node_clock(tmp_path, '2026-10-06T03:00:00Z')}
+    result = subprocess.run([node, str(script)], cwd=tmp_path, capture_output=True, text=True, check=False, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
     html = (tmp_path / "index.html").read_text(encoding="utf-8")
     page = BeautifulSoup(html, "html.parser")
     assert page.select_one("#heroTwist").get_text(strip=True) == "見出しだけの回"
     assert page.select_one("#weekGrid .is-today .week-title").get_text(strip=True) == "見出しだけの回"
     brief = page.select_one("#dailyHeadlines")
-    assert [p.get_text(strip=True) for p in brief.find_all("p") if "誰に関係するか" in p.get_text()] == ["誰に関係するか:開発者に関係します。"]
+    assert [title.get_text(strip=True) for title in brief.select("h3")] == ["別の日本語記事", "日本語の記事"]
+    assert [p.get_text(strip=True) for p in brief.find_all("p") if "誰に関係するか" in p.get_text()] == ["誰に関係するか開発者に関係します。"]
     assert "影響対象は未確認" not in html
     assert_home_layout(html)
 
 
 def test_daily_briefing_independent_dates_and_regeneration(tmp_path):
+    from tests.node_clock import fixed_node_clock
     script = tmp_path / "scripts/build-homepage-latest.js"
     script.parent.mkdir(parents=True)
     shutil.copy2(ROOT / "scripts/build-homepage-latest.js", script)
@@ -417,13 +431,14 @@ def test_daily_briefing_independent_dates_and_regeneration(tmp_path):
     (slide_dir / "day_slide_2026_10_06.html").write_text("<title>図解</title><h1>図解</h1>", encoding="utf-8")
     for date in ["2026-10-07", "2026-10-08"]:
         api.write_text(json.dumps({"date": date, "headlines": [
-            {"title": f"AIニュース{i}<script>", "score": i, "tldr": "変更点です。", "impact": "開発者に関係します。"} for i in range(4)]}), encoding="utf-8")
-        result = subprocess.run([shutil.which("node"), str(script)], capture_output=True, text=True)
+            {"title": f"AIニュース{i}<script>", "score": i, "url": f"https://example.org/{i}", "tldr": "変更点です。", "impact": "開発者に関係します。"} for i in range(4)]}), encoding="utf-8")
+        env = {**os.environ, 'NODE_OPTIONS': fixed_node_clock(tmp_path, date + 'T08:00:00Z')}
+        result = subprocess.run([shutil.which("node"), str(script)], capture_output=True, text=True, env=env)
         assert result.returncode == 0, result.stderr
         html = (tmp_path / "index.html").read_text(encoding="utf-8")
         fragment = html.split('id="dailyHeadlines"', 1)[1].split('</ol>', 1)[0]
         assert fragment.count('<li>') == 3
-        assert '何が変わったか:' in fragment and '誰に関係するか:' in fragment
+        assert '何が変わったか' in fragment and '誰に関係するか' in fragment
         assert '&lt;script&gt;' in fragment and '<script>' not in fragment
         assert f'id="dailyReportDate">{date}' in html
         assert re.search(r'id="todaySlideDate"[^>]*>2026-10-06<', html)

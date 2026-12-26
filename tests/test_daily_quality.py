@@ -1,7 +1,11 @@
 from copy import deepcopy
+import json
 from types import SimpleNamespace
 import pytest
 from src.auto_collect import processor, llm_provider
+from src.auto_collect.copy_quality import check_copy, complete_sentence, figures, protected_terms, text_issues
+from src.auto_collect.processor import LLMProcessor
+from src.auto_collect.quality import article_errors
 
 
 def article(**changes):
@@ -952,3 +956,288 @@ def test_stale_items_neither_dilute_nor_inflate_the_exclusion_ratio():
     assert ok['input_count'] == 9
     assert ok['excluded_count'] == 1
     assert ok['article_count'] == len(published) == 8
+
+
+# Editorial copy checks shared by both editions.
+@pytest.mark.parametrize("text", [
+    "Google Flowアgentを新たに公開しました。",
+    "エMBEDディングジェッマを使った新しい検索機能です。",
+    "調査では senators が質問を続けた。",
+    "コーディングエージェン트를対象にした事例が報告されました。",
+    "会社 بشأن 設定について話しました。",
+    "対象期間は12月11?17日です。",
+    "Copilotに「GPT-6",
+    "新しいアプリの利用について詳しく説明して",
+    "利用は有料で、利用者は結果を確認する必要がありま",
+    "Acmeは開発者向けサービスを提供してい",
+    "入力条件は記事で公開されていま",
+    "英語の資料を翻訳してください。<script>",
+])
+def test_broken_text(text):
+    assert text_issues(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Microsoft CopilotでGPT-6.3 Astraを選べます。",
+    "国産モデルedama-petit-0.1-31b-a3bの重みを公開しました。",
+    "fast.aiがNode.jsの検証結果を発表した。", "APIキーを設定し、AIアプリに接続する。",
+    "「Gemma 4」のAPIは1.5倍速いとGoogleが発表。",
+])
+def test_complete_copy(text):
+    assert not text_issues(text)
+    assert complete_sentence(text + "次の説明です。") == text
+
+
+def test_pending_announcement_cannot_be_reported_as_completed():
+    source = ("OpenAI may announce GPT-6.3", "OpenAI may announce GPT-6.3 soon.")
+    title = "OpenAI、GPT-6.3を発表する可能性"
+    assert "lost_uncertainty" in check_copy(*source, "OpenAI、GPT-6.3を発表", title + "があります。")
+    assert "lost_uncertainty" in check_copy(*source, title, "OpenAIはGPT-6.3を発表した。提供時期は未確定です。")
+    assert "lost_uncertainty" not in check_copy(*source, title, "OpenAIはGPT-6.3を発表する可能性があります。")
+    assert "lost_uncertainty" not in check_copy(
+        "OpenAI announces plans for GPT-6.3", "OpenAI plans to offer GPT-6.3 soon.",
+        "OpenAI、GPT-6.3の提供計画を発表", "OpenAIはGPT-6.3の提供予定を発表しました。")
+
+
+@pytest.mark.parametrize("title,source,bad", [
+    ("Introducing EmbeddingGemma", "Use EmbeddingGemma for search.", "エMBEDディングジェッマで検索できます。"),
+    ("Deutsche Telekom uses Codex", "Deutsche Telekom offers live translation.", "デュテスケモでCodexを利用できます。"),
+    ("NovaForge introduces ZX-9410", "NovaForge is testing ZX-9410.", "NovaForgeがZX-941を試験しています。"),
+    ("The data center boom", "New engines could increase methane emissions.", "データセンターの台風で排出量が増加する可能性があります。"),
+    ("Data centers", "New engines could increase emissions.", "新規の設備で排出量が増加しました。"),
+    ("OpenAI claims a result", "OpenAI says it solved a problem.", "OpenAIが難問を解決した。"),
+    ("Metaの新機能", "早ければ2027年3月31日に提供する予定。", "Metaは2027年3月31日に提供する予定です。"),
+    ("New chip", "The test took 23 ms.", "測定時間は23秒でした。"),
+    ("New chip", "Costs fell to $10.", "利用料は10円になりました。"),
+    ("New chip", "It cost $6 million.", "費用は6億ドルでした。"),
+    ("New chip", "It is 20% faster than Alpha in the CPU test.", "Betaより20%高速になりました。"),
+    ("New chip", "It is up to 20% faster than Alpha on H100.", "Alphaより20%高速です。"),
+    ("New chip", "Accuracy rose from 82% to 93%.", "精度は93%から82%に変わりました。"),
+    ("Acme", "Acme charges $5 for input and $10 for output.", "Acmeは入力に10ドル、出力に5ドルを請求します。"),
+    ("Acme", "Acme is 20% slower than Alpha on H100.", "H100での測定では、AcmeはAlphaより20%高速です。"),
+    ("Acme may launch a service", "Acme may release the service.", "Acmeがサービスを公開しました。"),
+    ("Acme", "Acme does not support Japanese.", "Acmeで日本語を利用できます。"),
+    ("Acme", "Acme is not available in Japan.", "Acmeは国内で提供されています。"),
+    ("Acme", "新機能を公開　日本はまだ", "Acmeは日本国内でも提供しています。"),
+    ("Acme", "AIエージェントの数は人間の8倍以上", "AcmeではClaudeの利用が8倍以上です。"),
+    ("Acme", "初任給が11%減、転職も減り、賃金交渉で変化が見られました。", "転職も増加しました。"),
+    ("Acme", "AIが失業率に影響を与えていないと報告。", "失業率への影響は未認可です。"),
+    ("Acme", "この数学の難問を証明したとする論文草稿を示した。", "数学の難問を証明しました。"),
+    ("Acme", "Acme raises $20M at $300M valuation.", "Acmeの資金調達額は3億ドルです。評価額は2000万ドルです。"),
+    ("Acme", "Acme reported revenue of $40 million and a valuation of $200M.", "Acmeの売上高は2億ドルでした。"),
+    ("Acme", "Software accounts for 30% to 40% of its revenue.", "Acmeは前年比40%増を達成しました。"),
+    ("Acme AI", "Acme AI reported annualized revenue of $200 million.", "Acmeは年間売上高2億ドルを達成しました。"),
+    ("Gemini Helium", "Gemini Heliumの料金は入力1.5ドル/出力7.5ドル。", "Gemini Heliumは入力1.5ドルで利用できます。"),
+    ("Acme", "Acme charges $5 per million tokens for input.", "Acmeは入力に5ドルを請求します。"),
+    ("Acme", "Acme is on par with Alpha.", "AcmeはAlphaに匹敵する性能を持ちます。"),
+    ("Acme、旧版を更新", "Acmeによると大幅に改善した。", "Acmeが新版を発表しました。性能が大幅に改善しました。"),
+    ("‘Dune’ director on AI", "If it replaces creativity there is a problem.", "ドーナツの監督はAIの利用について語りました。"),
+    ("Deutsche Telekom launches translation", "The carrier now offers translation.", "デュテスケモは音声翻訳を開始しました。"),
+])
+def test_corruption_or_loss_of_context(title, source, bad):
+    assert check_copy(title, source, "新しい動きを発表", bad)
+
+
+def test_roundup_must_not_credit_one_vendor_with_other_vendors_work():
+    args = ("今週のAIアップデートまとめ", "今週のニュースをピックアップ。各社が開発ツールを更新しました。")
+    assert "roundup_as_announcement" in check_copy(*args, "Acme、各社のAIを更新して新機能を公開", "複数の製品が登場しました。")
+    assert not check_copy(*args, "編集部、各社が発表した更新内容を整理", "開発ツールの新機能を紹介する記事です。")
+    assert not check_copy("Acme", "Acmeによると大幅に改善した。", "Acmeが旧版を更新", "Acmeは大幅な改善があったと説明しました。")
+
+
+def test_preserve_qualifiers_units_and_named_entities():
+    assert protected_terms("‘Dune’ director says ‘there’s no AI in the film’", "") == ["Dune"]
+    assert not check_copy("Acme", "Acme does not support Japanese.", "Acme、日本語に未対応",
+                          "Acmeでは日本語を利用できません。")
+    assert "missing_name" in check_copy("Deutsche Telekom launches translation", "The carrier offers it.",
+                                        "デュテスケモが発表", "Deutsche Telekomが翻訳機能を提供しました。")
+    assert not check_copy("Acme GPT-6.3", "Acme offers GPT-6.3 to developers at $10 per month.",
+                          "AcmeがGPT-6.3を公開", "Acmeは開発者向けにGPT-6.3の提供を始めました。")
+    assert not check_copy("Acme", "Acme released it in May.", "Acmeが公開", "Acmeがサービスを公開しました。")
+    assert not check_copy("Acme", "Acme charges $5 for input and $10 for output.",
+                          "Acmeが料金を公開", "Acmeは入力に5ドル、出力に10ドルを請求します。")
+    assert figures("$10 million") == figures("1,000万ドル")
+    assert figures("$8.2M") == figures("820万ドル")
+    assert figures("$335M") == figures("3億3,500万ドル")
+    assert figures("$35B") == figures("350億ドル")
+    assert figures("600K devices") == figures("60万台")
+    assert figures("490,074 users") == figures("49万74人")
+    assert figures("in 2026.") == figures("2026年")
+    assert figures("per million tokens") == figures("100万トークン")
+    assert not check_copy("Jev 1.16が登場", "Jev 1.14と比べて大幅な改善がなされているとのこと。",
+                          "Jev 1.16が登場", "Jev 1.14と比較して大幅に改善したと発表されました。")
+    assert not check_copy("Acme", "Acme charges $5 per million tokens for input.",
+                          "Acmeが料金を公開", "Acmeの入力は100万トークンあたり5ドルです。")
+    assert figures("1.5 seconds") == figures("１．５秒")
+    assert figures("25 percentage points") != figures("25%")
+    assert "Deutsche Telekom" in protected_terms("Deutsche Telekom uses Codex", "Deutsche Telekom is testing it.")
+    assert not check_copy("NovaForge", "NovaForge is up to 20% faster than Alpha on H100.",
+                          "NovaForgeの性能を比較", "H100での測定では、NovaForgeはAlphaより最大20%高速です。")
+    assert not check_copy("Data center boom", "Emissions could increase.", "データセンター建設が拡大",
+                          "新しい設備で排出量が増える可能性があります。")
+
+
+@pytest.mark.parametrize("english,japanese", [
+    ("August 2024 to July 2026", "2024年8月から2026年7月"),
+    ("within two years", "2年以内"),
+    ("15-minute reminders", "15分ごとの通知"),
+    ("490,074 Claude and Claude Code users", "ClaudeとClaude Codeの利用者49万74人"),
+    ("30% to 40%", "30〜40%"),
+    ("$4 to $5 million", "400万～500万ドル"),
+    ("from $5 million to $30 million", "500万〜3,000万ドル"),
+    ("2026 users", "2026人"),
+    ("$2026 today", "現在2026ドル"),
+    ("tripled over the past year", "過去1年で3倍"),
+])
+def test_spans_keep_units(english, japanese):
+    assert figures(english) and figures(english) == figures(japanese)
+
+
+def test_range_and_count_do_not_become_a_point_estimate_or_a_date():
+    assert figures("30〜40%") != figures("30〜40ドル")
+    assert figures("2026 users") != figures("2026年")
+    assert figures("one-day") == set()
+    assert not figures("Capital One Softwareの協賛記事です。")
+    assert figures("one software company") == figures("1 software company")
+    assert "value_or_unit" in check_copy("Acme", "Acme says 20% to 30%.", "Acmeが調査", "Acmeは20〜35%と発表しました。")
+
+
+def test_numeric_conditions_belong_to_the_relevant_quantity():
+    name = "Acme、NovaForge 2を発表"
+    excerpt = "AcmeはNovaForge 2を12月14日に発表。処理時間は約4割短縮し、最大26倍の速度になりました。"
+    assert not check_copy(name, excerpt, name, "Acmeは12月14日にNovaForge 2を発表しました。")
+    assert "qualifier" in check_copy(name, excerpt, name, "処理時間は40%短縮しました。")
+    assert "qualifier" in check_copy(name, excerpt, name, "処理速度は26倍になりました。")
+    assert "model_id" in check_copy(name, excerpt, name, "AcmeはNovaForge 14を発表しました。")
+    assert "model_id" in check_copy(name, excerpt, "Acmeが発表", "NovaForgeを発表しました。")
+    assert "model_id" in check_copy("Orion 2.7", "Orion 2.7 is here.", "Orion 2を発表", "Orion 2.7の更新です。")
+    assert "qualifier" in check_copy("Acme", "Acme costs up to $5 million.", "Acmeの価格", "Acmeは500万ドルです。")
+    assert figures("2割5分") == figures("25%")
+    assert figures("20-year anniversary") == figures("20周年")
+    assert figures("24fps") != figures("24p")
+
+
+def test_noncommercial_terms_and_abrupt_conditions_are_not_lost():
+    name = "NovaForgeを非商用・国内組織限定で無償提供"
+    assert "license_restriction" in check_copy(name, "開発元が発表しました。", "NovaForgeを公開", "商用利用できます。")
+    assert not check_copy(name, "開発元が発表しました。", "NovaForgeを公開", "国内組織の非商用利用に限られます。")
+    assert "unfinished" in text_issues("NovaForgeを無償提供、国内の法人限定で", headline=True)
+
+
+def test_a_comparison_can_be_dropped_only_as_a_whole():
+    title = "Acme、OpenAIのモデルに並ぶ性能"
+    excerpt = "Acmeは画像認識用のモデルを公開しました。"
+    assert not check_copy(title, excerpt, "Acmeが画像認識モデルを公開", excerpt)
+    assert "missing_name" in check_copy(title, excerpt, "Acmeが他社に並ぶ性能を達成", excerpt)
+    assert "missing_name" in check_copy(title, excerpt + "OpenAIが評価を担当しました。",
+                                        "Acmeが画像認識モデルを公開", excerpt)
+
+
+def test_subgroup_count_and_negated_cause_must_not_be_inverted():
+    news = "開発が遅れる原因を調査"
+    source = "構築の難しさが原因になることは少ない。エンジニア15人のうち14人が回答した。"
+    errors = check_copy(news, source, news, "構築の難しさが主要な原因だと14人のエンジニアのうち14人が回答した。")
+    assert {"sample_size", "lost_negation"} <= set(errors)
+    assert not check_copy(news, source, news, "15人中14人が回答し、構築の難しさが原因になることは少ないとした。")
+    assert not check_copy("Acme", "Acme raises $20M at $300M valuation.", "Acme、2000万ドルを調達",
+                          "Acmeの評価額は3億ドルです。")
+    assert not check_copy("Acme", "Acme is available in Canada, not available in Japan yet.",
+                          "Acme、カナダで提供開始", "カナダで利用できます。日本は対象外です。")
+
+
+@pytest.mark.parametrize("provider", ["llama_cpp", "ollama"])
+@pytest.mark.parametrize("teaser", ["GoogleのGeminiが日本でも利用可能になりました。", "Geminiで大幅に改善しました。"])
+def test_optional_teaser_cannot_reverse_denial_or_assert_unqualified_performance(provider, teaser):
+    article = {"name": "Gemini from Google", "description": "Gemini from Google is not available in Japan yet.",
+               "links": {"official": "https://example.org/announcement"}, "rss_source": "Publisher"}
+    def chat(_):
+        return json.dumps({"title_ja": "Google、Geminiを国内では未提供", "summary": "GoogleのGeminiは日本ではまだ利用できません。",
+                           "tldr": teaser})
+    result = LLMProcessor(SimpleNamespace(name=provider, available=True, chat=chat))._process_one(article)
+    assert result["processing_status"] == "llm" and not result["tldr"]
+    assert result["copy_check"]["omitted"] == ["tldr"]
+
+
+def test_approved_financial_copy_rebuilds_instead_of_inheriting_conflicting_extractions():
+    from src.auto_collect.reviewed_summaries import apply_reviewed_summary
+    source = "https://example.org/deal"
+    row = {"url": source, "financial_claims": [{"metric": "valuation", "amount": "20", "unit": "million",
+                                               "currency": "USD", "event_date": "unknown"}]}
+    review = {"source_url": source, "reviewed_at": "2026-12-21", "source_date": "2026-12-20",
+              "title": "Acme、2000万ドルを調達", "summary": "評価額は3億ドルと説明しました。", "tldr": "",
+              "impact": "", "review_method": "ai_document_review", "correction_note": "調達額と評価額を訂正。"}
+    result = apply_reviewed_summary(row, {source: review})
+    assert {c["metric"] for c in result["financial_claims"]} == {"funding", "valuation"}
+    assert all(str(c["amount"]) != "20" for c in result["financial_claims"] if c["metric"] == "valuation")
+    assert row["financial_claims"][0]["amount"] == "20"
+    review.pop("correction_note")
+    enriched = apply_reviewed_summary(dict(row, metrics=["旧数字"], evidence={"points": ["未照合"]},
+                                           actionable="旧版の勧め"), {source: review})
+    assert not enriched["metrics"] and not enriched["evidence"] and not enriched["actionable"]
+    assert "correction_note" not in enriched
+    assert {c["metric"] for c in enriched["financial_claims"]} == {"funding", "valuation"}
+
+
+def test_reviewed_copy_also_meets_japanese_publication_contract():
+    from src.auto_collect.quality import is_japanese_summary
+    from src.auto_collect.reviewed_summaries import load_reviewed_summaries
+    for record in load_reviewed_summaries().values():
+        assert is_japanese_summary(record["summary"]), record["source_url"]
+
+
+@pytest.mark.parametrize("provider", ["ollama", "llama_cpp"])
+@pytest.mark.parametrize("recovery", [True, False])
+def test_both_editions_retry_once_and_keep_reasons(provider, recovery):
+    prompts = []
+
+    def chat(prompt):
+        prompts.append(prompt)
+        name = "NovaForge" if recovery and len(prompts) == 2 else "ノバフォゲ"
+        return json.dumps({"title_ja": f"{name}の新製品", "summary": f"{name}は新型センサーを発売しました。",
+                           "score": 90, "category": "Hardware"})
+
+    row = LLMProcessor(SimpleNamespace(name=provider, available=True, chat=chat))._process_one({
+        "name": "NovaForge releases a sensor", "description": "NovaForge launched its new sensor.",
+        "rss_source": "Source", "links": {"official": "https://example.org/one"},
+    })
+    assert len(prompts) == 2 and "NovaForge" in prompts[1]
+    assert row["copy_check"]["attempts"] == 2
+    assert "missing_name" in row["copy_check"]["corrections"]
+    assert bool(article_errors(row)) is not recovery
+
+
+def test_summary_cannot_hide_inaccuracies_in_teaser_or_suggested_command():
+    def chat(prompt):
+        return json.dumps({"title_ja": "新サービスの提供を開始", "summary": "開発者向けのサービスが公開されました。",
+                           "tldr": "無料で100件使えます。", "actionable": "pip install fake",
+                           "metrics": ["98%"], "competitors": ["FictionAI"], "impact_ja": "業務効率が100倍に。"})
+    row = LLMProcessor(SimpleNamespace(name="ollama", available=True, chat=chat))._process_one({
+        "name": "A service", "description": "New service released to developers.",
+        "rss_source": "Source", "links": {"official": "https://example.org/one"},
+    })
+    assert row["processing_status"] == "llm" and not row["tldr"]
+    assert not any(row["evidence"][key] for key in ("metrics", "competitors", "impact_ja", "actionable"))
+    assert row["copy_check"]["omitted"]
+
+
+def test_mirrored_title_still_requires_japanese_and_exact_model():
+    provider = SimpleNamespace(name="ollama", available=True)
+    data = {"name": "NovaForge releases ZX-9410", "description": "NovaForge ships ZX-9410.",
+            "rss_source": "Source", "links": {"official": "https://example.org/one"}}
+    for code, expected in (("ZX-9410", "llm"), ("ZX-941", "fallback")):
+        provider.chat = lambda _: json.dumps({"title": f"NovaForgeが{code}を発売", "summary": "新しい製品を発売しました。"})
+        assert LLMProcessor(provider)._process_one(data)["processing_status"] == expected
+    assert LLMProcessor(provider)._accepted_summary('{"title":"English only","summary":"新たに製品を発売しました。"}') is None
+    provider.chat = lambda _: json.dumps({"title_ja": "NovaForgeがZX-9410を発売",
+                                          "summary_ja": "新しい製品を発売しました。"})
+    assert LLMProcessor(provider)._process_one(data)["copy_check"]["attempts"] == 1
+    provider.chat = lambda _: json.dumps({"title_ja": "NovaForgeがZX-9410を発売",
+                                          "summary_ja": "価格は300万円と発表しました。"})
+    assert LLMProcessor(provider)._process_one(data)["processing_status"] == "fallback"
+
+
+def test_body_only_product_typo_is_not_accepted_as_a_new_name():
+    assert "name_spelling" in check_copy("A new device", "Customers tried Grokbot at home.",
+                                         "家庭での利用事例を紹介", "利用者が自宅でGroktbotを試しました。")
+    assert not check_copy("A new device", "Customers tried Grokbot at home.",
+                          "家庭での利用事例を紹介", "利用者が自宅でGrokbotを試しました。")

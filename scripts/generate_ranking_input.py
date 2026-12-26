@@ -7,12 +7,13 @@ Per-day source priority (root news/*.json stopped being written on
   1. news/YYYY-MM-DD.json                                   (legacy schema)
   2. presentations/daily_reports/auto_daily_report_YYYY_MM_DD.html
      — parsed via the stable ".row" card markup (title / cat / src /
-     score / tldr), score 0-100 mapped to stars 1-5.
+     score / full summary), score 0-100 mapped to stars 1-5.
 
 The output format mirrors the markdown-like structure that
 RankingReportGenerator.parse_ranking_data() expects:
 
   直近1ヶ月（YYYY年M月D日からYYYY年M月D日）
+  集計対象日数: N
 
   **キー points:**
   - ...
@@ -33,7 +34,6 @@ Source data shape (news/YYYY-MM-DD.json):
 from __future__ import annotations
 
 import argparse
-import difflib
 from bs4 import BeautifulSoup
 import json
 import re
@@ -46,8 +46,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.generators.ranking_data_parser import safe_source_url
-from src.auto_collect.dedup import _entity_jaccard, _norm_title
+from src.generators.ranking_data_parser import JST, safe_related_sources, safe_source_url
+from src.auto_collect.copy_quality import check_copy, complete_sentence, text_issues
+from src.auto_collect.dedup import _norm_title, canonical_url, merge_sources, same_story
+from src.auto_collect.quality import narrative_title
+from src.auto_collect.reviewed_summaries import (
+    INDIRECT_REVIEWS, apply_reviewed_summary, load_reviewed_summaries, normalize_source_url,
+)
 
 NEWS_DIR = REPO_ROOT / "news"
 DAILY_REPORT_DIR = REPO_ROOT / "presentations" / "daily_reports"
@@ -60,7 +65,7 @@ TOP_N = 30
 # lookaround so "brain" / "retailers" / "email" do not count as AI.
 AI_RELEVANT_SHORT_TOKENS = (
     "AI", "AIs", "LLM", "LLMs", "GPT", "AGI", "NLP", "MoE", "HBM",
-    "GPU", "GPUs", "RAG", "MCP", "NVIDIA",
+    "GPU", "GPUs", "RAG", "MCP", "NVIDIA", "Codex",
 )
 AI_RELEVANT_KEYWORDS = (
     "ChatGPT", "OpenAI", "Anthropic", "DeepSeek", "Gemini", "Claude", "Grok",
@@ -121,9 +126,9 @@ _AI_CATEGORY_RE = re.compile(
 )
 
 def parse_output_date(value: str | None) -> date:
-    """Parse YYYYMMDD or YYYY-MM-DD. None → today (local clock)."""
+    """Parse YYYYMMDD or YYYY-MM-DD. Use JST on the UTC cron runner."""
     if not value:
-        return datetime.now().date()
+        return datetime.now(JST).date()
     raw = value.strip()
     for fmt in ("%Y%m%d", "%Y-%m-%d"):
         try:
@@ -213,64 +218,67 @@ def is_ai_relevant_item(item: dict) -> bool:
     # Category may count only when the blurb also has an AI signal.
     # Category-alone let 熊本-class mislabels through (denylist is the backstop).
     raw = item.get("raw_category") or item.get("category") or ""
-    return category_is_clearly_ai(raw) and title_has_ai_signal(blurb)
+    return (category_is_clearly_ai(raw) or bool(item.get("reviewed"))) and title_has_ai_signal(blurb)
 
 
-def _dedupe_priority(item: dict) -> tuple[int, int]:
-    return (int(item.get("stars") or 0), len(item.get("blurb") or ""))
+def _dedupe_priority(item: dict) -> tuple[str, int]:
+    # A later follow-up should supersede an older version even at a lower score.
+    return (item.get("report_date") or "", int(item.get("stars") or 0))
 
 
-def _lead_katakana_company(title: str) -> str:
-    """First 4+ katakana run at the start of a headline (e.g. キオクシア)."""
-    t = (title or "").strip()
-    m = re.match(r"^[A-Za-z0-9]*[、,\s]*([ァ-ヶー]{4,})", t)
-    if m:
-        return m.group(1)
-    m = re.match(r"^([ァ-ヶー]{4,})", t)
-    return m.group(1) if m else ""
-
-
-def is_same_story(title_a: str, title_b: str) -> bool:
-    """Exact / fuzzy title match, entity-Jaccard, or lead-katakana collapse."""
-    a, b = (title_a or "").strip(), (title_b or "").strip()
-    if not a or not b:
-        return False
-    if a == b:
-        return True
-    na, nb = _norm_title(a), _norm_title(b)
-    if na and nb and na == nb:
-        return True
-    if na and nb and difflib.SequenceMatcher(None, na, nb).ratio() >= 0.78:
-        return True
-    ratio, shared = _entity_jaccard(a, b)
-    if shared >= 2 and ratio >= 0.40:
-        return True
-    # JP company at the start (キオクシア) + moderate overlap.
-    # English lead names (OpenAI / Anthropic / Google) are too common
-    # to use this way — they glue unrelated stories together.
-    ka, kb = _lead_katakana_company(a), _lead_katakana_company(b)
-    if ka and ka == kb and na and nb:
-        if difflib.SequenceMatcher(None, na, nb).ratio() >= 0.40:
-            return True
-    return False
+def _news_reference(item: dict) -> dict:
+    source = item.get("source") or {}
+    return {
+        "title": item.get("title"), "summary": item.get("blurb"),
+        "url": source.get("url"), "source": source.get("name"),
+        "related_sources": item.get("related_sources", []),
+    }
 
 
 def fuzzy_dedupe_items(items: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Collapse near-duplicate stories. Keep highest stars, then longest blurb."""
+    """Prefer explicit article identity, with headline matching for old files."""
     if not items:
         return [], []
     ranked = sorted(items, key=_dedupe_priority, reverse=True)
     survivors: list[dict] = []
     dropped: list[dict] = []
-    for it in ranked:
-        title = it.get("title") or ""
-        hit = next((s for s in survivors if is_same_story(title, s.get("title") or "")), None)
+    seen_urls: dict[str, dict] = {}
+    seen_stories: dict[str, dict] = {}
+    references = []
+    for original in ranked:
+        it = dict(original)
+        reference = _news_reference(it)
+        url = canonical_url(reference["url"])
+        story = it.get("story_id")
+        hit = seen_urls.get(url) or seen_stories.get(story)
+        if hit is None:
+            # Distinct IDs can still cover the same announcement across outlets.
+            hit = next((s for s, other in references if same_story(reference, other)), None)
+        if url:
+            seen_urls[url] = hit or it
+        if story:
+            seen_stories[story] = hit or it
         if hit is None:
             survivors.append(it)
+            references.append((it, reference))
         else:
             dropped.append({**it, "dropped_as": "duplicate", "kept_title": hit.get("title")})
-            hit["n_merged"] = int(hit.get("n_merged") or 0) + 1
+            merged = merge_sources(_news_reference(hit), reference)
+            hit["related_sources"] = merged.get("related_sources", [])
     return survivors, dropped
+
+
+def _loses_qualification(item: dict) -> bool:
+    """An old headline must not turn its own lead's forecast or claim into a fact.
+
+    This is a one-way consistency check only. A summary can never verify a fact.
+    Later sentences about future plans need not qualify an earlier announcement.
+    """
+    if item.get("daily_score") is not None or item.get("reviewed"):
+        return False
+    lead = complete_sentence(item["blurb"])
+    issues = check_copy("", lead, item["title"], lead)
+    return bool({"lost_uncertainty", "lost_attribution"}.intersection(issues))
 
 
 def apply_quality_gate(items: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -278,39 +286,37 @@ def apply_quality_gate(items: list[dict]) -> tuple[list[dict], list[dict]]:
     dropped: list[dict] = []
     relevant: list[dict] = []
     for it in items:
-        if is_ai_relevant_item(it):
-            relevant.append(it)
-        else:
+        source = it.get("source") or {}
+        source_name = re.sub(r"(?i)hugging\s+face", "HuggingFace", source.get("name") or "")
+        if str(it.get("editorial_eligible", True)).strip().lower() not in {"true", "1"}:
+            reason = "ineligible"
+        elif it.get("story_status") in {"repeat", "repost"}:
+            reason = "repeat"
+        elif (not narrative_title({"source": source_name})
+              or str(it.get("raw_category") or "").lower() in {"repo", "repository", "trending"}):
+            reason = "trend"
+        elif "url" in source and not safe_source_url(source["url"]):
+            reason = "missing_source"
+        elif it.get("stars") not in range(1, 6):
+            reason = "missing_rating"
+        elif not is_ai_relevant_item(it):
             reason = "denylist" if is_denied_title(it.get("title") or "") else "not_ai"
-            dropped.append({**it, "dropped_as": reason})
+        elif text_issues(it.get("title"), headline=True) or text_issues(it.get("blurb")):
+            reason = "copy_quality"
+        elif _loses_qualification(it):
+            reason = "headline_qualification"
+        else:
+            relevant.append(it)
+            continue
+        dropped.append({**it, "dropped_as": reason})
     kept, dupes = fuzzy_dedupe_items(relevant)
     dropped.extend(dupes)
     return kept, dropped
 
 
-def _safe_text(s: str, max_len: int = 120) -> str:
-    """Strip newlines and any chars that break the parser regex.
-
-    The parser splits the line on '.', so internal periods are not allowed
-    in NAME or DESCRIPTION. Asterisks break the **NAME** delimiters.
-    """
-    s = (s or "").replace("\r", " ").replace("\n", " ")
-    s = s.replace("*", "＊")
-    s = s.replace(".", "．")  # full-width period — preserves shape, dodges regex
-    s = re.sub(r"\s+", " ", s).strip()
-    if len(s) > max_len:
-        s = s[: max_len - 1] + "…"
-    return s
-
-
-def _benefits_text(s: str, max_len: int = 160) -> str:
-    """Benefits field may contain '.' internally per the regex. Just normalize."""
-    s = (s or "").replace("\r", " ").replace("\n", " ")
-    s = s.replace("*", "＊")
-    s = re.sub(r"\s+", " ", s).strip()
-    if len(s) > max_len:
-        s = s[: max_len - 1] + "…"
-    return s.rstrip("。.") or "—"
+def _safe_text(s: str) -> str:
+    """Keep names, sentence endings and decimals intact in the one-line format."""
+    return " ".join((s or "").split())
 
 
 def _category_jp(cat: str) -> str:
@@ -356,9 +362,17 @@ def _scores_for(stars: int, category: str) -> tuple[int, int]:
     return eng, biz
 
 
+def _rating(score: object, fallback: object = None) -> int:
+    """Retain the published five-star scale. Missing scores are ineligible."""
+    if type(score) is int and 0 <= score <= 100:
+        return max(1, min(5, (score + 10) // 20))
+    value = str(fallback).strip()
+    return int(value) if value in {"1", "2", "3", "4", "5"} else 0
+
+
 def _collect_archive_files(as_of: date | None = None) -> list[Path]:
     """Per day, prefer the legacy news JSON, else the daily report HTML."""
-    today = as_of or datetime.now().date()
+    today = as_of or datetime.now(JST).date()
     files: list[Path] = []
     for delta in range(WINDOW_DAYS):
         d = today - timedelta(days=delta)
@@ -397,16 +411,30 @@ def _items_from_report_html(path: Path) -> list[dict]:
     for row in BeautifulSoup(text, "html.parser").select(".row"):
         def field(selector: str) -> str:
             node = row.select_one(selector)
-            return node.get_text(strip=True) if node else ""
+            return node.get_text(" ", strip=True) if node else ""
 
         title, raw_cat, score = field(".row-title"), field(".row-cat"), field(".row-score")
-        if not title or not score.isdecimal():
+        if not title or not score.isdecimal() or len(score) > 3 or int(score) > 100:
             continue
         link = row.select_one(".d-url a[href], a.d-url[href], a.row-title[href], .row-title a[href]")
+        related = [{"url": a["href"], "source": a.get_text(strip=True)}
+                   for a in row.select(".related-sources a[href]")]
         items.append({
             "title": title,
-            "blurb": field(".row-tldr"),
-            "stars": max(1, min(5, int(int(score) / 20 + 0.5))),
+            "blurb": field(".d-summary") or field(".row-tldr"),
+            "editorial_eligible": (not row.select_one(".claim-evidence-warning")
+                                   and row.get("data-editorial-eligible", "true")),
+            "story_status": row.get("data-story-status", ""),
+            "story_id": row.get("data-story-id", ""),
+            "daily_score": int(score) if row.has_attr("data-editorial-eligible") else None,
+            "kind": field(".story-label").partition(" · ")[2],
+            "delta": field("p.story-delta"),
+            "scope": field(".story-notes details p.story-scope"),
+            "reasons": field(".story-notes details p:not(.story-scope)"),
+            "has_evidence": bool(row.select_one(".claim-evidence, .claim-evidence-warning")),
+            "correction_note": re.sub(r"^訂正[：:]\s*", "", field(".d-correction")),
+            "related_sources": related,
+            "stars": _rating(int(score)),
             "category": _CATEGORY_NORM.get(raw_cat.lower(), raw_cat.lower()),
             "raw_category": raw_cat,
             "report_date": day,
@@ -414,6 +442,30 @@ def _items_from_report_html(path: Path) -> list[dict]:
                        "url": safe_source_url(link["href"]) if link else ""},
         })
     return items
+
+
+def _archive_metadata(row: dict) -> dict:
+    editorial = row.get("editorial") or {}
+    if not isinstance(editorial, dict):
+        editorial = {"eligible": False}
+    check = row.get("copy_check") or {}
+    valid = (isinstance(check, dict) and not check.get("issues")
+             and check.get("scope") not in INDIRECT_REVIEWS
+             and row.get("integrity_status") != "pending_fact_check"
+             and row.get("processing_status") not in ("fallback", "unverified"))
+    return {
+        "editorial_eligible": valid and editorial.get("eligible", row.get("editorial_eligible", True)),
+        "copy_check": check if valid else {},
+        "story_status": editorial.get("status", row.get("story_status", "")),
+        "story_id": editorial.get("story_id", row.get("story_id", "")),
+        "delta": editorial.get("delta", ""),
+        "kind": editorial.get("kind", ""),
+        "daily_score": editorial.get("score"),
+        "stars": _rating(editorial.get("score"), row.get("stars")),
+        "has_evidence": row.get("claim_evidence") is not None,
+        "correction_note": row.get("correction_note", ""),
+        "related_sources": editorial.get("related_sources", row.get("related_sources", [])),
+    }
 
 
 def _load_items(files: list[Path]) -> list[dict]:
@@ -433,8 +485,8 @@ def _load_items(files: list[Path]) -> list[dict]:
             raw_cat = hl.get("category") or "highlight"
             items.append({
                 "title": hl.get("title", ""),
+                **_archive_metadata(hl),
                 "blurb": hl.get("summary") or hl.get("blurb") or "",
-                "stars": int(hl.get("stars") or 5),
                 "category": str(raw_cat).lower(),
                 "raw_category": raw_cat,
                 "report_date": f.stem,
@@ -448,59 +500,94 @@ def _load_items(files: list[Path]) -> list[dict]:
                 raw_cat = raw.get("category") or cat or ""
                 items.append({
                     "title": raw.get("title", ""),
-                    "blurb": raw.get("blurb") or raw.get("summary") or "",
-                    "stars": int(raw.get("stars") or 0),
+                    **_archive_metadata(raw),
+                    "blurb": raw.get("summary") or raw.get("blurb") or "",
                     "category": str(raw_cat).lower(),
                     "raw_category": raw_cat,
                     "report_date": f.stem,
                     "source": raw.get("source") or {},
                 })
-    return items
-
-
-def _dedupe(items: list[dict]) -> list[dict]:
-    seen = set()
-    out = []
+    reviewed = load_reviewed_summaries()
     for it in items:
-        key = it["title"].strip()
-        if key in seen:
+        source = it.get("source")
+        if not isinstance(source, dict):
+            source = {}
+        url = safe_source_url(source.get("url"))
+        # These desks use different feeds but belong to the same publisher.
+        name = _safe_text(source.get("name") or "")
+        if name in {"TechCrunch AI", "TechCrunch Venture"}:
+            name = "TechCrunch"
+        it["source"] = {"name": name, "url": url}
+        it["related_sources"] = safe_related_sources(it.get("related_sources"), url)
+        # A curated report has already checked its title, summary and
+        # eligibility together. Do not replace them using only a URL.
+        if not url or it["has_evidence"] or it.get("daily_score") is not None:
             continue
-        seen.add(key)
-        out.append(it)
-    return out
+        copy = apply_reviewed_summary({"url": url, "copy_check": it.get("copy_check")}, reviewed)
+        if copy.get("reviewed_summary"):
+            it.update(title=copy["title"], blurb=copy["summary"], reviewed=True)
+            record = reviewed[normalize_source_url(url)]
+            if copy.get("correction_note"):
+                it["correction_note"] = copy["correction_note"]
+            if copy.get("category"):
+                category = copy["category"].lower()
+                it.update(category=_CATEGORY_NORM.get(category, category), raw_category=copy["category"])
+            if record.get("kind"):
+                it["kind"] = record["kind"]
+            if record["review_method"] in INDIRECT_REVIEWS:
+                it["editorial_eligible"] = False
+            method = {"ai_document_review": "出典本文", "ai_primary_source_review": "発表元資料",
+                      "feed_excerpt_review": "配信見出し・抜粋",
+                      "ai_feed_excerpt_review": "配信見出し・抜粋"}.get(record["review_method"])
+            if method:
+                it["scope"] = f'要約の照合範囲　{method}と照合（{record["reviewed_at"]}）'
+    return items
 
 
 def _build_ranking_section(items: list[dict]) -> tuple[str, list[dict]]:
     enriched = []
-    for it in items:
+    # Within each score take the newest article from each publisher first,
+    # then the second-newest, etc. This breaks no ties by inventing points.
+    seen = Counter()
+    for it in sorted(items, key=lambda x: x.get("report_date") or "", reverse=True):
         eng, biz = _scores_for(it["stars"], it["category"])
-        enriched.append({**it, "eng_tool": eng, "biz_eff": biz, "total": eng + biz})
-
-    enriched.sort(
-        key=lambda x: (x["total"], x["stars"], int(x.get("n_merged") or 0), len(x.get("blurb") or "")),
-        reverse=True,
-    )
+        key = (eng + biz, (it.get("source") or {}).get("name") or "")
+        enriched.append({
+            **it, "eng_tool": eng, "biz_eff": biz, "total": eng + biz,
+            "outlet_index": seen[key],
+        })
+        seen[key] += 1
+    enriched.sort(key=lambda x: (-x["total"], x["outlet_index"]))
     top = enriched[:TOP_N]
+    top.sort(key=lambda x: (x["total"], x.get("report_date") or ""), reverse=True)
 
     lines = ["**ランキング概要**"]
     for i, it in enumerate(top, 1):
-        name = _safe_text(it["title"], max_len=80)
-        desc = _safe_text(it["blurb"] or it["title"], max_len=120)
-        if not desc:
-            desc = name
-        src_name = (it.get("source") or {}).get("name") or "—"
-        cat_jp = _category_jp(it["category"])
-        benefits = _benefits_text(f"分類: {cat_jp}。出典: {src_name}")
+        name = _safe_text(it["title"])
+        desc = _safe_text(it["blurb"]) or name
+        src_name = _safe_text((it.get("source") or {}).get("name") or "—")
+        cat_jp = _safe_text(_category_jp(it["category"]))
+        benefits = f"分類: {cat_jp}。出典: {src_name}"
         # A tab-separated extension keeps the original score line readable.
-        metadata = json.dumps({
+        metadata = {
             "url": safe_source_url((it.get("source") or {}).get("url")),
             "date": it.get("report_date", ""),
             "stars": max(1, min(5, int(it["stars"] or 0))),
-        }, ensure_ascii=False)
+            "publisher": src_name,
+            "category": cat_jp,
+        }
+        related = safe_related_sources(it.get("related_sources"), metadata["url"])
+        if related:
+            metadata["related_sources"] = related
+        if it.get("daily_score") is not None:
+            metadata["daily_score"] = it["daily_score"]
+        for field in ("correction_note", "delta", "scope", "reasons", "kind"):
+            if isinstance(it.get(field), str) and it[field].strip():
+                metadata[field] = _safe_text(it[field])
         lines.append(
             f"{i}. **{name}**: {desc}. "
             f"Eng Tool: {it['eng_tool']}, Biz Eff: {it['biz_eff']}, 合計: {it['total']}. "
-            f"{benefits}.\t{metadata}"
+            f"{benefits}.\t{json.dumps(metadata, ensure_ascii=False)}"
         )
     return "\n".join(lines), top
 
@@ -580,15 +667,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No archives found under {NEWS_DIR} for the last {WINDOW_DAYS} days.")
         return 1
 
-    items = _dedupe(_load_items(files))
+    items = _load_items(files)
     if not items:
         print("No items collected from archives.")
         return 2
 
-    before = len(items)
-    items = [it for it in items if is_ai_relevant(it.get("title") or "", it.get("blurb") or "")]
-    print(f"[filter] excluded {before - len(items)} non-AI items")
-
+    archive_days = len({it["report_date"] for it in items})
     kept, dropped = apply_quality_gate(items)
     _log_dropped(dropped)
     if not kept:
@@ -607,6 +691,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_lines = [
         f"直近1ヶ月（{period}）",
+        f"集計対象日数: {archive_days}",
         "",
         "**キー points:**",
         *(f"- {kp}" for kp in key_points),
@@ -625,7 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"dry-run: not writing {OUTPUT}")
         return 0
 
-    OUTPUT.write_text("\n".join(out_lines), encoding="utf-8")
+    OUTPUT.write_text("\n".join(out_lines), encoding="utf-8", newline="\n")
     print(f"Wrote: {OUTPUT}  (items={len(top)}, archives_scanned={len(files)})")
     return 0
 

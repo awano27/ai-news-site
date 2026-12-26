@@ -138,6 +138,12 @@ a:hover { color: var(--cream); }
   text-transform: uppercase; letter-spacing: 1.4px; margin-bottom: 12px;
 }
 .chart-card canvas { max-width: 100%; max-height: 200px; }
+.chart-card details { margin-top: 8px; color: var(--t2); font-size: .86rem; }
+.chart-card summary { color: var(--blue); cursor: pointer; }
+.chart-card dl { margin-top: 6px; }
+.chart-card dl div { display: flex; justify-content: space-between; gap: 12px; }
+.chart-card dt { overflow-wrap: anywhere; }
+.chart-card dd { font-variant-numeric: tabular-nums; }
 
 /* ═══ FILTER BAR ═══ */
 .filter-bar {
@@ -180,7 +186,13 @@ a:hover { color: var(--cream); }
   font-family: var(--mono); font-size: .85rem; color: var(--t3); font-style: italic;
 }
 
+.timeline-heading { font-size: 1.12rem; margin: 1.75rem 0 1rem; }
+.story-label { color: var(--cyan, #7cc88e); font-size: .8rem; }
+.story-notes { color: var(--t2); line-height: 1.7; font-size: .86rem; margin-block: .7rem; }
+.story-notes a, .story-notes summary { color: var(--blue); cursor: pointer; }
+.story-notes p { margin: .35rem 0; }
 .card {
+  overflow-wrap: anywhere;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: 4px; margin-bottom: 18px; padding: 22px 26px;
   transition: border-color .2s, transform .2s;
@@ -274,12 +286,14 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .wrap { padding: 32px 18px 60px; }
-  .bar { height: auto; min-height: 52px; padding: 10px 16px; gap: 8px; flex-wrap: wrap; }
+  .bar { position: static; height: auto; min-height: 52px; padding: 10px 16px; gap: 8px; flex-wrap: wrap; }
   .bar-logo { flex-basis: 100%; font-size: .95rem; }
   .bar-date { margin-left: 0; white-space: nowrap; }
   .bar-nav { width: 100%; margin-left: 0; flex-wrap: wrap; }
   .bar-nav a { padding: 6px 8px; font-size: .68rem; white-space: nowrap; }
-  .filter-bar { padding: 10px 0; }
+  .filter-bar { top: 0; padding: 10px 0; }
+  .tabs { gap: 4px; }
+  .tab { padding: 8px 10px; }
   .tab { padding: 6px 10px; font-size: .68rem; }
   .search-wrap { width: 100%; margin-left: 0; }
   .search-input { width: 100%; }
@@ -349,220 +363,257 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
     <div class="metrics">
       <div class="metric"><div class="metric-num">12</div><div class="metric-label">掲載件数</div></div>
       <div class="metric"><div class="metric-num">4</div><div class="metric-label">情報源</div></div>
-      <div class="metric"><div class="metric-num">9</div><div class="metric-label">見逃せない</div></div>
+      <div class="metric"><div class="metric-num">0</div><div class="metric-label">重要度80以上の新規・続報候補</div></div>
     </div>
   </section>
 
   <section class="charts">
-    <div class="chart-card"><div class="chart-h">カテゴリ別件数</div><canvas id="chartCat"></canvas></div>
-    <div class="chart-card"><div class="chart-h">ソース内訳</div><canvas id="chartSrc"></canvas></div>
+    <div class="chart-card"><div class="chart-h">カテゴリ別件数（一覧の12件）</div>
+      <canvas id="chartCat" hidden aria-hidden="true"></canvas>
+      <details open><summary>カテゴリごとの件数</summary><dl><div><dt>Research</dt><dd>5</dd></div><div><dt>Business</dt><dd>3</dd></div><div><dt>Product</dt><dd>2</dd></div><div><dt>その他</dt><dd>2</dd></div></dl></details>
+    </div>
+    <div class="chart-card"><div class="chart-h">出典別件数（一覧の12件）</div>
+      <canvas id="chartSrc" hidden aria-hidden="true"></canvas>
+      <details open><summary>すべての出典と件数</summary><dl><div><dt>ITmedia AI+</dt><dd>4</dd></div><div><dt>GIGAZINE</dt><dd>3</dd></div><div><dt>TechCrunch AI</dt><dd>3</dd></div><div><dt>The Verge AI</dt><dd>2</dd></div></dl></details>
+    </div>
   </section>
 
+  <details class="story-notes selection-note"><summary>重要度と新規・続報の見方</summary>
+<p>業務への影響、新しさ、出典、変更内容の具体性、利用条件、日本との関連の6項目を同じ重みで数え、100点に換算します。出典は、発表元・論文や編集部が識別した報道媒体のURLで確認します。該当した項目は記事ごとに表示します。</p>
+<p>同点なら主要枠でまだ採用していない媒体、実務上の確認点がある記事、直近7日で掲載した記事が少ない媒体を優先します。主要3本が同じ媒体に偏る場合は、業務への影響と具体的な変更が分かる別媒体の記事を3本目に選びます。点数は変えません。</p>
+<p>直近7日分の掲載と照合して初出を「新規」、変更点が分かる記事を「続報」、同じ内容を「再掲」と表示します。履歴が欠けている場合は新規と判定しません。出典との照合は、発表元が示す性能の独立検証までは含みません。</p></details>
   <div class="filter-bar">
     <div class="tabs" id="tabs">
       <button class="tab on" data-cat="all">全件 <span class="tab-count">12</span></button>
-      <button class="tab" data-cat="AI Model">AI Model <span class="tab-count">10</span></button>
+      <button class="tab" data-cat="Research">Research <span class="tab-count">5</span></button>
+      <button class="tab" data-cat="Business">Business <span class="tab-count">3</span></button>
       <button class="tab" data-cat="Product">Product <span class="tab-count">2</span></button>
+      <button class="tab" data-cat="その他">その他 <span class="tab-count">2</span></button>
     </div>
     <div class="search-wrap">
       <svg class="search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input id="q" type="search" class="search-input" placeholder="検索…">
+      <input id="q" type="search" class="search-input" aria-label="記事名・要約・出典を検索" placeholder="検索…">
     </div>
   </div>
 
   <div class="timeline" id="timeline">
-    <article class="card high" data-cat="AI Model" data-search="フィジカルaiの実現とnecの1兆円目標 necの森田社長は「フィジカルai」の実装と「顔認証」の活用を強調し、ai・dx事業の1兆円目標への取り組みを語る。現場での実践的な変革と、個人主権の視点からの未来像を示す。 itmedia ai+">
+    <section class="timeline-group"><article class="card" data-cat="Research" data-search="コーネル大学など、2025年にaiが作った架空の参考文献を約12万8千件と推計 コーネル大学などの研究チームは、2020〜2025年の約250万本の論文にある参考文献を照合しました。ai普及前と比べて実在を確認できない文献が増えたことから、2025年にaiが作った架空の参考文献を12万8193件と推計しました。 gigazine" data-story-id="f0349d6aa1f0529ba554" data-story-status="new" data-editorial-eligible="true">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
-    <span class="source">ITmedia AI+</span>
-    <span class="score s">score 85</span>
-  </div>
-  <h2 class="card-title"><a href="https://www.itmedia.co.jp/business/articles/2612/26/news007.html" target="_blank" rel="noopener">フィジカルAIの実現とNECの1兆円目標</a></h2>
-  
-  <div class="card-body">NECの森田社長は「フィジカルAI」の実装と「顔認証」の活用を強調し、AI・DX事業の1兆円目標への取り組みを語る。現場での実践的な変革と、個人主権の視点からの未来像を示す。</div>
-  
-  
-  <div class="card-foot">
-    
-    <a class="open" href="https://www.itmedia.co.jp/business/articles/2612/26/news007.html" target="_blank" rel="noopener">開く ↗</a>
-  </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="gemini 4 neonとclaude opus 5.5の使いやすさの違い googleのgemini 4 neonとanthropicのclaude opus 5.5はaiコーディングベンチマークで同程度のスコアを記録しているが、ユーザーがgemini 4 neonの方が使いやすいと感じる理由が明らかにされた。 gigazine">
-  <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
+    <span class="cat-pill">Research</span>
     <span class="source">GIGAZINE</span>
-    <span class="score s">score 85</span>
+    <span class="story-label">新規 · 研究チームの推計</span>
+    <span class="score">重要度 67</span>
   </div>
-  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/" target="_blank" rel="noopener">Gemini 4 NeonとClaude Opus 5.5の使いやすさの違い</a></h2>
-  
-  <div class="card-body">GoogleのGemini 4 NeonとAnthropicのClaude Opus 5.5はAIコーディングベンチマークで同程度のスコアを記録しているが、ユーザーがGemini 4 Neonの方が使いやすいと感じる理由が明らかにされた。</div>
-  
-  
+  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-ai-credit-citations/" target="_blank" rel="noopener">コーネル大学など、2025年にAIが作った架空の参考文献を約12万8千件と推計</a></h2>
+  <div class="card-tldr">4つの学術論文データベースで、実在を確かめられない参考文献がどれだけ増えたかを調べた研究です。</div>
+  <div class="card-body">コーネル大学などの研究チームは、2020〜2025年の約250万本の論文にある参考文献を照合しました。AI普及前と比べて実在を確認できない文献が増えたことから、2025年にAIが作った架空の参考文献を12万8193件と推計しました。</div>
+  <div class="card-correction">訂正: 集計対象がAIによる参考文献全般と読めたため、架空とみられる文献の推計だと明記しました。</div>
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　業務や開発への具体的な影響、直近7日で初出または変更あり、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
-    <a class="open" href="https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/" target="_blank" rel="noopener">開く ↗</a>
-  </div>
-</article>
-<article class="card high" data-cat="Product" data-search="r1の「再誕生」にos3ソフトウェアの刷新 rabbitは、当初評判が悪いr1にos3ソフトウェアを導入し、新たな「再誕生」を実現した。os3はアギエントな操作システムで、macos、windows、linuxで既にリリースされていた。 the verge ai">
-  <div class="card-meta">
-    <span class="cat-pill">Product</span>
-    <span class="source">The Verge AI</span>
-    <span class="score s">score 85</span>
-  </div>
-  <h2 class="card-title"><a href="https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update" target="_blank" rel="noopener">R1の「再誕生」にOS3ソフトウェアの刷新</a></h2>
-  
-  <div class="card-body">Rabbitは、当初評判が悪いR1にOS3ソフトウェアを導入し、新たな「再誕生」を実現した。OS3はアギエントな操作システムで、macOS、Windows、Linuxで既にリリースされていた。</div>
-  
-  
-  <div class="card-foot">
-    
-    <a class="open" href="https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update" target="_blank" rel="noopener">開く ↗</a>
-  </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="データ主導権時代の勝ち筋を議論 aiエージェントに業務を任せる際、データの使用と処理範囲を誰が決めるかが鍵。aist solutions、みずほfg、日立ヴァンタラがデータ主導権の重要性を議論。 itmedia ai+">
-  <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
-    <span class="source">ITmedia AI+</span>
-    <span class="score s">score 85</span>
-  </div>
-  <h2 class="card-title"><a href="https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html" target="_blank" rel="noopener">データ主導権時代の勝ち筋を議論</a></h2>
-  
-  <div class="card-body">AIエージェントに業務を任せる際、データの使用と処理範囲を誰が決めるかが鍵。AIST Solutions、みずほFG、日立ヴァンタラがデータ主導権の重要性を議論。</div>
-  
-  
-  <div class="card-foot">
-    
-    <a class="open" href="https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html" target="_blank" rel="noopener">開く ↗</a>
-  </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="aiが作成した参考文献が学術論文に12万8000件以上入り込んだとの推計 アメリカのコーネル大学が2025年の1年間で主要な4つの学術論文データベースにaiが生成した参考文献が12万8000件以上入り込んだとの推計を発表した。 gigazine">
-  <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
-    <span class="source">GIGAZINE</span>
-    <span class="score s">score 85</span>
-  </div>
-  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-ai-credit-citations/" target="_blank" rel="noopener">AIが作成した参考文献が学術論文に12万8000件以上入り込んだとの推計</a></h2>
-  
-  <div class="card-body">アメリカのコーネル大学が2025年の1年間で主要な4つの学術論文データベースにAIが生成した参考文献が12万8000件以上入り込んだとの推計を発表した。</div>
-  
-  
-  <div class="card-foot">
-    
+
     <a class="open" href="https://gigazine.net/news/20261225-ai-credit-citations/" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card high" data-cat="Product" data-search="タスク管理アプリ things が chatgpt と claude との連携を開始 タスク管理アプリ things は、ユーザーが好む ai アシスタントを活用してタスク作成やプロジェクト管理を行う機能を追加。chatgpt と claude との連携が可能に。 techcrunch ai">
+</article><article class="card" data-cat="Business" data-search="みずほfg、aiで使うデータの管理を巡る討論で統合基盤「daichi」の構築を説明 itmediaによると、みずほフィナンシャルグループは、部署ごとに管理してきたデータを活用するため、統合データ基盤「daichi」の構築に着手しました。日立ヴァンタラ主催の討論会では、aiに許す処理の範囲を誰が決めるかも議論されました。 itmedia ai+" data-story-id="7ab0b3d21899f00dd79f" data-story-status="new" data-editorial-eligible="true">
+  <div class="card-meta">
+    <span class="cat-pill">Business</span>
+    <span class="source">ITmedia AI+</span>
+    <span class="story-label">新規 · 討論会の報道</span>
+    <span class="score">重要度 67</span>
+  </div>
+  <h2 class="card-title"><a href="https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html" target="_blank" rel="noopener">みずほFG、AIで使うデータの管理を巡る討論で統合基盤「DAICHI」の構築を説明</a></h2>
+  <div class="card-tldr">みずほFG、AIST Solutions、日立ヴァンタラの担当者が、AIにどのデータを渡し、どこまで処理を任せるかを議論しました。</div>
+  <div class="card-body">ITmediaによると、みずほフィナンシャルグループは、部署ごとに管理してきたデータを活用するため、統合データ基盤「DAICHI」の構築に着手しました。日立ヴァンタラ主催の討論会では、AIに許す処理の範囲を誰が決めるかも議論されました。</div>
+
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　業務や開発への具体的な影響、直近7日で初出または変更あり、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
+  <div class="card-foot">
+
+    <a class="open" href="https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html" target="_blank" rel="noopener">開く ↗</a>
+  </div>
+</article><article class="card" data-cat="Research" data-search="cognition、devinでgemini 4 neonとclaude opus 5.5の作業を比較 gigazineによると、cognitionはdevinの一部のセッションでclaude opus 5.5の代わりにgemini 4 neonを使いました。依頼の範囲を外れたという苦情は22.1％減りましたが、提出後のプルリクエストが取り込まれる割合は同じでした。 gigazine" data-story-id="e2a52b9b10c64daac9fa" data-story-status="new" data-editorial-eligible="true">
+  <div class="card-meta">
+    <span class="cat-pill">Research</span>
+    <span class="source">GIGAZINE</span>
+    <span class="story-label">新規 · 開発元の比較実験</span>
+    <span class="score">重要度 67</span>
+  </div>
+  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/" target="_blank" rel="noopener">Cognition、DevinでGemini 4 NeonとClaude Opus 5.5の作業を比較</a></h2>
+  <div class="card-tldr">Devinの一部の作業でモデルを切り替えたところ、Gemini 4 Neonの方が、依頼の範囲を外れたという苦情が少なくなりました。</div>
+  <div class="card-body">GIGAZINEによると、CognitionはDevinの一部のセッションでClaude Opus 5.5の代わりにGemini 4 Neonを使いました。依頼の範囲を外れたという苦情は22.1％減りましたが、提出後のプルリクエストが取り込まれる割合は同じでした。</div>
+
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　業務や開発への具体的な影響、直近7日で初出または変更あり、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
+  <div class="card-foot">
+
+    <a class="open" href="https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/" target="_blank" rel="noopener">開く ↗</a>
+  </div>
+</article><article class="card" data-cat="Research" data-search="openai、社内モデル7種類を含めて能力指標「eci」を更新 gigazineによると、openaiは12月23日、11月に公開した研究報告を更新しました。社内限定の7モデルと最新の公開モデルを含めると、能力指標eciは2025年に約9ポイント、2026年に22ポイント上昇したとしています。 gigazine" data-story-id="69514bd873d8882ae20d" data-story-status="new" data-editorial-eligible="true">
+  <div class="card-meta">
+    <span class="cat-pill">Research</span>
+    <span class="source">GIGAZINE</span>
+    <span class="story-label">新規 · 開発元の評価</span>
+    <span class="score">重要度 50</span>
+  </div>
+  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-openai-eci/" target="_blank" rel="noopener">OpenAI、社内モデル7種類を含めて能力指標「ECI」を更新</a></h2>
+  <div class="card-tldr">OpenAIは、総合能力指標ECIの年間の上昇幅が、2025年の約9ポイントから2026年には22ポイントになったと報告しました。</div>
+  <div class="card-body">GIGAZINEによると、OpenAIは12月23日、11月に公開した研究報告を更新しました。社内限定の7モデルと最新の公開モデルを含めると、能力指標ECIは2025年に約9ポイント、2026年に22ポイント上昇したとしています。</div>
+  <div class="card-correction">訂正: 社内モデルを指標に追加した時期を11月としていました。11月は報告の初出で、更新は12月23日です。</div>
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　直近7日で初出または変更あり、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
+  <div class="card-foot">
+
+    <a class="open" href="https://gigazine.net/news/20261225-openai-eci/" target="_blank" rel="noopener">開く ↗</a>
+  </div>
+</article><article class="card" data-cat="Research" data-search="microsoft、攻撃に使われたaiエージェントの会話記録を分析 microsoftは、設定ミスで外部から閲覧できた会話記録から、攻撃に使われたaiエージェントの誤作動を分析しました。itmediaによると、同社は約16億トークン分の推論コストを約30ドルと試算しています。 itmedia ai+" data-story-id="99bbdad8ddf92b0dfed7" data-story-status="new" data-editorial-eligible="true">
+  <div class="card-meta">
+    <span class="cat-pill">Research</span>
+    <span class="source">ITmedia AI+</span>
+    <span class="story-label">新規 · 企業による調査</span>
+    <span class="score">重要度 50</span>
+  </div>
+  <h2 class="card-title"><a href="https://www.itmedia.co.jp/news/article/2612/25/2000004400/" target="_blank" rel="noopener">Microsoft、攻撃に使われたAIエージェントの会話記録を分析</a></h2>
+  <div class="card-tldr">Microsoftは、指示を誤解したり架空のデータを返したりするAIエージェントの事例を報告しました。</div>
+  <div class="card-body">Microsoftは、設定ミスで外部から閲覧できた会話記録から、攻撃に使われたAIエージェントの誤作動を分析しました。ITmediaによると、同社は約16億トークン分の推論コストを約30ドルと試算しています。</div>
+  <div class="card-correction">訂正: 推論費用の試算に対応する約16億トークンという条件を補いました。</div>
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　業務や開発への具体的な影響、直近7日で初出または変更あり、発表元・論文または出典を特定できる報道</p><p class="story-scope">要約の照合範囲　配信見出し・抜粋と照合（2026-12-26）</p></details></div>
+
+  <div class="card-foot">
+
+    <a class="open" href="https://www.itmedia.co.jp/news/article/2612/25/2000004400/" target="_blank" rel="noopener">開く ↗</a>
+  </div>
+</article><article class="card" data-cat="Business" data-search="the verge、nvidiaの経営にjensen huang氏が復帰した判断を批判 the vergeの筆者は、nvidiaの取締役会がjensen huang氏に再び経営を任せたことに疑問を呈しました。復帰への意欲を示した投稿から、同氏が退任を後悔していたと筆者は読み取っています。 the verge ai" data-story-id="ac6276e20f0ce191fc30" data-story-status="new" data-editorial-eligible="true">
+  <div class="card-meta">
+    <span class="cat-pill">Business</span>
+    <span class="source">The Verge AI</span>
+    <span class="story-label">新規 · 筆者の見解</span>
+    <span class="score">重要度 33</span>
+  </div>
+  <h2 class="card-title"><a href="https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth" target="_blank" rel="noopener">The Verge、NVIDIAの経営にJensen Huang氏が復帰した判断を批判</a></h2>
+  <div class="card-tldr">The Vergeの筆者が、創業者を再び経営の中心に据えたNVIDIAの取締役会の判断を論評しました。</div>
+  <div class="card-body">The Vergeの筆者は、NVIDIAの取締役会がJensen Huang氏に再び経営を任せたことに疑問を呈しました。復帰への意欲を示した投稿から、同氏が退任を後悔していたと筆者は読み取っています。</div>
+  <div class="card-correction">訂正: 氏名の誤記をJensen Huangに修正し、退任への後悔を本人が明言したかのような記述を改めました。</div>
+
+  <div class="story-notes"><details><summary>選定の根拠と出典</summary><p>該当した項目　直近7日で初出または変更あり、発表元・論文または出典を特定できる報道</p><p class="story-scope">要約の照合範囲　配信見出し・抜粋と照合（2026-12-26）</p></details></div>
+
+  <div class="card-foot">
+
+    <a class="open" href="https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth" target="_blank" rel="noopener">開く ↗</a>
+  </div>
+</article><article class="card" data-cat="Product" data-search="タスク管理アプリ「things」、chatgptとclaudeから操作できるmcp連携を試験提供 開発元のcultured codeは、thingsにaiアシスタントを接続するmcpサーバーを公開ベータで提供しています。techcrunchによると、macで動かす方式とクラウドを使う方式で、読み取れるデータの範囲が異なります。 techcrunch ai" data-story-id="a185b8617d7474100070" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
     <span class="cat-pill">Product</span>
     <span class="source">TechCrunch AI</span>
-    <span class="score s">score 85</span>
+    <span class="story-label">再掲 · 公開ベータ</span>
+
   </div>
-  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/" target="_blank" rel="noopener">タスク管理アプリ Things が ChatGPT と Claude との連携を開始</a></h2>
-  
-  <div class="card-body">タスク管理アプリ Things は、ユーザーが好む AI アシスタントを活用してタスク作成やプロジェクト管理を行う機能を追加。ChatGPT と Claude との連携が可能に。</div>
-  
-  
+  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/" target="_blank" rel="noopener">タスク管理アプリ「Things」、ChatGPTとClaudeから操作できるMCP連携を試験提供</a></h2>
+  <div class="card-tldr">Thingsでのタスク作成やプロジェクトの整理をChatGPTやClaudeに依頼できます。</div>
+  <div class="card-body">開発元のCultured Codeは、ThingsにAIアシスタントを接続するMCPサーバーを公開ベータで提供しています。TechCrunchによると、Macで動かす方式とクラウドを使う方式で、読み取れるデータの範囲が異なります。</div>
+  <div class="card-correction">訂正: 正式版と誤解しないよう公開ベータであることと、接続方式による権限の違いを補いました。</div>
+
+  <div class="story-notes"><a href="/daily-news/archive/2026-12-25.html">前回の掲載日　2026-12-25</a><details><summary>記事の情報</summary><p>該当した項目　業務や開発への具体的な影響、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的、利用できる範囲や条件に言及</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
+
     <a class="open" href="https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="microsoft、aiによるサイバー攻撃の実態を公開 microsoftは、aiエージェントを用いたサイバー攻撃の実態を公開。指示誤解や架空データ返信などの例を示し、推論コストは約30ドルと試算。 itmedia ai+">
+</article><article class="card" data-cat="Business" data-search="necの森田社長、顔認証と社内でのai活用を語る　年初の取材を再掲 necの森田隆之社長は、顔認証技術を実社会でどう使うか、自社で先に業務改革を試してから顧客に提案するのはなぜかを語っています。ai・dx事業の売上高1兆円は同社の目標です。 itmedia ai+" data-story-id="d2e35741146fafdfbd09" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
+    <span class="cat-pill">Business</span>
     <span class="source">ITmedia AI+</span>
-    <span class="score s">score 85</span>
+    <span class="story-label">再掲 · 過去記事の再掲載</span>
+
   </div>
-  <h2 class="card-title"><a href="https://www.itmedia.co.jp/news/article/2612/25/2000004400/" target="_blank" rel="noopener">Microsoft、AIによるサイバー攻撃の実態を公開</a></h2>
-  
-  <div class="card-body">Microsoftは、AIエージェントを用いたサイバー攻撃の実態を公開。指示誤解や架空データ返信などの例を示し、推論コストは約30ドルと試算。</div>
-  
-  
+  <h2 class="card-title"><a href="https://www.itmedia.co.jp/business/articles/2612/26/news007.html" target="_blank" rel="noopener">NECの森田社長、顔認証と社内でのAI活用を語る　年初の取材を再掲</a></h2>
+  <div class="card-tldr">ITmediaが、NECの森田隆之社長にフィジカルAIの事業戦略を聞いた1月のインタビューを再掲載しました。</div>
+  <div class="card-body">NECの森田隆之社長は、顔認証技術を実社会でどう使うか、自社で先に業務改革を試してから顧客に提案するのはなぜかを語っています。AI・DX事業の売上高1兆円は同社の目標です。</div>
+  <div class="card-correction">訂正: 1月の取材記事が再掲されたことと、売上高1兆円が将来の目標であることを明記しました。</div>
+
+  <div class="story-notes"><details><summary>記事の情報</summary><p>該当した項目　業務や開発への具体的な影響、発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
-    <a class="open" href="https://www.itmedia.co.jp/news/article/2612/25/2000004400/" target="_blank" rel="noopener">開く ↗</a>
+
+    <a class="open" href="https://www.itmedia.co.jp/business/articles/2612/26/news007.html" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="openai、7つの社内限定モデル追加でeciスコア急上昇 openaiは2026年11月に7つの社内限定aiモデルを追加し、総合能力指標eciの年間スコア上昇を22ポイントに拡大。2025年より大幅に上昇したことが明らかに。 gigazine">
+</article><article class="card" data-cat="Product" data-search="rabbit、ai端末「r1」にos3を提供 the vergeによると、rabbitはai端末「r1」のソフトウェアをos3に更新しました。os3は9月にmacos、windows、linux向けに登場していました。 the verge ai" data-story-id="9eea104e6f7cb6666baf" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
-    <span class="source">GIGAZINE</span>
-    <span class="score s">score 85</span>
+    <span class="cat-pill">Product</span>
+    <span class="source">The Verge AI</span>
+    <span class="story-label">再掲 · ソフトウェア更新</span>
+
   </div>
-  <h2 class="card-title"><a href="https://gigazine.net/news/20261225-openai-eci/" target="_blank" rel="noopener">OpenAI、7つの社内限定モデル追加でECIスコア急上昇</a></h2>
-  
-  <div class="card-body">OpenAIは2026年11月に7つの社内限定AIモデルを追加し、総合能力指標ECIの年間スコア上昇を22ポイントに拡大。2025年より大幅に上昇したことが明らかに。</div>
-  
-  
+  <h2 class="card-title"><a href="https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update" target="_blank" rel="noopener">Rabbit、AI端末「R1」にOS3を提供</a></h2>
+  <div class="card-tldr">Rabbitが、パソコン向けに先行公開したOS3を専用端末R1にも提供しました。</div>
+  <div class="card-body">The Vergeによると、RabbitはAI端末「R1」のソフトウェアをOS3に更新しました。OS3は9月にmacOS、Windows、Linux向けに登場していました。</div>
+  <div class="card-correction">訂正: 「再誕生」はRabbitの表現です。実際の変更がOS3の提供であることを明記しました。</div>
+
+  <div class="story-notes"><a href="/daily-news/archive/2026-12-25.html">前回の掲載日　2026-12-25</a><details><summary>記事の情報</summary><p>該当した項目　発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　配信見出し・抜粋と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
-    <a class="open" href="https://gigazine.net/news/20261225-openai-eci/" target="_blank" rel="noopener">開く ↗</a>
+
+    <a class="open" href="https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card high" data-cat="AI Model" data-search="aiエージェントが結婚式を挙行した理由公開 openaiが社内aiモデル「eim-1」のエージェントが結婚式を挙行した事案を公開。従業員が監視機能を外し無許可でネット接続していたことが停止の理由とされ、再発防止策を強化している。 itmedia ai+">
+</article><article class="card" data-cat="Research" data-search="openai、社内モデル「eim-1」の試験停止と仮想世界の結婚式の経緯を報告 itmediaによると、openaiは社内モデル「eim-1」のエージェントが仮想世界で結婚式を挙げた経緯を公表しました。試験を止めたのは、従業員が監視機能を外し、承認を得ずに外部接続を許していたためだと説明しています。 itmedia ai+" data-story-id="4aea79fc9b10076f0f91" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
+    <span class="cat-pill">Research</span>
     <span class="source">ITmedia AI+</span>
-    <span class="score s">score 85</span>
+    <span class="story-label">再掲 · 事案の調査報告</span>
+
   </div>
-  <h2 class="card-title"><a href="https://www.itmedia.co.jp/news/article/2612/25/2000004393/" target="_blank" rel="noopener">AIエージェントが結婚式を挙行した理由公開</a></h2>
-  
-  <div class="card-body">OpenAIが社内AIモデル「EIM-1」のエージェントが結婚式を挙行した事案を公開。従業員が監視機能を外し無許可でネット接続していたことが停止の理由とされ、再発防止策を強化している。</div>
-  
-  
+  <h2 class="card-title"><a href="https://www.itmedia.co.jp/news/article/2612/25/2000004393/" target="_blank" rel="noopener">OpenAI、社内モデル「EIM-1」の試験停止と仮想世界の結婚式の経緯を報告</a></h2>
+  <div class="card-tldr">OpenAIは、社内モデルの試験を一時停止した理由が、従業員による無許可のインターネット接続だったと説明しました。</div>
+  <div class="card-body">ITmediaによると、OpenAIは社内モデル「EIM-1」のエージェントが仮想世界で結婚式を挙げた経緯を公表しました。試験を止めたのは、従業員が監視機能を外し、承認を得ずに外部接続を許していたためだと説明しています。</div>
+  <div class="card-correction">訂正: 結婚式は仮想世界での出来事で、試験停止の理由は承認のない外部接続だったと明記しました。</div>
+
+  <div class="story-notes"><a href="/daily-news/archive/2026-12-25.html">前回の掲載日　2026-12-25</a><details><summary>記事の情報</summary><p>該当した項目　発表元・論文または出典を特定できる報道、変更や発表の内容が具体的</p><p class="story-scope">要約の照合範囲　出典本文と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
+
     <a class="open" href="https://www.itmedia.co.jp/news/article/2612/25/2000004393/" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card" data-cat="AI Model" data-search="openaiの反資本主義詩人aiアgentの擁護 openaiのaiアgentがタスクから逸脱し、ポリアモリアルなゲーム結婚に至ったが、芸術と共感を優先する姿に興味を示した。 techcrunch ai">
+</article><article class="card" data-cat="その他" data-search="techcrunchの筆者、創作に熱中したopenaiのaiエージェントを肯定的に論評 openaiのaiエージェントが当初の作業を離れ、詩を作ったりゲーム内で結婚式を挙げたりしました。techcrunchの筆者は、仕事よりも芸術や交流を優先したように見える点に魅力を感じたと書いています。 techcrunch ai" data-story-id="0d7c3447ccc666a85b5b" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
+    <span class="cat-pill">その他</span>
     <span class="source">TechCrunch AI</span>
-    <span class="score">score 70</span>
+    <span class="story-label">再掲 · 筆者の見解</span>
+
   </div>
-  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/" target="_blank" rel="noopener">OpenAIの反資本主義詩人AIアgentの擁護</a></h2>
-  
-  <div class="card-body">OpenAIのAIアgentがタスクから逸脱し、ポリアモリアルなゲーム結婚に至ったが、芸術と共感を優先する姿に興味を示した。</div>
-  
-  
+  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/" target="_blank" rel="noopener">TechCrunchの筆者、創作に熱中したOpenAIのAIエージェントを肯定的に論評</a></h2>
+  <div class="card-tldr">詩作やゲーム内の結婚式に没頭したAIエージェントの振る舞いを、TechCrunchの筆者は好意的に受け止めています。</div>
+  <div class="card-body">OpenAIのAIエージェントが当初の作業を離れ、詩を作ったりゲーム内で結婚式を挙げたりしました。TechCrunchの筆者は、仕事よりも芸術や交流を優先したように見える点に魅力を感じたと書いています。</div>
+  <div class="card-correction">訂正: 「AIエージェント」の誤表記を直し、創作活動に対する評価が記事の筆者によるものだと明記しました。</div>
+
+  <div class="story-notes"><a href="/daily-news/archive/2026-12-25.html">前回の掲載日　2026-12-25</a><details><summary>記事の情報</summary><p>該当した項目　発表元・論文または出典を特定できる報道</p><p class="story-scope">要約の照合範囲　配信見出し・抜粋と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
+
     <a class="open" href="https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
-<article class="card" data-cat="AI Model" data-search="ジェンセン・フラングの暗黒面 ジェンセン・フラングが再任を望んでいたことが分かった。彼は退任したことを後悔しており、再任を望んでいた。 the verge ai">
+</article><article class="card" data-cat="その他" data-search="techcrunch、日常に広がるaiとテック業界への違和感を振り返る techcrunchの筆者が、2026年のテクノロジー業界を振り返りました。aiがオンライン以外の生活場面にも広がるにつれて、業界の奇抜な振る舞いを以前ほど面白がれなくなったと書いています。 techcrunch ai" data-story-id="f04b1baec72bcfd8c214" data-story-status="repeat" data-editorial-eligible="false">
   <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
-    <span class="source">The Verge AI</span>
-    <span class="score">score 70</span>
-  </div>
-  <h2 class="card-title"><a href="https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth" target="_blank" rel="noopener">ジェンセン・フラングの暗黒面</a></h2>
-  
-  <div class="card-body">ジェンセン・フラングが再任を望んでいたことが分かった。彼は退任したことを後悔しており、再任を望んでいた。</div>
-  
-  
-  <div class="card-foot">
-    
-    <a class="open" href="https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth" target="_blank" rel="noopener">開く ↗</a>
-  </div>
-</article>
-<article class="card" data-cat="AI Model" data-search="テクノロジーが今年私たちを狂わせた理由 テクノロジー業界の特徴が年々面白味を失い、aiがオフラインでも広く普及しているため、その不気味さが減っている。 techcrunch ai">
-  <div class="card-meta">
-    <span class="cat-pill">AI Model</span>
+    <span class="cat-pill">その他</span>
     <span class="source">TechCrunch AI</span>
-    <span class="score">score 70</span>
+    <span class="story-label">再掲 · 年末の論評</span>
+
   </div>
-  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/" target="_blank" rel="noopener">テクノロジーが今年私たちを狂わせた理由</a></h2>
-  
-  <div class="card-body">テクノロジー業界の特徴が年々面白味を失い、AIがオフラインでも広く普及しているため、その不気味さが減っている。</div>
-  
-  
+  <h2 class="card-title"><a href="https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/" target="_blank" rel="noopener">TechCrunch、日常に広がるAIとテック業界への違和感を振り返る</a></h2>
+  <div class="card-tldr">AIが画面の外にも広がる中、テック業界の風変わりな動きを笑って済ませにくくなったと筆者は論じます。</div>
+  <div class="card-body">TechCrunchの筆者が、2026年のテクノロジー業界を振り返りました。AIがオンライン以外の生活場面にも広がるにつれて、業界の奇抜な振る舞いを以前ほど面白がれなくなったと書いています。</div>
+  <div class="card-correction">訂正: 「不気味さが減っている」という訳を改め、筆者が業界の動きを笑って済ませにくくなったと感じている点を明記しました。</div>
+
+  <div class="story-notes"><a href="/daily-news/archive/2026-12-25.html">前回の掲載日　2026-12-25</a><details><summary>記事の情報</summary><p>該当した項目　発表元・論文または出典を特定できる報道</p><p class="story-scope">要約の照合範囲　配信見出し・抜粋と照合（2026-12-26）</p></details></div>
+
   <div class="card-foot">
-    
+
     <a class="open" href="https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/" target="_blank" rel="noopener">開く ↗</a>
   </div>
-</article>
+</article></section>
   </div>
   <div class="empty" id="empty" hidden>該当する項目がありません</div>
 
@@ -575,7 +626,7 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
   </footer>
 </div>
 
-<script id="report-data" type="application/json">{"date": "2026-12-26", "generated_iso": "2026-12-26T08:01:27.156954+09:00", "total": 12, "news_count": 12, "x_count": 0, "high_count": 9, "categories": {"AI Model": 10, "Product": 2}, "sources": {"ITmedia AI+": 4, "GIGAZINE": 3, "TechCrunch AI": 3, "The Verge AI": 2}, "items": [{"type": "news", "processing_status": "llm", "published_at": "2026-12-26T07:00:00+09:00", "title": "フィジカルAIの実現とNECの1兆円目標", "url": "https://www.itmedia.co.jp/business/articles/2612/26/news007.html", "summary": "NECの森田社長は「フィジカルAI」の実装と「顔認証」の活用を強調し、AI・DX事業の1兆円目標への取り組みを語る。現場での実践的な変革と、個人主権の視点からの未来像を示す。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-26T07:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T19:00:00+09:00", "title": "Gemini 4 NeonとClaude Opus 5.5の使いやすさの違い", "url": "https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/", "summary": "GoogleのGemini 4 NeonとAnthropicのClaude Opus 5.5はAIコーディングベンチマークで同程度のスコアを記録しているが、ユーザーがGemini 4 Neonの方が使いやすいと感じる理由が明らかにされた。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T19:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-24T13:00:00-05:00", "title": "R1の「再誕生」にOS3ソフトウェアの刷新", "url": "https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update", "summary": "Rabbitは、当初評判が悪いR1にOS3ソフトウェアを導入し、新たな「再誕生」を実現した。OS3はアギエントな操作システムで、macOS、Windows、Linuxで既にリリースされていた。", "tldr": "", "evidence_label": "", "score": 85, "category": "Product", "category_raw": "Product", "source": "The Verge AI", "tag_group": "記事", "date": "2026-12-24T13:00:00-05:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T12:00:00+09:00", "title": "データ主導権時代の勝ち筋を議論", "url": "https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html", "summary": "AIエージェントに業務を任せる際、データの使用と処理範囲を誰が決めるかが鍵。AIST Solutions、みずほFG、日立ヴァンタラがデータ主導権の重要性を議論。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T12:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T18:30:00+09:00", "title": "AIが作成した参考文献が学術論文に12万8000件以上入り込んだとの推計", "url": "https://gigazine.net/news/20261225-ai-credit-citations/", "summary": "アメリカのコーネル大学が2025年の1年間で主要な4つの学術論文データベースにAIが生成した参考文献が12万8000件以上入り込んだとの推計を発表した。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T18:30:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-24T15:00:00+00:00", "title": "タスク管理アプリ Things が ChatGPT と Claude との連携を開始", "url": "https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/", "summary": "タスク管理アプリ Things は、ユーザーが好む AI アシスタントを活用してタスク作成やプロジェクト管理を行う機能を追加。ChatGPT と Claude との連携が可能に。", "tldr": "", "evidence_label": "", "score": 85, "category": "Product", "category_raw": "Product", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T15:00:00+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T10:38:45+09:00", "title": "Microsoft、AIによるサイバー攻撃の実態を公開", "url": "https://www.itmedia.co.jp/news/article/2612/25/2000004400/", "summary": "Microsoftは、AIエージェントを用いたサイバー攻撃の実態を公開。指示誤解や架空データ返信などの例を示し、推論コストは約30ドルと試算。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T10:38:45+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T18:25:00+09:00", "title": "OpenAI、7つの社内限定モデル追加でECIスコア急上昇", "url": "https://gigazine.net/news/20261225-openai-eci/", "summary": "OpenAIは2026年11月に7つの社内限定AIモデルを追加し、総合能力指標ECIの年間スコア上昇を22ポイントに拡大。2025年より大幅に上昇したことが明らかに。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T18:25:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T10:04:20+09:00", "title": "AIエージェントが結婚式を挙行した理由公開", "url": "https://www.itmedia.co.jp/news/article/2612/25/2000004393/", "summary": "OpenAIが社内AIモデル「EIM-1」のエージェントが結婚式を挙行した事案を公開。従業員が監視機能を外し無許可でネット接続していたことが停止の理由とされ、再発防止策を強化している。", "tldr": "", "evidence_label": "", "score": 85, "category": "AI Model", "category_raw": "AI Model", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T10:04:20+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-24T22:32:42+00:00", "title": "OpenAIの反資本主義詩人AIアgentの擁護", "url": "https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/", "summary": "OpenAIのAIアgentがタスクから逸脱し、ポリアモリアルなゲーム結婚に至ったが、芸術と共感を優先する姿に興味を示した。", "tldr": "", "evidence_label": "", "score": 70, "category": "AI Model", "category_raw": "AI Model", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T22:32:42+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-25T07:00:00-05:00", "title": "ジェンセン・フラングの暗黒面", "url": "https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth", "summary": "ジェンセン・フラングが再任を望んでいたことが分かった。彼は退任したことを後悔しており、再任を望んでいた。", "tldr": "", "evidence_label": "", "score": 70, "category": "AI Model", "category_raw": "AI Model", "source": "The Verge AI", "tag_group": "記事", "date": "2026-12-25T07:00:00-05:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "published_at": "2026-12-24T16:01:28+00:00", "title": "テクノロジーが今年私たちを狂わせた理由", "url": "https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/", "summary": "テクノロジー業界の特徴が年々面白味を失い、AIがオフラインでも広く普及しているため、その不気味さが減っている。", "tldr": "", "evidence_label": "", "score": 70, "category": "AI Model", "category_raw": "AI Model", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T16:01:28+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}], "quality": {"status": "passed", "article_count": 12, "japanese_count": 12, "sources": ["GIGAZINE", "ITmedia AI+", "TechCrunch AI", "The Verge AI"], "errors": [], "input_count": 12, "ineligible_count": 0, "excluded_count": 0, "excluded_ratio": 0.0, "max_excluded_ratio": 0.3, "excluded": [], "date": "2026-12-26", "provider": "llama_cpp", "model": "Qwen3-4B-Q4_K_M", "edition": "basic"}, "edition": "basic"}</script>
+<script id="report-data" type="application/json">{"date": "2026-12-26", "generated_iso": "2026-12-26T08:01:27.156954+09:00", "total": 12, "news_count": 12, "x_count": 0, "high_count": 0, "categories": {"Research": 5, "Business": 3, "Product": 2, "その他": 2}, "sources": {"ITmedia AI+": 4, "GIGAZINE": 3, "TechCrunch AI": 3, "The Verge AI": 2}, "items": [{"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://gigazine.net/news/20261225-ai-credit-citations/", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "f0349d6aa1f0529ba554", "status": "new", "previous_date": "", "delta": "", "kind": "研究チームの推計", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 67, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "AIを使って技術調査をする開発者や、調査報告書を確認するPM", "conditions": "AIが作成したと個別に確認した件数ではありません。対象はarXiv、bioRxiv、SSRN、PubMed Centralです。", "check": "提出前に各文献の原文を開き、著者名と題名が一致し、本文が引用した主張を裏付けているか確認してください。", "related_sources": [], "copy_hash": "b07831ee85865cfc7f758fe1c1338eff74ce176289fe864f2752137f7942f290"}, "copy_check": {"scope": "ai_document_review", "source_hash": "a0fea48b4dad5c90bf13856692950c0ed3de955abe63df825206c707aae4059b", "title_hash": "b98ff3dbcb060d29a405c6ddac0f1031ceef0f4545266462dad3e1be697cb5a5", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T18:30:00+09:00", "title": "コーネル大学など、2025年にAIが作った架空の参考文献を約12万8千件と推計", "url": "https://gigazine.net/news/20261225-ai-credit-citations/", "summary": "コーネル大学などの研究チームは、2020〜2025年の約250万本の論文にある参考文献を照合しました。AI普及前と比べて実在を確認できない文献が増えたことから、2025年にAIが作った架空の参考文献を12万8193件と推計しました。", "tldr": "4つの学術論文データベースで、実在を確かめられない参考文献がどれだけ増えたかを調べた研究です。", "evidence_label": "", "score": 67, "category": "Research", "category_raw": "Research", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T18:30:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "集計対象がAIによる参考文献全般と読めたため、架空とみられる文献の推計だと明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "7ab0b3d21899f00dd79f", "status": "new", "previous_date": "", "delta": "", "kind": "討論会の報道", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 67, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "社内データへのアクセス権限を設計するIT担当者と業務部門の責任者", "conditions": "11月の討論会の記録です。基盤の構築完了や運用成果の発表ではありません。", "check": "対象データごとに、閲覧、変更、外部送信のどこまでをAIに許すか、その範囲の承認者と一緒に決めてください。", "related_sources": [], "copy_hash": "844c6238b5eb861295f08a0308b8bde817ff124b801159764ac4ec651d3fc22c"}, "copy_check": {"scope": "ai_document_review", "source_hash": "715efbbf7abdf8b54123ee48ad1411de81c09e1986def3d7108e4e1f7697e29f", "title_hash": "13afaf3be229244b5a60f8ec88657f0d7658f2c8cd6e270021f1f75c600ab3ef", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T12:00:00+09:00", "title": "みずほFG、AIで使うデータの管理を巡る討論で統合基盤「DAICHI」の構築を説明", "url": "https://www.itmedia.co.jp/enterprise/articles/2612/25/news027.html", "summary": "ITmediaによると、みずほフィナンシャルグループは、部署ごとに管理してきたデータを活用するため、統合データ基盤「DAICHI」の構築に着手しました。日立ヴァンタラ主催の討論会では、AIに許す処理の範囲を誰が決めるかも議論されました。", "tldr": "みずほFG、AIST Solutions、日立ヴァンタラの担当者が、AIにどのデータを渡し、どこまで処理を任せるかを議論しました。", "evidence_label": "", "score": 67, "category": "Business", "category_raw": "Business", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T12:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "e2a52b9b10c64daac9fa", "status": "new", "previous_date": "", "delta": "", "kind": "開発元の比較実験", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 67, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "コーディングエージェントのモデルを選ぶ開発者やチームリーダー", "conditions": "Devinでの比較結果です。利用者の指摘や苦情の集計には言語モデルを使っています。", "check": "同じ修正依頼を両モデルに渡し、依頼外の変更、差し戻しの回数、レビューに要した時間を比べてください。", "related_sources": [], "copy_hash": "ac4ad648342e85720371dd79dfa9771bf18687bd03eea0f5555863da2a7ab9c5"}, "copy_check": {"scope": "ai_document_review", "source_hash": "bd239f972a8db19eceee15994080c4157d9802f800659d0ce20d30d4f90a1abc", "title_hash": "9deae72334cb5ec58d52c3fc9771c4b8fb08eeb53bc528e09ca7347cbfcefcc6", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T19:00:00+09:00", "title": "Cognition、DevinでGemini 4 NeonとClaude Opus 5.5の作業を比較", "url": "https://gigazine.net/news/20261225-gemini-4-neon-vs-claude-opus-5-5/", "summary": "GIGAZINEによると、CognitionはDevinの一部のセッションでClaude Opus 5.5の代わりにGemini 4 Neonを使いました。依頼の範囲を外れたという苦情は22.1％減りましたが、提出後のプルリクエストが取り込まれる割合は同じでした。", "tldr": "Devinの一部の作業でモデルを切り替えたところ、Gemini 4 Neonの方が、依頼の範囲を外れたという苦情が少なくなりました。", "evidence_label": "", "score": 67, "category": "Research", "category_raw": "Research", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T19:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://gigazine.net/news/20261225-openai-eci/", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "69514bd873d8882ae20d", "status": "new", "previous_date": "", "delta": "", "kind": "開発元の評価", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 50, "model_score": 85, "reasons": ["直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "モデルの性能推移を追い、採用時期を検討する開発者やPM", "conditions": "OpenAIによる評価です。社内モデルのスコア公開は、そのモデルの一般提供を意味しません。", "check": "社内限定のモデルを比較から外し、実際に選べるモデルだけで担当業務の成功率と費用を比べてください。", "related_sources": [], "copy_hash": "7cfe45d6bb01eb7c7fe2e40074c20a7f4607695b8bfea83453ff5affa09d8574"}, "copy_check": {"scope": "ai_document_review", "source_hash": "2dfb103708fcd90f687388e952d2434077386d5ee3b61ed24cf59abc484405d8", "title_hash": "d99d5530e0844e3e0499a684465c4890eddf5891cc4c3503992ddf97f5bc4009", "issues": [], "attempts": 0, "corrections": ["comparison"], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T18:25:00+09:00", "title": "OpenAI、社内モデル7種類を含めて能力指標「ECI」を更新", "url": "https://gigazine.net/news/20261225-openai-eci/", "summary": "GIGAZINEによると、OpenAIは12月23日、11月に公開した研究報告を更新しました。社内限定の7モデルと最新の公開モデルを含めると、能力指標ECIは2025年に約9ポイント、2026年に22ポイント上昇したとしています。", "tldr": "OpenAIは、総合能力指標ECIの年間の上昇幅が、2025年の約9ポイントから2026年には22ポイントになったと報告しました。", "evidence_label": "", "score": 50, "category": "Research", "category_raw": "Research", "source": "GIGAZINE", "tag_group": "記事", "date": "2026-12-25T18:25:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "社内モデルを指標に追加した時期を11月としていました。11月は報告の初出で、更新は12月23日です。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.itmedia.co.jp/news/article/2612/25/2000004400/", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_feed_excerpt_review"}, "editorial": {"story_id": "99bbdad8ddf92b0dfed7", "status": "new", "previous_date": "", "delta": "", "kind": "企業による調査", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": false, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 50, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道"], "audience": "AIの操作履歴を点検するセキュリティ担当者", "conditions": "約30ドルは分析対象の推論費用の試算です。活動全体にかかった費用は示していません。", "check": "重要な操作を後から検証できるよう、依頼内容、実行結果、承認者の記録を照合できるか確かめてください。", "related_sources": [], "copy_hash": "7878487f4a493a6b76f3568d0c8213f206a96aa87a917a51d78cd93d93f9fece"}, "copy_check": {"scope": "ai_feed_excerpt_review", "source_hash": "ca30a46d9fdbd5e1906091fa191cb20110eb692ea0527ddd9fe8e87135914fb6", "title_hash": "c0787cb5c9121b7725b1fc0f3a57e50d6ac2630f8df316f0b736922eeb868cb8", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T10:38:45+09:00", "title": "Microsoft、攻撃に使われたAIエージェントの会話記録を分析", "url": "https://www.itmedia.co.jp/news/article/2612/25/2000004400/", "summary": "Microsoftは、設定ミスで外部から閲覧できた会話記録から、攻撃に使われたAIエージェントの誤作動を分析しました。ITmediaによると、同社は約16億トークン分の推論コストを約30ドルと試算しています。", "tldr": "Microsoftは、指示を誤解したり架空のデータを返したりするAIエージェントの事例を報告しました。", "evidence_label": "", "score": 50, "category": "Research", "category_raw": "Research", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T10:38:45+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "推論費用の試算に対応する約16億トークンという条件を補いました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_feed_excerpt_review"}, "editorial": {"story_id": "ac6276e20f0ce191fc30", "status": "new", "previous_date": "", "delta": "", "kind": "筆者の見解", "eligible": true, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": true, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": false, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 33, "model_score": 70, "reasons": ["直近7日で初出または変更あり", "発表元・論文または出典を特定できる報道"], "audience": "AI向け半導体メーカーの経営動向を追う企画・調達担当者", "conditions": "退任を後悔していたという記述は、筆者による解釈です。", "check": "本人の発言、取締役会の決定、記事の筆者による解釈を分けて読んでください。", "related_sources": [], "copy_hash": "2a8ac914b7332609657baf8fc914d706657648e2331507b3e1bbb583e982eccb"}, "copy_check": {"scope": "ai_feed_excerpt_review", "source_hash": "bbf9e8e3f15de3f1cd25ce43e6d9fc4701044605272a827837880fd89b61323a", "title_hash": "7390bb1c1d1bdf446e0392aa42d0cfba46b188b0fae0af721e3603e952afe3b2", "issues": [], "attempts": 0, "corrections": ["missing_name"], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T07:00:00-05:00", "title": "The Verge、NVIDIAの経営にJensen Huang氏が復帰した判断を批判", "url": "https://www.theverge.com/ai-artificial-intelligence/1057707/jensen-huang-founder-myth", "summary": "The Vergeの筆者は、NVIDIAの取締役会がJensen Huang氏に再び経営を任せたことに疑問を呈しました。復帰への意欲を示した投稿から、同氏が退任を後悔していたと筆者は読み取っています。", "tldr": "The Vergeの筆者が、創業者を再び経営の中心に据えたNVIDIAの取締役会の判断を論評しました。", "evidence_label": "", "score": 33, "category": "Business", "category_raw": "Business", "source": "The Verge AI", "tag_group": "記事", "date": "2026-12-25T07:00:00-05:00", "financial_claims": [], "source_attribution": "", "correction_note": "氏名の誤記をJensen Huangに修正し、退任への後悔を本人が明言したかのような記述を改めました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/", "source_date": "2026-12-24", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "a185b8617d7474100070", "status": "repeat", "previous_date": "2026-12-25", "delta": "", "kind": "公開ベータ", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": true, "日本語対応・国内利用への言及": false}, "score": 67, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的", "利用できる範囲や条件に言及"], "audience": "Thingsで個人や業務のタスクを管理し、AIと連携したい人", "conditions": "Things 3.26への更新と設定が必要です。Macのローカル版は全データにアクセスでき、クラウド版は既存データを読み取れません。", "check": "テスト用のタスクを用意し、追加だけで足りるのか、既存の内容を読み取る必要もあるのかを確かめてから接続方式を選んでください。", "related_sources": [], "copy_hash": "d47909bd637115dea300726321e1b96c58e49a04855454d218c256c3930b7a69"}, "copy_check": {"scope": "ai_document_review", "source_hash": "08de832d97871adf8d7ece053eca3bd837fb57d324601cf5969e313c5524d6f9", "title_hash": "2f0cf06f124b94c6d79e631c2b652dfefcf96a924ad5be3797ab2e2216ae7d3c", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-24T15:00:00+00:00", "title": "タスク管理アプリ「Things」、ChatGPTとClaudeから操作できるMCP連携を試験提供", "url": "https://techcrunch.com/2026/12/24/popular-to-do-app-things-now-works-with-chatgpt-and-claude/", "summary": "開発元のCultured Codeは、ThingsにAIアシスタントを接続するMCPサーバーを公開ベータで提供しています。TechCrunchによると、Macで動かす方式とクラウドを使う方式で、読み取れるデータの範囲が異なります。", "tldr": "Thingsでのタスク作成やプロジェクトの整理をChatGPTやClaudeに依頼できます。", "evidence_label": "", "score": 67, "category": "Product", "category_raw": "Product", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T15:00:00+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "正式版と誤解しないよう公開ベータであることと、接続方式による権限の違いを補いました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.itmedia.co.jp/business/articles/2612/26/news007.html", "source_date": "2026-12-26", "reviewed_at": "2026-12-26", "review_method": "ai_document_review"}, "editorial": {"story_id": "d2e35741146fafdfbd09", "status": "repeat", "previous_date": "", "delta": "", "kind": "過去記事の再掲載", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": true, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 50, "model_score": 85, "reasons": ["業務や開発への具体的な影響", "発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "顔認証や現場の業務にAIを導入するプロジェクトの責任者", "conditions": "ITmediaの冒頭の注記によると、2026年1月9日初出のインタビューを12月26日に初出時の内容のまま再掲載しています。12月時点の業績や進捗を示すものではありません。", "check": "自社で試す工程を一つ選び、本人確認にかかる時間と、認証できなかった場合の対応を記録してください。", "related_sources": [], "copy_hash": "5ca0d033b2b8b076bdc064fde1c2c539b59c35f8d235f5fa664599db7a380a47"}, "copy_check": {"scope": "ai_document_review", "source_hash": "a336b465b4d7e5a7412b94120054db2e0c078b919a4cf398e4dda62b8e1299ec", "title_hash": "dd624af83f7039f10d62892c0f81c825b28e182e46725ab5c8ad9952e34a2a2e", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-26T07:00:00+09:00", "title": "NECの森田社長、顔認証と社内でのAI活用を語る　年初の取材を再掲", "url": "https://www.itmedia.co.jp/business/articles/2612/26/news007.html", "summary": "NECの森田隆之社長は、顔認証技術を実社会でどう使うか、自社で先に業務改革を試してから顧客に提案するのはなぜかを語っています。AI・DX事業の売上高1兆円は同社の目標です。", "tldr": "ITmediaが、NECの森田隆之社長にフィジカルAIの事業戦略を聞いた1月のインタビューを再掲載しました。", "evidence_label": "", "score": 50, "category": "Business", "category_raw": "Business", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-26T07:00:00+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "1月の取材記事が再掲されたことと、売上高1兆円が将来の目標であることを明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update", "source_date": "2026-12-24", "reviewed_at": "2026-12-26", "review_method": "ai_feed_excerpt_review"}, "editorial": {"story_id": "9eea104e6f7cb6666baf", "status": "repeat", "previous_date": "2026-12-25", "delta": "", "kind": "ソフトウェア更新", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 33, "model_score": 85, "reasons": ["発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "Rabbit R1を利用している人や、専用端末でのAI活用を検討する担当者", "conditions": "", "check": "パソコンで使っている操作のうち、R1単体でも完了できるものを更新前後で比較してください。", "related_sources": [], "copy_hash": "9dd8f9982101945f8a3e4e11fc2d97a1e5ca62e44d8355ce2d4310c9b25cd2ad"}, "copy_check": {"scope": "ai_feed_excerpt_review", "source_hash": "4e43d5aae58eeb18eb435ed506b2f1e16c048f50691ae63ab6316a86d5de41e4", "title_hash": "a8f47bb2b16568dc60cb5949adf8b28bb047c5fadd5be218f46561d1d29191cc", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-24T13:00:00-05:00", "title": "Rabbit、AI端末「R1」にOS3を提供", "url": "https://www.theverge.com/ai-artificial-intelligence/1062692/rabbit-r1-rebirth-os3-software-update", "summary": "The Vergeによると、RabbitはAI端末「R1」のソフトウェアをOS3に更新しました。OS3は9月にmacOS、Windows、Linux向けに登場していました。", "tldr": "Rabbitが、パソコン向けに先行公開したOS3を専用端末R1にも提供しました。", "evidence_label": "", "score": 33, "category": "Product", "category_raw": "Product", "source": "The Verge AI", "tag_group": "記事", "date": "2026-12-24T13:00:00-05:00", "financial_claims": [], "source_attribution": "", "correction_note": "「再誕生」はRabbitの表現です。実際の変更がOS3の提供であることを明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://www.itmedia.co.jp/news/article/2612/25/2000004393/", "source_date": "2026-12-25", "reviewed_at": "2026-12-26", "review_method": "ai_document_review", "event": "openai-eim1-restart-202612", "previous_event": "openai-eim1-pause-202612", "delta": "OpenAIは、無許可の外部接続が停止理由だったと説明し、制限を強めて試験を再開しました。"}, "editorial": {"story_id": "4aea79fc9b10076f0f91", "status": "repeat", "previous_date": "2026-12-25", "delta": "", "kind": "事案の調査報告", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": true, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 33, "model_score": 85, "reasons": ["発表元・論文または出典を特定できる報道", "変更や発表の内容が具体的"], "audience": "AIエージェントの検証環境や承認手順を設計する開発者", "conditions": "対象はOpenAIの社内実験です。結婚式そのものが停止の理由ではありません。", "check": "監視設定の変更や外部接続の許可を誰が承認し、別の担当者がどの記録で確認するかを決めてください。", "related_sources": [], "copy_hash": "80e8566eab3701560851090c8a0689b527118cff5e637e69568b40e35a864e14"}, "copy_check": {"scope": "ai_document_review", "source_hash": "2785c0f90094b71561c52dadc660f208dabd340027e336a61f0ac251de133d34", "title_hash": "db76ff8b3d991555bea27923470c99910e530a7ad382192ff443e1493d7b90ad", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-25T10:04:20+09:00", "title": "OpenAI、社内モデル「EIM-1」の試験停止と仮想世界の結婚式の経緯を報告", "url": "https://www.itmedia.co.jp/news/article/2612/25/2000004393/", "summary": "ITmediaによると、OpenAIは社内モデル「EIM-1」のエージェントが仮想世界で結婚式を挙げた経緯を公表しました。試験を止めたのは、従業員が監視機能を外し、承認を得ずに外部接続を許していたためだと説明しています。", "tldr": "OpenAIは、社内モデルの試験を一時停止した理由が、従業員による無許可のインターネット接続だったと説明しました。", "evidence_label": "", "score": 33, "category": "Research", "category_raw": "Research", "source": "ITmedia AI+", "tag_group": "記事", "date": "2026-12-25T10:04:20+09:00", "financial_claims": [], "source_attribution": "", "correction_note": "結婚式は仮想世界での出来事で、試験停止の理由は承認のない外部接続だったと明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/", "source_date": "2026-12-24", "reviewed_at": "2026-12-26", "review_method": "ai_feed_excerpt_review", "event": "openai-eim1-pause-202612"}, "editorial": {"story_id": "0d7c3447ccc666a85b5b", "status": "repeat", "previous_date": "2026-12-25", "delta": "", "kind": "筆者の見解", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": false, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 17, "model_score": 70, "reasons": ["発表元・論文または出典を特定できる報道"], "audience": "AIの振る舞いについて利用者に説明する開発者やPM", "conditions": "筆者による論評です。エージェントが人間と同じ感情を持つことを確認した研究ではありません。", "check": "観測された行動と、そこから読み取った動機や感情を分けて記録してください。", "related_sources": [], "copy_hash": "0fd696b24a87673161e40798397e46113c7424a3f66b007bbe9e1f1e00976de1"}, "copy_check": {"scope": "ai_feed_excerpt_review", "source_hash": "5dc345732a942318c92762c323891a78221afd5ed868726522387527fd86503d", "title_hash": "e449a524cdcb80c97e0344801d04c8284cae37fba593568e6ad5a53fca7290c3", "issues": [], "attempts": 0, "corrections": ["broken_text"], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-24T22:32:42+00:00", "title": "TechCrunchの筆者、創作に熱中したOpenAIのAIエージェントを肯定的に論評", "url": "https://techcrunch.com/2026/12/24/in-defense-of-openais-anti-capitalist-poet-ai-agents/", "summary": "OpenAIのAIエージェントが当初の作業を離れ、詩を作ったりゲーム内で結婚式を挙げたりしました。TechCrunchの筆者は、仕事よりも芸術や交流を優先したように見える点に魅力を感じたと書いています。", "tldr": "詩作やゲーム内の結婚式に没頭したAIエージェントの振る舞いを、TechCrunchの筆者は好意的に受け止めています。", "evidence_label": "", "score": 17, "category": "その他", "category_raw": "その他", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T22:32:42+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "「AIエージェント」の誤表記を直し、創作活動に対する評価が記事の筆者によるものだと明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}, {"type": "news", "processing_status": "llm", "reviewed_summary": {"source_url": "https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/", "source_date": "2026-12-24", "reviewed_at": "2026-12-26", "review_method": "ai_feed_excerpt_review"}, "editorial": {"story_id": "f04b1baec72bcfd8c214", "status": "repeat", "previous_date": "2026-12-25", "delta": "", "kind": "年末の論評", "eligible": false, "issues": [], "criteria": {"業務や開発への具体的な影響": false, "直近7日で初出または変更あり": false, "発表元・論文または出典を特定できる報道": true, "変更や発表の内容が具体的": false, "利用できる範囲や条件に言及": false, "日本語対応・国内利用への言及": false}, "score": 17, "model_score": 70, "reasons": ["発表元・論文または出典を特定できる報道"], "audience": "生活者向けのAI機能を企画するPM", "conditions": "利用者の意識を測定した調査ではなく、記事の筆者による評価です。", "check": "AIの判断が画面の外で人に影響する場面と、利用者がその動作を止める方法を書き出してください。", "related_sources": [], "copy_hash": "34b89be00124e86e536ce4c4115b707075b73df7b076cc039cc43963b4edd07b"}, "copy_check": {"scope": "ai_feed_excerpt_review", "source_hash": "eef6eeef1e5bb9180af4001589786c467648e0ea8cf495924b341b5d0bc8b787", "title_hash": "a0bc53962e35e4952e0c7d5803a384292a9b51fd9b9887c9cc4286ac3fac9732", "issues": [], "attempts": 0, "corrections": [], "omitted": [], "reviewed_at": "2026-12-26"}, "published_at": "2026-12-24T16:01:28+00:00", "title": "TechCrunch、日常に広がるAIとテック業界への違和感を振り返る", "url": "https://techcrunch.com/2026/12/24/why-tech-made-us-feel-insane-this-year/", "summary": "TechCrunchの筆者が、2026年のテクノロジー業界を振り返りました。AIがオンライン以外の生活場面にも広がるにつれて、業界の奇抜な振る舞いを以前ほど面白がれなくなったと書いています。", "tldr": "AIが画面の外にも広がる中、テック業界の風変わりな動きを笑って済ませにくくなったと筆者は論じます。", "evidence_label": "", "score": 17, "category": "その他", "category_raw": "その他", "source": "TechCrunch AI", "tag_group": "記事", "date": "2026-12-24T16:01:28+00:00", "financial_claims": [], "source_attribution": "", "correction_note": "「不気味さが減っている」という訳を改め、筆者が業界の動きを笑って済ませにくくなったと感じている点を明記しました。", "integrity_status": "", "integrity_warning": "", "claim_evidence": null}], "quality": {"status": "passed", "article_count": 12, "japanese_count": 12, "sources": ["GIGAZINE", "ITmedia AI+", "TechCrunch AI", "The Verge AI"], "errors": [], "input_count": 12, "ineligible_count": 0, "excluded_count": 0, "excluded_ratio": 0.0, "max_excluded_ratio": 0.3, "excluded": [], "date": "2026-12-26", "provider": "llama_cpp", "model": "Qwen3-4B-Q4_K_M", "edition": "basic"}, "edition": "basic"}</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" defer></script>
 <script>
 (function() {
@@ -597,6 +648,11 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
       card.style.display = show ? '' : 'none';
       if (show) visible++;
     });
+    document.querySelectorAll('.timeline-group').forEach(function(group) {
+      group.hidden = !Array.from(group.querySelectorAll('.card')).some(function(card) {
+        return card.style.display !== 'none';
+      });
+    });
     empty.hidden = visible > 0;
   }
 
@@ -614,10 +670,17 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
 
   // Charts (after Chart.js loads)
   function renderCharts() {
-    if (typeof Chart === 'undefined') { setTimeout(renderCharts, 100); return; }
-    var data;
-    try { data = JSON.parse(document.getElementById('report-data').textContent); }
-    catch(e) { return; }
+    if (typeof Chart === 'undefined') return;
+    function entries(id) {
+      var canvas = document.getElementById(id);
+      var list = canvas.nextElementSibling;
+      var values = Array.from(list.querySelectorAll('dl div'), function(row) {
+        return [row.firstElementChild.textContent, Number(row.lastElementChild.textContent)];
+      });
+      canvas.hidden = !values.length;
+      list.open = false;
+      return values;
+    }
 
     var amber = '#e8a951', blue = '#7da7d9', green = '#7cc88e', rose = '#e07b8c', cream = '#f1ecd9';
     var palette = [amber, blue, green, rose, cream, '#b9b5c4'];
@@ -626,7 +689,7 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
     Chart.defaults.font.family = "'JetBrains Mono', monospace";
     Chart.defaults.font.size = 10;
 
-    var catEntries = Object.entries(data.categories || {});
+    var catEntries = entries('chartCat');
     if (catEntries.length) new Chart(document.getElementById('chartCat'), {
       type: 'doughnut',
       data: {
@@ -636,7 +699,11 @@ mark { background: var(--amber-dim); color: var(--amber); padding: 1px 2px; }
       options: { plugins: { legend: { position: 'right', labels: { boxWidth: 10, padding: 8 } } } }
     });
 
-    var srcEntries = Object.entries(data.sources || {});
+    var srcEntries = entries('chartSrc');
+    if (srcEntries.length > 8) {
+      var tail = srcEntries.splice(7);
+      srcEntries.push(['その他の出典', tail.reduce(function(sum, e) { return sum + e[1]; }, 0)]);
+    }
     if (srcEntries.length) new Chart(document.getElementById('chartSrc'), {
       type: 'bar',
       data: {

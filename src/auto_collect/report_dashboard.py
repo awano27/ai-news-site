@@ -17,6 +17,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .editorial import primary_source
+
 ARCHIVE_DIR = Path(__file__).resolve().parents[2] / "presentations" / "daily_reports"
 
 # (key, label, css colour var, pattern). First match wins, so narrower
@@ -142,12 +144,19 @@ def build_dashboard(
     sources: Dict[str, int] = {key: 0 for key, *_ in SOURCE_TYPES}
     outlets: Dict[str, int] = {}
     for h in headlines:
-        sources[source_type(h.get("source", ""))] += 1
+        kind = source_type(h.get("source", ""))
+        if h.get("url"):
+            if primary_source(h["url"]):
+                kind = "paper" if "arxiv.org/" in h["url"] else "primary"
+            elif kind in ("primary", "paper"):
+                kind = "media"
+        sources[kind] += 1
         outlets[h.get("source", "")] = outlets.get(h.get("source", ""), 0) + 1
     top_outlet = max(outlets.items(), key=lambda kv: kv[1]) if outlets else ("", 0)
 
     new_count = sum(1 for h in headlines if trend_map.get(h.get("title", "")) == "new")
-    cont_count = sum(1 for h in headlines if trend_map.get(h.get("title", "")) == "continuing")
+    cont_count = sum(1 for h in headlines if trend_map.get(h.get("title", "")) in ("continuing", "followup"))
+    repeats = sum(1 for h in headlines if trend_map.get(h.get("title", "")) == "repeat")
     lead = themes[0] if themes and themes[0]["count"] else None
     rising = [t for t in themes if t["key"] != "other" and t["delta"] >= 2 and t["count"] >= 2]
     fading = [t for t in themes if t["key"] != "other" and t["count"] == 0 and t["avg"] >= 1.5]
@@ -157,6 +166,8 @@ def build_dashboard(
         "total": total,
         "new": new_count,
         "continuing": cont_count,
+        "repeat": repeats,
+        "related": sum(1 for h in headlines if (h.get("editorial") or {}).get("status") == "related"),
         "lead": lead["key"] if lead else None,
         "themes": themes,
         "rising": [t["key"] for t in rising],
@@ -220,8 +231,9 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
     lead = themes.get(dash["lead"]) if dash["lead"] else None
     total = max(dash["total"], 1)
 
+    related = f" · 関連 {dash['related']}" if dash.get("related") else ""
     kpis = [
-        (str(dash["total"]), "注目シグナル", f"新規 {dash['new']} · 継続 {dash['continuing']}"),
+        (str(dash["total"]), "掲載ニュース", f"新規 {dash['new']} · 続報 {dash['continuing']} · 再掲 {dash.get('repeat', 0)}{related}"),
         (lead["label"] if lead else "—", "主役テーマ",
          f"{lead['count']}件 / 全体の{round(lead['count'] * 100 / total)}%" if lead else ""),
         (f"{dash['primary']}<small>/{dash['total']}</small>", "一次情報・論文",
@@ -266,7 +278,7 @@ def render_dashboard(dash: Dict, watch: Optional[Dict] = None) -> str:
         changes.append(f'<li><span class="dl dl-down">沈静</span>{_esc(t["label"])}：0件（平均 {t["avg"]:g}）</li>')
     if not changes:
         changes.append('<li><span class="dl dl-flat">平常</span>直近平均から大きく外れたテーマはありません</li>')
-    changes.append(f'<li><span class="dl dl-flat">新規</span>初出 {dash["new"]}件 · 前日までの続報 {dash["continuing"]}件</li>')
+    changes.append(f'<li><span class="dl dl-flat">過去7日との比較</span>初出 {dash["new"]}件 · 続報 {dash["continuing"]}件 · 再掲 {dash.get("repeat", 0)}件</li>')
 
     src_labels = {key: label for key, label, _ in SOURCE_TYPES}
     src_bar = "".join(

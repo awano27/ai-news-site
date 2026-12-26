@@ -49,9 +49,10 @@ def build(tmp_path):
 def test_reviewed_non_ai_article_stays_off_homepage_without_deleting_sources(tmp_path, suffix, input_mode):
     _, api = setup_site(tmp_path)
     today = datetime.now(timezone.utc).date().isoformat()
-    bad = {'title': 'Excluded camp article', 'url': EXCLUDED_URL + suffix, 'category': 'Product', 'score': 99}
-    useful = {'title': 'Useful AI tool', 'url': USEFUL_URL, 'category': 'Product', 'score': 85}
-    api.write_text(json.dumps({'date': today, 'headlines': [bad, useful]}), encoding='utf-8')
+    bad = {'title': 'キャンプの記事', 'summary': 'キャンプの予定を案内しています。', 'url': EXCLUDED_URL + suffix, 'category': 'Product', 'score': 99}
+    useful = {'title': 'AIツールの公開', 'summary': '開発者向けの機能が追加されました。', 'url': USEFUL_URL, 'category': 'Product', 'score': 85}
+    incomplete = {'title': 'Useful AI tool', 'url': 'https://example.org/no-summary', 'category': 'Product', 'score': 98}
+    api.write_text(json.dumps({'date': today, 'headlines': [bad, incomplete, useful]}), encoding='utf-8')
     original_api = api.read_bytes()
     news = tmp_path / 'news/latest.json'
     news.parent.mkdir()
@@ -67,7 +68,8 @@ def test_reviewed_non_ai_article_stays_off_homepage_without_deleting_sources(tmp
         html = build(tmp_path)
         generated = json.loads(news.read_text(encoding='utf-8'))
         assert all(item['title'] != bad['title'] for rows in generated['sections'].values() for item in rows)
-        assert 'Excluded camp article' not in html
+        assert bad['title'] not in html
+        assert incomplete['title'] not in html and incomplete['url'] not in html
         assert useful['title'] in html
         assert api.read_bytes() == original_api
         assert any(link.get('href') == USEFUL_URL for link in Links(html).links)

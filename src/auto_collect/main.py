@@ -33,6 +33,8 @@ from .daily_news_page import generate_daily_news, log_publication_window_drops, 
 from . import dedup as dedup_mod
 from .quality import filter_publishable, failure_reason
 from .editions import basic_candidates, edition_day, inherited_headlines, read_edition
+from .editorial import curate, load_history
+from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
 from .publication_priority import EDITIONS, should_publish
 from scripts.build_search_index import canonical_url
 
@@ -221,7 +223,8 @@ def main():
         logger.error("[Main] Publication held: %s", reason)
         raise SystemExit(1)
 
-    processed = inherited + processor.process_batch(articles)
+    generated = processor.process_batch(articles)
+    processed = inherited + generated
     logger.info(f"[Main] Processed {len(processed)} news articles")
     timing("news", inputs=len(articles))
 
@@ -248,11 +251,24 @@ def main():
     logger.info(f"[Main] Processed {len(x_processed)} X bookmarks")
     timing("bookmarks", inputs=len(x_articles))
 
+    # Count application-level retries before dropping a duplicate, an old
+    # item or a failed summary. Inherited rows did not invoke this processor.
+    retries = sum((row.get("copy_check") or {}).get("attempts") == 2
+                  for group in (generated, funding_processed, github_processed, benchmark_processed, x_processed)
+                  for row in group)
+
     # === Phase 2.5: Cross-section dedup (post-LLM) ===
     # Catches canonical-URL leakage across sections, HuggingFace base/quant
     # variants (Qwen/X + unsloth/X-GGUF), and same-story-multi-outlet
     # duplicates that survived the raw-stage dedup because the LLM rewrote
     # them into divergent Japanese headlines.
+    # Use reviewed event identities before section counts are frozen. An
+    # unsuccessful generation remains a failure at the publication gate.
+    reviewed = load_reviewed_summaries()
+    processed = [apply_reviewed_summary(row, reviewed)
+                 if row.get("processing_status") == "llm" else row for row in processed]
+    funding_processed = [apply_reviewed_summary(row, reviewed)
+                         if row.get("processing_status") == "llm" else row for row in funding_processed]
     before = (len(processed), len(funding_processed),
               len(benchmark_processed), len(github_processed))
     processed, funding_processed, benchmark_processed, github_processed = (
@@ -325,6 +341,15 @@ def main():
     benchmark_processed = [article for article in benchmark_processed if id(article) in kept_ids]
     funding_processed = [article for article in funding_processed if id(article) in kept_ids]
     x_processed = [article for article in x_processed if id(article) in kept_ids]
+    history = load_history(PROJECT_ROOT, today)
+    occupied = set()
+    processed = curate(processed, history, reviewed, occupied=occupied)
+    funding_processed = curate(funding_processed, history, reviewed, occupied=occupied) if funding_processed else []
+    quality["editorial"] = {
+        "history_days": history.days,
+        "eligible": sum(row["editorial"]["eligible"] for row in processed),
+        "retries": retries,
+    }
     if quality.get("excluded_count"):
         detail = "; ".join(
             f"article {row.get('index')}: {row.get('title') or ''} ({'; '.join(row.get('errors') or [])})"

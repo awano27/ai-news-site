@@ -291,7 +291,7 @@ def _daily_rows(payload: dict) -> list[dict]:
         if item.get("published_at"):
             row["published_at"] = item["published_at"]
         if item.get("summary"):
-            row["summary"] = item["summary"][:240]
+            row["summary"] = item["summary"] if item.get("editorial") else item["summary"][:240]
         result.append(row)
     return result
 
