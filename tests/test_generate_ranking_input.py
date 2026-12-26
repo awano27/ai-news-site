@@ -2,6 +2,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
+from scripts import generate_ranking_input as ranking_input
 from src.generators.ranking_data_parser import safe_source_url
 from src.generators.ranking_report_generator import RankingReportGenerator
 from scripts.generate_ranking_input import (
@@ -111,6 +112,8 @@ def test_grok_bot_kept():
 
 
 def test_is_ai_relevant_required_cases():
+    assert title_has_ai_signal("Codexサンドボックスの紹介")
+    assert not title_has_ai_signal("A codexhibit for local artists")
     assert is_ai_relevant("メラノーマ治療個別化ワクチン第III相臨床試験で良好な結果", "") is False
     assert is_ai_relevant(
         "モデルナとメルク、メラノーマ治療個別化ワクチン第III相臨床試験で良好な結果",
@@ -195,3 +198,247 @@ def test_ranking_links_reject_unsafe_or_incomplete_urls():
                     "https://[bad", "https://x:bad", 'https://x/"hello', "https://x/ hi"):
         assert not safe_source_url(invalid)
     assert safe_source_url("http://example.org/") == "http://example.org/"
+
+
+def test_archive_retains_model_version_and_full_sentences(tmp_path):
+    daily = tmp_path / "auto_daily_report_2026_12_19.html"
+    description = (
+        "Microsoft Copilotに「GPT-6.3 Astra」が追加されました。"
+        "比較時にはモデル名、試行回数、単位が一致しているか確認します。" * 3
+    )
+    title = "GPT-6.3 Astra と .NET 10.0 の検証 " + "環境別の条件を解説 " * 7
+    daily.write_text(f"""
+        <div class="row"><span class="row-title">{title}</span>
+        <span class="row-cat">AI Model</span><span class="row-src">ITmedia AI+</span>
+        <span class="row-score">85</span><div class="row-tldr">Microsoft Copilotに「GPT-6</div>
+        <div class="d-summary">{description}</div>
+        <div class="d-url"><a href="https://example.org/post">記事</a></div></div>
+    """, encoding="utf-8")
+    lines, _ = _build_ranking_section(_items_from_report_html(daily))
+    page = _render(tmp_path, lines)
+    assert page.select_one(".ranking-title").text == title.strip()
+    assert page.select_one(".ranking-item p").text == description
+    assert not page.select(".ranking-number")
+    assert "同点" not in page.text  # one article cannot be a tie
+
+
+def test_archive_honors_news_eligibility_and_story_ids(tmp_path):
+    daily = tmp_path / "auto_daily_report_2026_12_20.html"
+
+    def row(text, url, *, source="媒体", attrs=""):
+        return f"""
+        <div class="row" {attrs}><span class="row-title">{text}</span>
+        <span class="row-cat">AI Model</span><span class="row-src">{source}</span>
+        <span class="row-score">85</span><div class="row-tldr">掲載テストです。</div>
+        <div class="d-url"><a href="{url}">記事</a></div></div>
+        """
+
+    daily.write_text("".join([
+        row("AI開発環境を公開", "https://example.org/a", attrs='data-story-id="launch"'),
+        row("会社がAIサービスを提供", "https://other.org/b", attrs='data-story-id="launch"'),
+        row("新製品AIチップ発売", "https://example.org/a?utm_source=rss"),
+        row("AI市場の分析", "https://example.org/c", attrs='data-editorial-eligible="false"'),
+        row("AI研究の進展", "https://example.org/d", attrs='data-story-status="repeat"'),
+        row("AI for image", "https://github.com/foo/bar", source="GitHub Trending"),
+        row("AI code", "https://huggingface.co/foo/bar", source="HuggingFace Trending"),
+        row("AI空調", "javascript:alert(1)"),
+    ]), encoding="utf-8")
+    kept, dropped = apply_quality_gate(_items_from_report_html(daily))
+    assert [it["title"] for it in kept] == ["AI開発環境を公開"]
+    assert len(dropped) == 7
+    lines, _ = _build_ranking_section(kept)
+    page = _render(tmp_path, lines)
+    assert [a["href"] for a in page.select("article a")] == [
+        "https://example.org/a", "https://other.org/b",
+    ]
+
+
+def test_archive_uses_recent_articles_per_outlet_and_chronological_ties(tmp_path):
+    articles = []
+    for day in range(1, 32):
+        item = _item(f"AIニュース {day}")
+        item.update(report_date=f"2026-10-{day:02d}", source={"name": "A"})
+        articles.append(item)
+    minority = _item("AI機器")
+    minority.update(report_date="2026-10-01", source={"name": "B"})
+    lines, picked = _build_ranking_section([*articles, minority])
+    assert len(picked) == 30
+    assert picked[0]["title"] == "AIニュース 31"
+    assert picked[-1]["title"] == "AI機器"
+    page = _render(tmp_path, lines)
+    assert "掲載日の新しい順" in page.text
+    assert "要約の文字数" not in page.text and "ランキング" not in page.h1.text
+    assert not page.select(".ranking-number, [itemprop='position']")
+    assert page.select_one("article h3").text == "AIニュース 31"
+
+
+def test_archive_with_distinct_scores_preserves_shared_rank_and_names_order(tmp_path):
+    lines, _ = _build_ranking_section([
+        _item("AI業務", stars=3), _item("AI研究", stars=4), _item("AI開発", stars=4),
+    ])
+    page = _render(tmp_path, lines)
+    assert [n.text for n in page.select(".ranking-number")] == ["1", "1", "3"]
+    assert "掲載時" in page.h1.text and "注目3件" in page.h1.text
+    assert page.h1.text == page.title.text == page.select_one("meta[property='og:title']")["content"]
+    assert "製品の性能" in page.text
+
+
+def test_archive_copy_filter_rejects_fragments_before_source_merging():
+    mixed = _item("エMBEDディングでAI検索", blurb="AIモデルを公開。")
+    broken = _item("新AI機能を追加", blurb="Microsoft Copilotに「GPT-6")
+    filler = _item("新型AI端末を発表", blurb="今後の動向に注目が必要です。")
+    old_feed = _item("AIモデル", blurb="モデル配布ページです。")
+    old_feed["source"]["name"] = "hf_trending"
+    kept, dropped = apply_quality_gate([mixed, broken, filler, old_feed])
+    assert not kept
+    assert [it["dropped_as"] for it in dropped] == ["copy_quality"] * 3 + ["trend"]
+
+
+def test_archive_prefers_reviewed_copy_without_overwriting_evidence(tmp_path, monkeypatch):
+    url = "https://example.org/model"
+    reviewed = {
+        "title": "新しいAIモデルを発表", "summary": "新しいAIモデルを公開しました。",
+        "tldr": "新モデル", "impact": "導入条件を確認。",
+        "source_url": url, "source_date": "2026-12-17",
+        "reviewed_at": "2026-12-20", "review_method": "ai_document_review",
+        "kind": "発表", "category": "Hardware", "correction_note": "型番を訂正しました。",
+    }
+    monkeypatch.setattr(ranking_input, "load_reviewed_summaries", lambda: {url: reviewed})
+    path = tmp_path / "auto_daily_report_2026_12_17.html"
+    row = f"""
+        <div class="row"><span class="row-title">元のAI見出し</span>
+        <span class="row-score">85</span><span class="row-src">例</span>
+        <div class="d-summary">元の本文です。</div>
+        <div class="d-url"><a href="{url}">記事</a></div>
+        {{evidence}}</div>"""
+    path.write_text(row.format(evidence="") + row.format(evidence='<aside class="claim-evidence"></aside>'),
+                    encoding="utf-8")
+    corrected, original = ranking_input._load_items([path])
+    assert (corrected["title"], corrected["blurb"]) == (reviewed["title"], reviewed["summary"])
+    assert corrected["category"] == "hardware" and corrected["kind"] == "発表"
+    assert "2026-12-20" in corrected["scope"]
+    assert corrected["correction_note"] == "型番を訂正しました。"
+    assert (original["title"], original["blurb"]) == ("元のAI見出し", "元の本文です。")
+    assert not original["correction_note"]
+    # Source text at the same URL has changed since the previous review.
+    path.write_text(row.format(evidence="").replace('class="row"', 'class="row" data-editorial-eligible="true"'),
+                    encoding="utf-8")
+    current, = ranking_input._load_items([path])
+    assert current["title"] == "元のAI見出し" and current["blurb"] == "元の本文です。"
+    raw = {"title": "AI開発の新しい制約", "summary": "提供範囲が変わりました。",
+           "source": {"url": url, "name": "例"}, "copy_check": {"source_hash": "a" * 64}}
+    export = tmp_path / "2026-12-17.json"
+    import json
+    export.write_text(json.dumps({"sections": {"tech": [raw, {**raw, "processing_status": "fallback"}]}}))
+    latest, failed = ranking_input._load_items([export])
+    assert latest["title"] == raw["title"] and not failed["editorial_eligible"]
+    reviewed["review_method"] = "ai_index_excerpt_review"
+    path.write_text(row.format(evidence=""), encoding="utf-8")
+    indirect, = ranking_input._load_items([path])
+    assert not indirect["editorial_eligible"]
+
+
+def test_preview_generation_uses_local_coverage_and_keeps_source_link(tmp_path, monkeypatch):
+    monkeypatch.setattr(ranking_input, "NEWS_DIR", tmp_path)
+    monkeypatch.setattr(ranking_input, "DAILY_REPORT_DIR", tmp_path)
+    monkeypatch.setattr(ranking_input, "OUTPUT", tmp_path / "preview.txt")
+    for day, feed in [(18, "TechCrunch Venture"), (19, "TechCrunch AI")]:
+        (tmp_path / f"auto_daily_report_2026_12_{day}.html").write_text(f"""
+            <div class="row" data-story-id="announcement">
+              <span class="row-title">AIツールの提供条件を改定</span>
+              <span class="row-score">81</span><span class="row-src">{feed}</span>
+              <div class="d-summary">開発者が利用できるAPIの上限を変更しました。</div>
+              <div class="d-url"><a href="https://example.org/{day}">記事</a></div>
+              <div class="related-sources"><a href="https://example.net/report">別の媒体</a></div>
+            </div>""", encoding="utf-8")
+    assert ranking_input.main(["--output-date", "20261221"]) == 0
+    page = _render(tmp_path, ranking_input.OUTPUT.read_text(encoding="utf-8"))
+    assert "集計対象 2日分" in page.text
+    assert "出典 2媒体" in page.text
+    assert page.select_one(".source a")["href"] == "https://example.org/19"
+    assert [a["href"] for a in page.select(".related a")] == [
+        "https://example.net/report", "https://example.org/18",
+    ]
+    assert "2026年11月22日" in page.text and "2026年12月21日" in page.text
+    assert "集計基準日 2026年12月21日（JST）" in page.select_one("footer").get_text()
+    assert "JST" in page.text
+
+
+def test_same_model_integration_is_not_the_release():
+    rows = [
+        _item("GPT‑6.3 Astraの発表", blurb="新しいモデルを発表。"),
+        _item("GPT-6.3 AstraがMicrosoft Copilotで利用可能に", blurb="Copilotで提供を開始。"),
+        _item("GPT-6.4 AstraがMicrosoft Copilotで利用可能に", blurb="Copilotの次期モデルを公開。"),
+    ]
+    kept, dropped = apply_quality_gate(rows)
+    assert len(kept) == 3 and not dropped
+
+
+def test_correction_notes_and_related_sources_are_escaped(tmp_path):
+    item = _item("新型AIモデル", blurb="新しいAIモデルです。")
+    item.update(
+        correction_note="名称を訂正しました。<b>訂正</b>",
+        related_sources=[
+            {"source": "媒体", "url": "https://example.org/second"},
+            {"source": "危険", "url": "javascript:alert(0)"},
+        ],
+    )
+    lines, _ = _build_ranking_section([item])
+    assert "javascript:" not in lines
+    page = _render(tmp_path, lines)
+    assert page.select_one(".related a")["href"] == "https://example.org/second"
+    assert "名称を訂正" in page.select_one(".correction").text
+    assert not page.select(".correction b")
+
+
+def test_modern_story_keeps_delta_scope_and_actual_score(tmp_path):
+    daily = tmp_path / "auto_daily_report_2026_12_21.html"
+    daily.write_text("""
+        <div class="row" data-editorial-eligible="true" data-story-status="followup">
+          <span class="row-title">AI開発ツールが正式公開</span>
+          <span class="row-score">83</span><span class="row-src">公式ブログ</span>
+          <div class="d-summary">開発者向けに提供を開始しました。</div>
+          <span class="story-label">続報 · 発表</span>
+          <p class="story-delta"><b>前回からの変更</b>　試験版から正式版になりました。</p>
+          <div class="story-notes"><details><p>該当した項目　日本語対応</p>
+          <p class="story-scope">配信元の抜粋と照合</p></details></div>
+          <div class="d-url"><a href="https://example.org/release">原文</a></div>
+        </div>""", encoding="utf-8")
+    items, dropped = apply_quality_gate(_items_from_report_html(daily))
+    assert len(items) == 1 and not dropped
+    page = _render(tmp_path, _build_ranking_section(items)[0])
+    assert "前回からの変更 試験版から正式版" in page.select_one(".story-delta").text
+    assert "発表" in page.select_one(".source").text
+    assert "日本語対応" in page.select_one(".rating-details").text
+    assert "配信元の抜粋" in page.select_one(".rating-details").text
+    assert "83点" in page.text and "★4" in page.text and "6項目" in page.text
+    assert "Eng" not in page.text and "Biz" not in page.text
+
+
+def test_json_archives_do_not_default_to_the_highest_rating(tmp_path):
+    daily = tmp_path / "2026-12-21.json"
+    daily.write_text("""
+        {"highlight": {"title": "AI機能を追加", "summary": "新しい機能です。",
+            "sources": [{"name":"例","url":"https://example.org/no-score"}]},
+         "sections": {"tech": [
+            {"title": "AIソフトを発売", "summary": "正式版を発売しました。",
+             "editorial": {"eligible":true,"score":100,"status":"new"},
+             "source": {"name":"例","url":"https://example.org/scored"}},
+            {"title": "AIチップの開発", "summary": "新世代を開発しました。", "stars":5,
+             "editorial": {"eligible":false,"score":100},
+             "source": {"name":"例","url":"https://example.org/excluded"}}
+         ]}}
+    """, encoding="utf-8")
+    kept, dropped = apply_quality_gate(ranking_input._load_items([daily]))
+    assert [it["stars"] for it in kept] == [5]
+    assert {it["dropped_as"] for it in dropped} == {"missing_rating", "ineligible"}
+
+
+def test_legacy_lead_qualifies_only_its_own_headline():
+    forecast = _item("AIデータセンターの増設で排出量が急増",
+                     blurb="排出量が急増する可能性を研究者が指摘した。")
+    announcement = _item("AIアプリを公開した",
+                         blurb="本日正式版を公開した。今後、対象地域を拡大する予定だ。")
+    kept, dropped = apply_quality_gate([forecast, announcement])
+    assert [it["title"] for it in kept] == [announcement["title"]]
+    assert [it["dropped_as"] for it in dropped] == ["headline_qualification"]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import date, timedelta
 import functools
 import http.server
 import json
@@ -11,6 +12,10 @@ import sys
 import threading
 
 import pytest
+from node_clock import fixed_node_clock
+from src.auto_collect.copy_quality import check_record
+from src.auto_collect.dedup import canonical_url, dedup_across_sections, same_story
+from src.auto_collect.editorial import curate, load_history, select_report
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/check_daily_publication.py'
 DATE = '2026-10-09'
@@ -545,6 +550,7 @@ def test_next_day_real_formatter_renderer_search_homepage_strict_end_to_end(tmp_
     slide.parent.mkdir(parents=True)
     slide.write_text('<title>前日の独立したスライド</title><meta name="description" content="前日のスライドです。"><h1>前日の独立したスライド</h1>')
     day = date(2026, 10, 10)
+    monkeypatch.setenv("NODE_OPTIONS", fixed_node_clock(tmp_path, "2026-10-10T00:00:00Z"))
     def article(title, url, source):
         return dict(ITEM, title=title, url=url, source=source, category='Product', score=80, evidence={})
     headline = article('翌日の新しい技術ニュース', 'https://example.com/new-day', 'Official')
@@ -597,6 +603,7 @@ def test_failed_articles_are_omitted_and_strict_publication_still_passes(tmp_pat
     slide.parent.mkdir(parents=True)
     slide.write_text('<title>前日の独立したスライド</title><meta name="description" content="前日のスライドです。"><h1>前日の独立したスライド</h1>')
     day = date(2026, 10, 10)
+    monkeypatch.setenv("NODE_OPTIONS", fixed_node_clock(tmp_path, "2026-10-10T00:00:00Z"))
     summary = '日本語でニュースの要点を説明します。'
     def good(title, url, source):
         return dict(ITEM, title=title, url=url, source=source, summary=summary, category='Product', score=80, evidence={}, published_at='2026-10-10')
@@ -672,3 +679,494 @@ def test_remote_strict_rejects_stale_capture_summary_against_repository(tmp_path
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+# Story identity, follow-ups and report placement.
+STORY_DATE = date(2026, 12, 21)
+
+
+def story_candidate(title, url="https://example.org/new", summary="開発者向けのAPIを一般公開しました。", **extra):
+    return dict(title=title, url=url, summary=summary, source="Daily", score=85, category="AI Model",
+                processing_status="llm", copy_check=check_record(title, summary, 1)) | extra
+
+
+def story_archive(root, *rows, day=STORY_DATE):
+    for i in range(1, 8):
+        stamp = (day - timedelta(days=i)).isoformat()
+        path = root / "public-pages/news/daily" / f"{stamp}.json"
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text(json.dumps({"date": stamp, "items": list(rows) if i == 3 else []}), encoding="utf8")
+    return load_history(root, day)
+
+
+def test_tracking_query_order_and_hash_do_not_create_new_articles():
+    assert canonical_url("https://www.example.org:443/a/?z=9&utm_internal=x&v=2#b") == canonical_url("https://example.org/a?v=2&z=9")
+    assert canonical_url("https://example.org/?part=x%26foo%3D1") != canonical_url("https://example.org/?part=x&foo=1")
+
+
+def test_distinct_events_keep_both_urls_but_only_one_identical_home_title(tmp_path):
+    from src.auto_collect.editorial import can_feature
+
+    title = "Google、Geminiの機能を発表"
+    rows = [story_candidate(title, f"https://example.com/{n}", f"GoogleはGeminiの{feature}を一般公開しました。")
+            for n, feature in enumerate(("会議要約", "在庫管理"))]
+    history = story_archive(tmp_path)
+    articles = curate(rows, history, {})
+    assert len({item["editorial"]["story_id"] for item in articles}) == 2
+    assert all(item["editorial"]["status"] == "new" for item in articles)
+    assert [can_feature(item) for item in articles] == [True, False]
+    assert articles[1]["editorial"]["issues"] == ["promotion_overlap"]
+    occupied = set()
+    curate(rows[:1], history, {}, occupied=occupied)
+    funding, = curate([dict(rows[1], title="Google, GEMINI の機能を発表")], history, {}, occupied=occupied)
+    assert not can_feature(funding)
+
+
+@pytest.fixture(scope='module')
+def curated_publication(tmp_path_factory):
+    """Cross the real report, homepage and API boundaries once, then mutate copies in memory."""
+    import shutil
+    from src.auto_collect import daily_news_page
+    from src.auto_collect.claim_evidence import article_fingerprint
+    from src.auto_collect.html_report_renderer import generate_html
+    from src.auto_collect.quality import validate_articles
+    from scripts.check_daily_publication import Source, verify
+
+    root = tmp_path_factory.mktemp('curated')
+    (root / 'scripts').mkdir()
+    for relative in ('scripts/build-homepage-latest.js', 'index.html'):
+        shutil.copy(SCRIPT.parents[1] / relative, root / relative)
+    slide = root / 'presentations/day_slides/day_slide_2026_10_09.html'
+    slide.parent.mkdir(parents=True)
+    slide.write_text('<title>開発者向けの図解</title><h1>開発者向けの図解</h1>', encoding='utf-8')
+    day = date.fromisoformat(DATE)
+    rows = curate([
+        story_candidate(title, f'https://example.org/{n}', source=f'出典{n}',
+                        summary=f'日本語に対応した製品{n}のAPIを公開しました。',
+                        tldr=f'製品{n}の提供が始まりました。', published_at=DATE, correction_note='')
+        for n, title in enumerate(('製品の機能追加を発表', '画像分類ツールを公開', '業務用の音声認識を提供',
+                                   '検索機能の提供を開始', '端末向けの新機能を追加'))
+    ], story_archive(root, day=day), registry={})
+    rows[0]['editorial'].update(status='followup', delta='試験提供から一般提供へ移行しました。',
+                                conditions='利用には法人契約が必要です。', audience='導入担当者',
+                                check='対象プランを確認してください。',
+                                related_sources=[{'source': '発表資料', 'url': 'https://example.org/press'}])
+    rows[1]['tldr'] = ''  # The first complete sentence supplies the report teaser.
+    rows[1]['editorial']['copy_hash'] = article_fingerprint(rows[1])
+    rows[-1]['editorial'].update(status='repeat', eligible=False)
+    quality = dict(validate_articles(rows, min_articles=3, min_sources=2), provider='test',
+                   model='test-model', edition='extended', date=DATE)
+    html, report = generate_html(dict(date=DATE, headlines=rows, funding=[], github=[], models=[],
+                                      edition='extended', model='test-model'),
+                                 root / 'presentations/daily_reports', 'https://example.org/og.png')
+    write_json(root, 'presentations/auto_daily_report.json', report)
+    write_json(root, 'public-pages/api/auto_daily_report/latest.json', report)
+    (root / 'presentations/auto_daily_report.html').write_text(html, encoding='utf-8')
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(daily_news_page, 'DAILY_NEWS_DIR', root / 'daily-news')
+        patch.setattr(daily_news_page, 'ARCHIVE_DIR', root / 'daily-news/archive')
+        daily_news_page.generate_daily_news(day, rows, quality=quality)
+        refresh_capture(root)
+        patch.setenv("NODE_OPTIONS", fixed_node_clock(root, DATE + "T03:00:00Z"))
+        subprocess.run(['node', str(root / 'scripts/build-homepage-latest.js')], check=True)
+    verify(Source(root=root), DATE, require_quality=True, expected_edition='extended')
+    return root
+
+
+@pytest.mark.parametrize('path,before,after,reason', [
+    ('index.html', '何が変わったか</strong>', '何が変わったか</strong>誤った情報。', 'explanation'),
+    ('index.html', '試験提供から一般提供へ移行しました。', 'まだ試験中です。', 'explanation'),
+    ('index.html', '誰に関係するか</strong>導入担当者', '誰に関係するか</strong>販売担当者', 'explanation'),
+    ('index.html', '<p><strong>利用条件・注意点</strong>利用には法人契約が必要です。</p>', '', 'conditions'),
+    ('index.html', '対象プランを確認してください。', '申し込み不要です。', 'guidance'),
+    ('index.html', '続報 · ', '新規掲載 · ', 'status'),
+    ('index.html', '出典 · 出典0', '出典 · 別の媒体', 'source'),
+    ('index.html', '関連出典 · 発表資料', '関連出典 · 別の媒体', 'source'),
+    ('presentations/auto_daily_report.html', 'class="row-tldr">', 'class="row-tldr">誤った要約。', 'row-tldr'),
+    ('presentations/auto_daily_report.html', 'class="row-score ', 'class="wrong-score ', 'row score'),
+    ('presentations/auto_daily_report.html', 'class="top3-title">', 'class="top3-title">別件', 'top3'),
+    ('presentations/auto_daily_report.html', 'class="top3-tldr">', 'class="top3-tldr">別件', 'top3'),
+    ('presentations/auto_daily_report.html', 'class="top3-card" href="#sig-01"',
+     'class="top3-card" href="#sig-02"', 'top3'),
+])
+def test_visible_editorial_copy_is_bound_to_sources(curated_publication, path, before, after, reason):
+    from scripts.check_daily_publication import Source, PublicationError, verify
+
+    class StaleHtml(Source):
+        def text(self, relative):
+            content = super().text(relative)
+            if relative == path:
+                assert before in content
+                return content.replace(before, after, 1)
+            return content
+
+    with pytest.raises(PublicationError, match=reason):
+        verify(StaleHtml(root=curated_publication), DATE, require_quality=True)
+
+
+@pytest.mark.parametrize('change', [
+    lambda items: items[0].update(title='訂正前の見出し'),
+    lambda items: items[0].update(blurb='訂正前の要約です。'),
+    lambda items: items[0]['source'].update(url='https://example.org/other'),
+    lambda items: items[0]['editorial'].update(eligible=False),
+    lambda items: items[0].update(report_order=123),
+    lambda items: items.reverse(),
+    lambda items: items.pop(),
+])
+def test_latest_news_must_match_selected_projection(curated_publication, change):
+    from scripts.check_daily_publication import Source, PublicationError, verify
+
+    class StaleFeed(Source):
+        def json(self, relative):
+            data = super().json(relative)
+            if relative == 'news/latest.json':
+                change(next(group for group in data['sections'].values() if len(group) > 1))
+            return data
+
+    with pytest.raises(PublicationError, match='news/latest.json'):
+        verify(StaleFeed(root=curated_publication), DATE, require_quality=True)
+
+
+def test_editorial_report_api_must_preserve_order(curated_publication):
+    from scripts.check_daily_publication import Source, PublicationError, verify
+
+    class ReorderedApi(Source):
+        def json(self, relative):
+            data = super().json(relative)
+            if relative == 'public-pages/api/auto_daily_report/latest.json':
+                data['headlines'].reverse()
+            return data
+
+    with pytest.raises(PublicationError, match='API headlines order'):
+        verify(ReorderedApi(root=curated_publication), DATE, require_quality=True)
+
+
+@pytest.mark.parametrize("prefix", ["本日の", "・", "- ", "ソース: ", "📊 ", "🎯 ", "URL: ", "🧭 Editorial: "])
+def test_dayfile_summary_cannot_be_interpreted_as_metadata(tmp_path, prefix):
+    from src.auto_collect.formatter import DayFileFormatter
+    from src.auto_collect.html_report_parser import parse_daily_txt
+    row = story_candidate("端末内での検索機能を追加", summary=prefix + "発表では、過去の会話を検索できる機能が紹介されました。",
+                          tldr="標的を示す🎯の表示を追加しました。")
+    rows = curate([row], story_archive(tmp_path))
+    path = tmp_path / "1221.txt"
+    DayFileFormatter().write(rows, path, STORY_DATE, github_articles=[row], benchmark_articles=[row])
+    edition = parse_daily_txt(path)
+    for key in ("headlines", "github", "models"):
+        assert edition[key][0]["summary"] == row["summary"]
+        assert edition[key][0]["source"] == row["source"]
+        assert edition[key][0]["url"] == row["url"]
+    assert edition["headlines"][0]["tldr"] == row["tldr"]
+
+
+@pytest.mark.parametrize("left,right,match", [
+    ("OpenAI releases GPT-6.3 Astra", "OpenAI、GPT-6.3 Astraを正式発表", True),
+    ("OpenAI、GPT-6.3 Astraを正式発表", "OpenAI、GPT-6.4 Astraを正式発表", False),
+    ("OpenAI、GPT-6.3 Astraを正式発表", "Microsoft CopilotがGPT-6.3 Astraに対応", False),
+    ("Google、Gemini 3 Proを公開", "Google、Gemini 3 Flashを公開", False),
+    ("Google、Gemini 3 Proを公開", "Google、Gemini 4 Proを公開", False),
+    ("OpenAI、ChatGPTの価格を改定", "OpenAIがChatGPTの新機能を発表", False),
+    ("AMD、Taalasを買収", "AMD to acquire Taalas", True),
+    ("OpenAIがCodexを公開", "OpenAIが別のアプリを公開", False),
+    ("OpenAI、ChatGPTの音声機能を公開", "OpenAI、ChatGPTの画像編集機能を公開", False),
+    ("OpenAI、ChatGPTを日本向けに公開", "OpenAI、ChatGPTを米国向けに公開", False),
+    ("OpenAI launches GPT-6.3", "OpenAIが新しいGPT-6.3の提供を開始", True),
+])
+def test_event_match_is_more_specific_than_company_name(left, right, match):
+    assert same_story({"title": left}, {"title": right}) is match
+
+
+def test_multi_outlet_links_retained_and_translation_detected(tmp_path):
+    a = story_candidate("OpenAI、GPT-6.3 Astraを正式発表", "https://openai.com/x", source="OpenAI")
+    b = story_candidate("OpenAI releases GPT-6.3 Astra", source="Other")
+    rows = dedup_across_sections(headlines=[a, b])[0]
+    assert len(rows) == 1
+    assert rows[0]["related_sources"] == [{"url": b["url"], "source": "Other"}]
+    again = story_candidate("同じ記事の別の訳文", url=b["url"] + "?utm_source=digest")
+    result = curate([again], story_archive(tmp_path, rows[0]))[0]["editorial"]
+    assert result["status"] == "repeat" and not result["eligible"]
+
+
+def test_teaser_may_supply_an_action_only_for_the_same_model_id():
+    first = {"title": "OpenAI、GPT-Live-1.2発表　多機能AIモデル"}
+    other = {"title": "GPT-Live-1.2でフルデュプレックスビデオを実現"}
+    assert same_story(first, {**other, "summary": "OpenAIはGPT-Live-1.2を発表。"})
+    assert not same_story(first, {**other, "summary": "OpenAIは別の製品を発表。"})
+
+
+def test_same_url_valid_copy_wins_and_basic_urls_do_not_double_feature(tmp_path):
+    a = story_candidate("OpenAI、GPT-6.3を発表", summary_model="basic")
+    b = story_candidate("OpenAIがGPT-6.3の提供を開始", "https://another.org/news", summary_model="basic")
+    good = dedup_across_sections(headlines=[dict(a, processing_status="fallback"), a, b])[0]
+    assert good == [a, b]
+    rows = curate(good, story_archive(tmp_path))
+    assert len(rows) == 2
+    assert [x["editorial"]["eligible"] for x in rows] == [True, False]
+    assert rows[1]["editorial"]["status"] == "related"
+    assert not rows[1]["editorial"]["criteria"]["直近7日で初出または変更あり"]
+
+
+def test_digest_and_daily_archive_agree_on_inherited_event_source(tmp_path):
+    from src.auto_collect.editorial import can_feature
+    from src.auto_collect.reviewed_summaries import normalize_source_url
+    basic = story_candidate("Acme、NovaForgeを試験提供", "https://z.example.org/basic", summary_model="basic")
+    added = story_candidate("Acme、国内向けにNovaForge APIを無料で試験提供", "https://a.example.org/extra")
+    records = {normalize_source_url(row["url"]): dict(
+        source_url=row["url"], source_date="2026-12-20", reviewed_at="2026-12-21",
+        review_method="ai_feed_excerpt_review", title=row["title"], summary=row["summary"],
+        impact="", tldr="", event="acme-novaforge-december", source_hash=row["copy_check"].get("source_hash"),
+    ) for row in (added, basic)}
+    rows = curate([added, basic], story_archive(tmp_path), records)
+    assert [r["url"] for r in rows if can_feature(r)] == [basic["url"]]
+    digest = dedup_across_sections(headlines=rows)[0]
+    assert digest == [rows[0]]
+    assert rows[0]["editorial"]["related_sources"][0]["url"] == added["url"]
+
+
+def test_reviewed_reissue_at_new_url_is_not_new_even_outside_lookback(tmp_path):
+    from src.auto_collect.editorial import can_feature
+
+    row = story_candidate("年初のインタビューを再掲載")
+    row.pop("copy_check")
+    record = dict(source_url=row["url"], source_date="2026-12-20", reviewed_at="2026-12-21",
+                  review_method="ai_document_review", kind="過去記事の再掲載", title=row["title"],
+                  summary=row["summary"], impact="企業の担当者", tldr="年初の取材を再掲しました。")
+    story, = curate([row], story_archive(tmp_path), {row["url"]: record})
+    assert story["editorial"]["status"] == "repeat"
+    assert not story["editorial"]["delta"] and not can_feature(story)
+
+
+@pytest.mark.parametrize("method", ["ai_index_excerpt_review", "ai_related_coverage_review"])
+def test_indirect_review_cannot_qualify_for_lead_placement(tmp_path, method):
+    row = story_candidate("開発元がAPIを一般公開")
+    row.pop("copy_check")
+    record = dict(source_url=row["url"], source_date="2026-12-20", reviewed_at="2026-12-21",
+                  review_method=method, title=row["title"], summary=row["summary"],
+                  impact="", tldr="")
+    story, = curate([row], story_archive(tmp_path), {row["url"]: record})
+    assert "indirect_source" in story["editorial"]["issues"]
+    assert not story["editorial"]["eligible"]
+    record.update(review_method="ai_document_review", promotion_hold="off_topic")
+    story, = curate([row], story_archive(tmp_path), {row["url"]: record})
+    assert "off_topic" in story["editorial"]["issues"] and not story["editorial"]["eligible"]
+    campaign, = curate([story_candidate("【PR】AIツールを一般公開")], story_archive(tmp_path))
+    assert "sponsored" in campaign["editorial"]["issues"] and not campaign["editorial"]["eligible"]
+
+
+@pytest.mark.parametrize("original", ["Sponsored: New AI tools", "[Sponsored Content] New AI tools", "広告｜AIツール"])
+def test_sponsored_source_label_survives_translation(tmp_path, original):
+    article = story_candidate("開発元がAPIを一般公開")
+    article["title_en"] = original
+    story, = curate([article], story_archive(tmp_path))
+    assert "sponsored" in story["editorial"]["issues"] and not story["editorial"]["eligible"]
+    from src.auto_collect.daily_news_page import _flatten_news
+    basic, = _flatten_news([story])
+    assert "title_en" not in basic
+    extended, = curate([dict(basic, summary_model="basic")], story_archive(tmp_path))
+    assert "sponsored" in extended["editorial"]["issues"] and not extended["editorial"]["eligible"]
+
+
+def test_no_new_on_missing_history_or_on_reworded_url(tmp_path):
+    article = story_candidate("開発元がAPIを一般公開")
+    assert curate([article], load_history(tmp_path, STORY_DATE))[0]["editorial"]["status"] == "unknown"
+    old = story_candidate("開発者向け機能を追加", article["url"] + "/?ref=mail")
+    updated = curate([article], story_archive(tmp_path, old))[0]["editorial"]
+    assert updated["status"] == "repeat" and not updated["delta"]
+    assert not updated["eligible"]
+
+
+def test_held_funding_cannot_reappear_from_an_excerpt_or_a_structured_feed(tmp_path):
+    from src.auto_collect.daily_news_page import _flatten_news, _render_news_card
+    from src.auto_collect.processor import LLMProcessor
+    from src.auto_collect.reviewed_summaries import apply_reviewed_summary
+
+    class Provider:
+        available = True
+        name = "test"
+
+        def chat(self, prompt):
+            return json.dumps({"title_ja": "Acme、100万ドルを調達",
+                               "summary": "Acmeが100万ドルを調達しました。200万ドルを調達しました。"})
+
+    row, = LLMProcessor(Provider()).process_funding([{
+        "name": "Acme reports updates to two businesses",
+        "tagline": "Acme reported $1,000,000 and $2,000,000 in investments.",
+        "url": "https://example.org/funds", "source": "Daily", "funding_amount": "$1,000,000",
+    }])
+    assert row["processing_status"] == "llm"
+    assert row["integrity_status"] == "pending_fact_check" and not row["evidence"]["metrics"]
+    record = dict(source_url=row["url"], source_date="2026-12-20", reviewed_at="2026-12-21",
+                  review_method="ai_feed_excerpt_review", title="Acme、100万ドルを調達",
+                  summary="Acmeが100万ドルを調達しました。", tldr="", impact="",
+                  source_hash=row["copy_check"]["source_hash"])
+    registry = {row["url"]: record}
+    story, = curate([row], story_archive(tmp_path), registry)
+    assert not story["editorial"]["eligible"] and "reviewed_summary" not in story
+    card = _render_news_card(_flatten_news([story])[0])
+    assert "数値整合性を確認中" in card and "万ドル" not in card and "$1," not in card
+    record["review_method"] = "ai_document_review"
+    corrected = apply_reviewed_summary(story, registry)
+    assert corrected["integrity_status"] == "corrected" and corrected["summary"] == record["summary"]
+
+
+def test_secondary_coverage_has_its_own_review_scope_and_one_source_link(tmp_path):
+    from src.auto_collect.daily_news_page import _render_news_card
+    from src.auto_collect.html_report_renderer import _render_top3
+    a = story_candidate("OpenAI、GPT-6.3を発表", summary_model="basic")
+    b = story_candidate("OpenAIがGPT-6.3の提供を開始", "https://another.org/news", summary_model="basic")
+    main, secondary = curate([a, b], story_archive(tmp_path))
+    main["copy_check"]["scope"] = "ai_document_review"
+    card = _render_news_card(main, [secondary])
+    assert card.count('href="' + secondary["url"] + '"') == 1
+    assert "出典本文と照合" in card and "配信見出し・抜粋との機械照合" in card
+    assert "同日の関連記事" in card and "再掲" not in card
+    old = {"title": "未照合の見出し", "summary": "旧形式の本文です。", "score": 100}
+    top = _render_top3([old, main, secondary], ["other"] * 3)
+    assert old["title"] not in top and main["title"] in top and secondary["title"] not in top
+
+
+def test_daily_charts_and_tabs_count_the_same_visible_stories(tmp_path):
+    from datetime import datetime
+    from src.auto_collect.daily_news_page import _flatten_news, render_daily_page, timeline_data
+
+    a = story_candidate("OpenAI、GPT-6.3を発表", summary_model="basic")
+    b = story_candidate("OpenAIがGPT-6.3の提供を開始", "https://another.org/news", summary_model="basic")
+    main, secondary = curate([a, b], story_archive(tmp_path))
+    secondary["source"] = "Second"
+    legacy = [story_candidate("旧形式の記事を掲載", url=f"https://example.org/{i}",
+                              source=f"媒体{i}", score=100) for i in range(9)]
+    data = timeline_data(_flatten_news([main, secondary, *legacy]), STORY_DATE, datetime(2026, 12, 21, 12))
+    html = render_daily_page(data)
+    assert "カテゴリ別件数（一覧の10件）" in html and "出典別件数（一覧の10件）" in html
+    assert "<dt>Second</dt>" not in html and "<dt>媒体8</dt><dd>1</dd>" in html
+    assert "重要度 100" not in html and data["high_count"] == int(main["score"] >= 80)
+    assert data["total"] == sum(data["sources"].values()) == 11
+
+
+def test_followup_requires_a_concrete_transition(tmp_path):
+    old = story_candidate("Acme、NovaForgeをプレビュー公開", summary="Acmeが開発者向けプレビューを開始しました。")
+    new = story_candidate("Acme、NovaForgeを一般公開", url="https://example.org/ga")
+    e = curate([new], story_archive(tmp_path, old))[0]["editorial"]
+    assert e["status"] == "followup" and "プレビュー" in e["delta"] and "一般公開" in e["delta"]
+    assert e["previous_date"] == "2026-12-18" and e["eligible"]
+
+
+@pytest.mark.parametrize("claim", ["一般公開していない", "一般公開していません", "一般公開する方針",
+                                    "一般公開を計画", "一般公開しましたか？", "一般公開したとの噂です"])
+def test_unconfirmed_launch_is_not_a_followup(tmp_path, claim):
+    old = story_candidate("Acme、NovaForgeをプレビュー公開", summary="Acmeが開発者向けプレビューを開始しました。")
+    row = story_candidate("Acme、NovaForgeを" + claim, summary="AcmeはNovaForgeを" + claim + "。")
+    e = curate([row], story_archive(tmp_path, old))[0]["editorial"]
+    assert e["status"] == "repeat" and not e["delta"] and not e["eligible"]
+
+
+def test_news_order_and_diversity_are_reproducible(tmp_path):
+    history = story_archive(tmp_path)
+    examples = [story_candidate(f"企業{n}が製品{n}のAPIを一般公開", f"https://{host}.co.jp/{n}",
+                     source=host, score=rate) for n, (host, rate) in enumerate(
+                         [("alpha", 99), ("alpha", 98), ("alpha", 99), ("beta", 45), ("gamma", 20)])]
+    rows = curate(examples, history)
+    assert len({r["source"] for r in rows[:3]}) == 3
+    assert [r["url"] for r in rows] == [r["url"] for r in curate(examples[::-1], history)]
+    for row in rows:
+        e = row["editorial"]
+        assert len(e["criteria"]) == 6 and e["score"] == round(100 * sum(e["criteria"].values()) / 6)
+        assert e["reasons"] and e["status"] == "new"
+    assert rows[0]["editorial"]["score"] == rows[-1]["editorial"]["score"]
+
+
+def test_source_concentration_changes_placement_only(tmp_path):
+    rows = [story_candidate(f"日本向けAPIを一般公開 モデル{n}", f"https://itmedia.co.jp/a{n}", source="A") for n in range(4)]
+    rows.append(story_candidate("英語版APIの仕様を変更", "https://gigazine.net/news/other/", source="B",
+                     summary="APIを使った認証の仕様が変わりました。"))
+    ranked = curate(rows, story_archive(tmp_path))
+    assert [a["source"] for a in ranked[:3]] == ["A", "A", "B"]
+    assert ranked[2]["score"] < ranked[3]["score"]
+
+
+def test_availability_question_is_not_evidence_of_a_release(tmp_path):
+    history = story_archive(tmp_path)
+    row = story_candidate("開発者が保険の仕組みを考察", summary="独立した評価を保険料の算定に使えるかを検討しています。")
+    criteria = curate([row], history)[0]["editorial"]["criteria"]
+    assert not criteria["変更や発表の内容が具体的"]
+    assert not criteria["利用できる範囲や条件に言及"]
+    row["summary"] += "試験提供を開始した機能もあります。"
+    criteria = curate([row], history)[0]["editorial"]["criteria"]
+    assert criteria["変更や発表の内容が具体的"] and criteria["利用できる範囲や条件に言及"]
+    row["summary"] = "開発者に提供し始めました。全員が利用できるかは分かりません。"
+    assert curate([row], history)[0]["editorial"]["criteria"]["利用できる範囲や条件に言及"]
+
+
+def test_equal_scores_rotate_sources_without_counting_prior_reprints_twice(tmp_path):
+    previous = story_candidate("旧サービスの移行を実施", "https://a.example/old", source="A")
+    history = story_archive(tmp_path, previous)
+    candidates = [story_candidate(f"日本向けAPIを一般公開 モデル{n}", f"https://{name}.example/{n}", source=name.upper())
+                  for n, name in enumerate(("a", "b", "c", "d"))]
+    chosen = curate(candidates, history)
+    assert [r["source"] for r in chosen[:3]] == ["B", "C", "D"]
+    assert len({r["score"] for r in chosen}) == 1
+
+
+def test_two_desks_from_one_media_group_do_not_count_as_diversity(tmp_path):
+    rows = [story_candidate(f"新サービス{n}のAPIを一般公開", f"https://{host}/new/{n}", source=desk)
+            for n, (host, desk) in enumerate([
+                ("a.itmedia.co.jp", "Desk A"), ("b.itmedia.co.jp", "Desk B"),
+                ("openai.com", "OpenAI"), ("techcrunch.com", "TechCrunch")])]
+    chosen = curate(rows, story_archive(tmp_path))
+    assert len({r["source"] for r in chosen[:3]} & {"Desk A", "Desk B"}) == 1
+    assert len({r["score"] for r in chosen}) == 1
+
+
+def test_release_of_article_alone_does_not_imply_product_access(tmp_path):
+    article = story_candidate("Acme、調査記事を公開", summary="Acmeは日本の市場動向を紹介した記事を公開しました。")
+    e = curate([article], story_archive(tmp_path))[0]["editorial"]
+    assert not e["criteria"]["利用できる範囲や条件に言及"]
+    assert e["criteria"]["日本語対応・国内利用への言及"]
+
+
+def test_editorial_judgement_depends_on_feature_and_date(tmp_path):
+    from src.auto_collect.reviewed_summaries import load_reviewed_summaries
+    from src.auto_collect.quality import article_errors
+    r = load_reviewed_summaries()
+    mac = story_candidate("初回の発表です", "https://openai.com/index/meet-skydive")
+    win = story_candidate("別のOSで使えるようになりました", "https://www.theverge.com/ai-artificial-intelligence/1059712/openai-chatgpt-skydive-windows-voice-control")
+    # This archived update has a verified primary source, no retained feed excerpt.
+    win.pop("copy_check")
+    mac['copy_check']['source_hash'] = r[mac['url']]['source_hash']
+    old = curate([mac], story_archive(tmp_path))[0]
+    assert not article_errors(old)
+    update = curate([win], story_archive(tmp_path, old))[0]
+    assert update['editorial']['status'] == 'followup' and 'Windows' in update['editorial']['delta']
+    assert curate([win], story_archive(tmp_path, update))[0]['editorial']['status'] == 'repeat'
+    changed = curate([dict(mac, copy_check=check_record("Updated headline", "different excerpt", 1))],
+                     story_archive(tmp_path))[0]
+    assert changed['title'] == mac['title'] and 'reviewed_summary' not in changed
+
+
+def test_legacy_review_cannot_overwrite_new_source_or_an_unseen_revision():
+    from src.auto_collect.reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
+    url = "https://www.itmedia.co.jp/aiplus/article/2612/18/2000004186"
+    record = load_reviewed_summaries()[url]
+    row = story_candidate("更新後の記事", url)
+    assert apply_reviewed_summary(row, {url: record}) == row
+    approved = {url: dict(record, source_hashes=["1" * 64, row["copy_check"]["source_hash"]])}
+    assert apply_reviewed_summary(row, approved)["title"] == record["title"]
+    row["copy_check"] = check_record("New version", "The price has changed.", 1)
+    assert apply_reviewed_summary(row, approved) == row
+
+
+def test_held_integrity_and_trends_not_promoted(tmp_path):
+    rows = [story_candidate("検討案件を発表", integrity_status="pending_fact_check"),
+            story_candidate("新しいAIの導入", source="GitHub Trending"),
+            story_candidate("新しいモデルを配布", source="HuggingFace Trending"),
+            story_candidate("記事の要約", copy_check=None),
+            story_candidate("処理に失敗しました", processing_status="fallback"),
+            story_candidate("新しいAIモデル", summary="今後の動向に注目が必要です。")]
+    assert all(not x["editorial"]["eligible"] for x in curate(rows, story_archive(tmp_path)))
+
+
+def test_inherited_urls_survive_but_do_not_override_editorial_order(tmp_path):
+    rich = story_candidate("Acme、CLIを一般公開", url="https://example.jp/cli")
+    inherited = story_candidate("旧記事の別見出し", "https://example.org/old", summary_model="basic")
+    rows = curate([rich, inherited, story_candidate("第三の記事です")], story_archive(tmp_path, inherited))
+    assert select_report(rows, 2) == [rows[0], rows[-1]]
+    assert not rows[-1]["editorial"]["eligible"]

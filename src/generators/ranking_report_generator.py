@@ -13,6 +13,7 @@ from jinja2 import Template
 
 # Re-export public symbols so existing callers are unaffected
 from .ranking_data_parser import (
+    JST,
     parse_ranking_data,
     analyze_ranking_metrics,
     prepare_ranking_chart_data,
@@ -45,28 +46,40 @@ class RankingReportGenerator:
         items = data["ranking_items"]
         counts = Counter(item["total_score"] for item in items)
         tied = len(counts) == 1
+        from_archives = all(item.get("stars") for item in items)
         title = report_title or "AIニュースランキング"
-        if tied:
+        if from_archives or tied:
             title = f"AIニュース 注目{len(items)}件"
-        else:
+            if not tied:
+                title += "｜掲載時の評価順"
+        if from_archives:
+            items.sort(key=lambda item: item.get("report_date") or "", reverse=True)
+        if not tied:
             # Competition ranks: 1, 1, 3. Stable order within each score.
             items.sort(key=lambda item: item["total_score"], reverse=True)
             ranks = {}
             for index, item in enumerate(items, 1):
                 item["rank"] = ranks.setdefault(item["total_score"], index)
 
-        stamp = datetime.strptime(output_date, "%Y%m%d") if output_date else datetime.now()
+        now = datetime.now(JST)
+        stamp = datetime.strptime(output_date, "%Y%m%d") if output_date else now
         output_name = f"ai_ranking_report_{stamp:%Y%m%d}.html"
         canonical_url = f"https://visionhub.jp/presentations/{output_name}"
+        publishers = {item.get("publisher") for item in items}
+        publishers.update(ref["source"] for item in items for ref in item.get("related_sources", []))
         template_data = {
             "title": title,
             "tied": tied,
             "score_counts": sorted(counts.items(), reverse=True),
-            "from_archives": all(item.get("stars") for item in items),
+            "from_archives": from_archives,
+            "has_daily_scores": any(item.get("daily_score") is not None for item in items),
+            "has_legacy_scores": any(item.get("daily_score") is None for item in items),
+            "archive_days": data.get("archive_days"),
+            "publishers": len(publishers - {None, "", "—"}),
             "canonical_url": canonical_url,
             "period_start": data["period_start"],
             "period_end": data["period_end"],
-            "generation_timestamp": datetime.now().strftime("%Y年%m月%d日 %H:%M"),
+            "generation_timestamp": now.strftime("%Y年%m月%d日 %H:%M JST"),
             "ranking_items": data["ranking_items"],
             "key_points": data["key_points"],
             "total_items": len(items),
@@ -80,7 +93,7 @@ class RankingReportGenerator:
             html_content = template.render(**template_data)
 
             output_file = self.output_dir / output_name
-            with open(output_file, "w", encoding="utf-8") as f:
+            with open(output_file, "w", encoding="utf-8", newline="\n") as f:
                 f.write(html_content)
 
             print(f"✅ AI Ranking Report generated: {output_file}")

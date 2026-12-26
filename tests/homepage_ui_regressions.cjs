@@ -70,9 +70,9 @@ for (const newsDate of ['2026-99-99','2026-02-30','not-a-date',null]) {
   await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
  });
 }
-test('news_date gates the clock even with Oct8 generated timestamp and Oct10 slide', async()=>{
+test('a generated timestamp from another news day leaves the built clock intact', async()=>{
  const {clock}=loadData({slideDate:'2026-10-10',latest:{news_date:'2026-10-09',generated_at:'2026-10-08T09:00:00+09:00',sections:{}}});
- await new Promise(setImmediate);assert.equal(clock.textContent,'2026-10-08 09:00 JST');
+ await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
 });
 test('stale fetched news retains the more recent static clock', async()=>{
  const {clock}=loadData({slideDate:'2026-10-09',latest:{news_date:'2026-10-08',generated_at:'2026-10-08T09:00:00+09:00',sections:{}}});

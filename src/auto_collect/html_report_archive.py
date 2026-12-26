@@ -71,7 +71,7 @@ def rebuild_archive_index() -> int:
             indent=2,
         )
         + "\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     SEARCHABLE_INDEX_PATH.write_text(
         json.dumps(
@@ -83,6 +83,6 @@ def rebuild_archive_index() -> int:
             ensure_ascii=False,
         )
         + "\n",
-        encoding="utf-8",
+        encoding="utf-8", newline="\n",
     )
     return len(index_reports)

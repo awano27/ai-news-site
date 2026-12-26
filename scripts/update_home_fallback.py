@@ -58,13 +58,19 @@ def _plain_text(html_fragment: str) -> str:
     return " ".join(unescape(text).split())
 
 
+def _slide_heading(fragment: str) -> str:
+    """Drop site branding from current and legacy slide metadata."""
+    text = re.sub(r"\s*[|｜]\s*(?:VisionHub|AI Intelligence Hub)\s*$", "", _plain_text(fragment), flags=re.I)
+    return re.sub(r"\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2}\s*$", "", text).strip()
+
+
 def extract_slide_title(slide_html: str) -> str | None:
     """Return a normalized slide title, preferring ``title`` over ``h1``."""
     for tag in ("title", "h1"):
         match = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", slide_html, re.I | re.S)
         if not match:
             continue
-        text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", _plain_text(match.group(1))).strip()
+        text = _slide_heading(match.group(1))
         if text and len(text) <= MAX_TITLE_LENGTH:
             return text
     return None
@@ -77,8 +83,7 @@ def extract_slide_twist(slide_html: str) -> str | None:
         return None
     heading = re.sub(r'<span\b[^>]*class=["\'][^"\']*hero-subtitle[^"\']*["\'][^>]*>.*?</span>', "", match.group(1), flags=re.I | re.S)
     heading = re.sub(r"<br\s*/?>", " ", heading, flags=re.I)
-    text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", _plain_text(heading)).strip()
-    return text or None
+    return _slide_heading(heading) or None
 
 
 def titles_from_index(html: str) -> dict[str, str]:

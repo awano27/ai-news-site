@@ -15,6 +15,7 @@ from typing import List, Dict
 
 from .config import MAX_ARTICLES_IN_REPORT
 from .claim_evidence import require_valid_evidence
+from .editorial import select_report
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,9 @@ class DayFileFormatter:
             return
 
         date_str = target_date.strftime("%Y年%m月%d日")
-        # Keep the basic edition's headlines and fill the remaining slots
-        # with the best new stories. The homepage also leads with the highest
-        # score, so rank the complete selection after protecting those slots.
-        if any(item.get("summary_model") for item in articles):
+        if any(item.get("editorial") for item in articles):
+            top_articles = select_report(articles, MAX_ARTICLES_IN_REPORT)
+        elif any(item.get("summary_model") for item in articles):
             top_articles = sorted(articles, key=lambda item: (
                 not item.get("summary_model"), -item.get("score", 0)
             ))[:MAX_ARTICLES_IN_REPORT]
@@ -46,7 +46,8 @@ class DayFileFormatter:
         lines = []
 
         # Title
-        top_title = top_articles[0]["title"] if top_articles else "本日のAIニュース"
+        top_title = next((item["title"] for item in top_articles
+                          if not item.get("editorial") or item["editorial"]["eligible"]), "本日のAIニュース")
         lines.append(f"{date_str}のAIニュース速報 - {top_title}")
         lines.append("")
 
@@ -61,7 +62,7 @@ class DayFileFormatter:
 
         # === Section 2: 市場・資金動向 ===
         if funding_articles:
-            top_funding = [a for a in funding_articles if a.get("score", 0) >= 50][:5]
+            top_funding = [a for a in funding_articles if a.get("editorial") or a.get("score", 0) >= 50][:5]
             if top_funding:
                 lines.append("=" * 50)
                 lines.append(f"💰 市場・資金動向（{len(top_funding)}件）")
@@ -100,7 +101,7 @@ class DayFileFormatter:
         # Each element is one typed transport line. Untrusted model/source
         # newlines must not manufacture a new article, section, or URL field.
         lines = [" ".join(line.splitlines()) for line in lines]
-        output_path.write_text("\n".join(lines), encoding="utf-8")
+        output_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
         logger.info(f"[Formatter] Wrote report to {output_path}")
 
     def _format_article(self, article: Dict) -> List[str]:
@@ -129,13 +130,17 @@ class DayFileFormatter:
             lines.append(f"  🎯 TL;DR: {tldr}")
 
         if summary:
-            lines.append(f"  {summary}")
+            lines.append(f"  📝 要約: {summary}")
 
         if article.get("correction_note"):
             lines.append(f"  🛠 訂正: {article['correction_note']}")
 
         if article.get("integrity_status"):
             lines.append(f"  ⚠ 整合性: {article['integrity_status']}")
+
+        if article.get("editorial"):
+            details = {k: article[k] for k in ("editorial", "copy_check", "reviewed_summary", "summary_model") if article.get(k)}
+            lines.append("  🧭 Editorial: " + json.dumps(details, ensure_ascii=False, separators=(",", ":")))
 
         if claim_evidence is not None:
             lines.append(
@@ -193,7 +198,7 @@ class DayFileFormatter:
         if repo.get("source"):
             lines.append(f"  ソース: {repo['source']}")
         if summary:
-            lines.append(f"  {summary}")
+            lines.append(f"  📝 要約: {summary}")
         if metrics_str:
             lines.append(f"  📊 {metrics_str}")
         if license_str:
@@ -227,7 +232,7 @@ class DayFileFormatter:
         if model.get("source"):
             lines.append(f"  ソース: {model['source']}")
         if model.get("summary"):
-            lines.append(f"  {model['summary']}")
+            lines.append(f"  📝 要約: {model['summary']}")
         if metrics_str:
             lines.append(f"  📊 {metrics_str}")
 

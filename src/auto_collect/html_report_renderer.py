@@ -6,7 +6,6 @@ Extracted from html_report.py; the orchestrator imports from here.
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict
@@ -19,6 +18,10 @@ from .claim_evidence import render_evidence, require_valid_evidence
 from .model_facts import summary_covers_metrics
 from .reviewed_summaries import apply_reviewed_summary, load_reviewed_summaries
 from .publication_status import with_publication_status
+from .copy_quality import complete_sentence, text_issues
+from .editorial import can_feature
+from .editorial_markup import SELECTION_NOTE, story_attributes, story_badge, story_details
+from .quality import valid_article_url
 
 TEMPLATE_PATH = Path(__file__).parent / "report_template.html"
 
@@ -54,9 +57,9 @@ def _cat_class(cat: str) -> str:
 
 
 def _score_class(score: int) -> str:
-    if score >= 85:
+    if score >= 80:
         return "s-s"
-    if score >= 70:
+    if score >= 67:
         return "s-a"
     if score >= 50:
         return "s-b"
@@ -77,19 +80,17 @@ def _label_class(label: str) -> str:
 def _render_top3(headlines: List[Dict], themes: List[str]) -> str:
     if not headlines:
         return ""
-    # Best item per theme first, so three same-story rows cannot fill the slot.
-    ranked = sorted(enumerate(headlines, 1), key=lambda p: p[1].get("score", 0), reverse=True)
-    top, seen = [], set()
-    for n, h in ranked:
-        if themes[n - 1] not in seen:
-            top.append((n, h))
-            seen.add(themes[n - 1])
-    top = (top + [p for p in ranked if p not in top])[:3]
+    reviewed = any("editorial" in item for item in headlines)
+    ranked = [(n, item) for n, item in enumerate(headlines, 1) if can_feature(item, require_editorial=reviewed)]
+    if not reviewed:
+        ranked.sort(key=lambda p: p[1].get("score", 0), reverse=True)
+    top = ranked[:3]
+    if not top:
+        return ""
     cards = []
     for i, (n, h) in enumerate(top, 1):
         title = _esc(h.get("title", ""))
-        tldr = h.get("tldr") or h.get("summary", "")
-        tldr_short = tldr[:90] + ("…" if len(tldr) > 90 else "")
+        tldr_short = _teaser(h)
         score = h.get("score", 0)
         source = _esc(h.get("source", ""))
         cat = _esc(_dash.theme_label(themes[n - 1]))
@@ -106,11 +107,18 @@ def _render_top3(headlines: List[Dict], themes: List[str]) -> str:
 </a>"""
         )
     return f"""<section class="top3" id="top3">
-  <div class="top3-h">まず読む3本 <small>テーマ別の最上位</small></div>
+  <div class="top3-h">まず読む{len(top)}本 <small>注目ニュース</small></div>
   <div class="top3-grid">
     {"".join(cards)}
   </div>
 </section>"""
+
+
+def _teaser(item: dict) -> str:
+    teaser = item.get("tldr")
+    if teaser and not text_issues(teaser, headline=True):
+        return teaser
+    return complete_sentence(item.get("summary", ""))
 
 
 def _render_news_row(rank: int, item: Dict, trend: str = None, theme: str = None) -> str:
@@ -124,16 +132,15 @@ def _render_news_row(rank: int, item: Dict, trend: str = None, theme: str = None
             label_html = f'<span class="row-label {cls}">{_esc(label[:6])}</span>'
 
     trend_html = ""
-    if trend == "new":
-        trend_html = '<span class="row-trend trend-new">🆕 NEW</span>'
+    if item.get("editorial"):
+        trend_html = story_badge(item)
+        label_html = ""
+    elif trend == "new":
+        trend_html = '<span class="row-trend trend-new">新規</span>'
     elif trend == "continuing":
         trend_html = '<span class="row-trend trend-cont">🔁 継続</span>'
 
-    tldr = item.get("tldr") or ""
-    if not tldr and item.get("summary"):
-        s = item["summary"]
-        m = re.split(r"[。！？.!?]\s*", s, maxsplit=1)
-        tldr = (m[0] if m else s).strip()[:90]
+    tldr = _teaser(item)
     tldr_html = f'<div class="row-tldr">{_esc(tldr)}</div>' if tldr else ""
     correction_note = item.get("correction_note", "")
     correction_html = (
@@ -151,7 +158,7 @@ def _render_news_row(rank: int, item: Dict, trend: str = None, theme: str = None
             ev_rows += f'<div class="d-ev-r"><span class="d-ev-k">DATA</span><span class="d-ev-v">{_esc("; ".join(item["metrics"]))}</span></div>'
         if item.get("competitors"):
             ev_rows += f'<div class="d-ev-r"><span class="d-ev-k">VS</span><span class="d-ev-v">{_esc(", ".join(item["competitors"]))}</span></div>'
-        if item.get("impact"):
+        if item.get("impact") and item["impact"] != (item.get("editorial") or {}).get("audience"):
             ev_rows += f'<div class="d-ev-r"><span class="d-ev-k">IMPACT</span><span class="d-ev-v">{_esc(item["impact"])}</span></div>'
         if item.get("actionable"):
             ev_rows += f'<div class="d-ev-r"><span class="d-ev-k">ACTION</span><span class="d-ev-v"><code>{_esc(item["actionable"])}</code></span></div>'
@@ -162,13 +169,13 @@ def _render_news_row(rank: int, item: Dict, trend: str = None, theme: str = None
         points_html = f'<ul class="d-points">{lis}</ul>'
 
     url_html = ""
-    if item.get("url"):
-        short = item["url"].replace("https://", "").replace("http://", "")[:70]
-        url_html = f'<div class="d-url"><a href="{_esc(item["url"])}" target="_blank">{_esc(short)}</a></div>'
+    if valid_article_url(item.get("url")):
+        label = item.get("source") or item["url"].split("/")[2]
+        url_html = f'<div class="d-url"><a href="{_esc(item["url"])}" target="_blank" rel="noopener noreferrer">出典　{_esc(label)} ↗</a></div>'
 
     row_attrs = f' id="sig-{rank:02d}" data-theme="{theme}"' if theme else ""
     theme_html = f'<span class="row-theme t-{theme}">{_esc(_dash.theme_label(theme))}</span>' if theme else ""
-    return f"""<div class="row"{row_attrs}>
+    return f"""<div class="row"{row_attrs}{story_attributes(item)}>
   <div class="row-head">
     <span class="row-n">{rank:02d}</span>
     <span class="row-title">{_esc(item.get("title",""))}</span>
@@ -185,6 +192,7 @@ def _render_news_row(rank: int, item: Dict, trend: str = None, theme: str = None
   <div class="row-detail">
     <div class="d-summary">{_esc(item.get("summary",""))}</div>
     {correction_html}
+    {story_details(item, expanded=True)}
     {points_html}
     {f'<div class="d-ev">{ev_rows}</div>' if ev_rows else ""}
     {url_html}
@@ -205,9 +213,14 @@ def _render_github_row(rank: int, item: Dict) -> str:
 </div>"""
 
 
+def _clean_layout(markup: str) -> str:
+    """Keep standalone fragments identical to their final rendered HTML."""
+    return "\n".join(line.rstrip(" \t") for line in markup.split("\n"))
+
+
 def _render_model_row(rank: int, item: Dict) -> str:
     metrics = "" if summary_covers_metrics(item) else " / ".join(item.get("metrics", []))
-    return f"""<div class="mdl">
+    return _clean_layout(f"""<div class="mdl">
   <span class="gh-n">{rank:02d}</span>
   <div class="gh-info">
     <div class="gh-name"><a href="{_esc(item.get('url',''))}" target="_blank">{_esc(item.get("title",""))}</a></div>
@@ -215,7 +228,7 @@ def _render_model_row(rank: int, item: Dict) -> str:
     {f'<div class="gh-desc">{_esc(metrics)}</div>' if metrics else ""}
     {f'<span class="gh-cmd">{_esc(item.get("actionable",""))}</span>' if item.get("actionable") else ""}
   </div>
-</div>"""
+</div>""")
 
 
 # ---------------------------------------------------------------------------
@@ -226,7 +239,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     """Generate HTML from template + data.  Returns (html_str, report_data_dict)."""
     from .html_report_parser import build_report_data
 
-    generated = datetime.now(timezone(timedelta(hours=9)))
+    generated = (datetime.fromisoformat(data["generated_iso"]) if data.get("generated_iso")
+                 else datetime.now(timezone(timedelta(hours=9))))
     report_date = data["date"] or generated.date().isoformat()
     headlines = data["headlines"]
     funding = data["funding"]
@@ -255,17 +269,19 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     themes = [_dash.classify_theme(item) for item in headlines]
 
     total = len(headlines) + len(funding) + len(github) + len(models)
-    high_score = len([h for h in headlines if h.get("score", 0) >= 80])
+    reviewed = any("editorial" in item for item in headlines)
+    high_score = sum(can_feature(h, require_editorial=reviewed) and h.get("score", 0) >= 80 for h in headlines)
     categories: Dict[str, int] = {}
     for h in headlines:
         cat = h.get("category", "Other")
         categories[cat] = categories.get(cat, 0) + 1
 
-    # Trend tag classification (new vs continuing)
-    trend_map = trend_tracker.classify(
-        [h.get("title", "") for h in headlines],
-        today_iso=report_date,
-    )
+    # A historical file without metadata can identify a continued story, but
+    # a title-only comparison cannot establish that a translated story is new.
+    trend_map = {h["title"]: h["editorial"]["status"] for h in headlines if h.get("editorial")}
+    if len(trend_map) != len(headlines):
+        legacy = trend_tracker.classify([h["title"] for h in headlines if not h.get("editorial")], report_date)
+        trend_map.update({t: status for t, status in legacy.items() if status == "continuing"})
 
     dashboard = _dash.build_dashboard(
         report_date, headlines, themes, trend_map, tools_count=len(github) + len(models),
@@ -365,6 +381,8 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     html = html.replace("{{GITHUB_SECTION}}", github_section)
     html = html.replace("{{MODELS_SECTION}}", models_section)
     html = html.replace("{{TOP3_SECTION}}", top3_html)
+    html = html.replace("{{NAV_TOP3}}", '<a href="#top3">まず読む</a>' if top3_html else "")
+    html = html.replace("{{EDITORIAL_METHOD}}", SELECTION_NOTE if any(h.get("editorial") for h in headlines) else "")
     html = html.replace("{{HL_COUNT}}", str(len(headlines)))
     watch = None if edition == "basic" else _dash.load_watch(report_date)
     html = html.replace("{{NAV_WATCH}}", '<a href="#model-watch">モデル監視</a>' if watch else "")
@@ -385,5 +403,5 @@ def generate_html(data: Dict, archive_dir: Path, default_og_image: str, canonica
     else:
         html = html.replace("{{OG_IMAGE}}", default_og_image)
 
-    return html, report_data
+    return _clean_layout(html), report_data
 
