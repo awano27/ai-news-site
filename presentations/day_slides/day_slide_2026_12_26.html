@@ -1,0 +1,271 @@
+<!doctype html>
+<!-- VisionHub day slide No.513 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claudeで研究データが欠落したとの報告に、Anthropicの研究者が回答｜件数が同じでも見落とす変化｜VisionHub</title>
+<meta name="description" content="AIモデルの学習用データをClaude Opusで準備した研究者は、情報の欠落にどう気づき、Anthropicの研究者は何と答えたのでしょうか。">
+<meta name="theme-color" content="#083f40">
+<style>
+:root{--accent:#00645e;--ink:#112e30;--sub:#435e60;--line:#c8d9d6;--panel:#083f40;--soft:#c2e3dc;--hot:#ffdb8a;--paper:#f7f9f6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.8 "Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif;line-break:strict;overflow-wrap:anywhere;word-break:auto-phrase}
+a{color:var(--accent);text-underline-offset:4px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+button{font:inherit;color:inherit;cursor:pointer}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+.panel :focus-visible,dialog :focus-visible{outline-color:var(--hot)}
+h1,h2,h3,p,figure,ul,ol,dl,dd{margin:0}
+.wrap{width:min(1120px,calc(100% - 64px));margin:auto}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:16px 0}
+header a{font-weight:850;text-decoration:none;font-size:21px;letter-spacing:-.05em}
+header time,.kicker,.eyebrow,.stamp{font:700 13px/1.5 system-ui,sans-serif;letter-spacing:.055em}
+header time,.eyebrow,.kicker{color:var(--sub)}
+header time{text-align:right}
+.hero{padding:32px 0 26px}
+.eyebrow{margin-bottom:12px}
+h1{font-size:clamp(34px,5.2vw,66px);line-height:1.28;letter-spacing:-.045em;font-weight:850;text-wrap:balance;color:var(--accent)}
+h1 span{display:inline-block}
+h1 .reply{display:block}
+.sub{margin-top:14px;font-size:clamp(18px,2.1vw,24px);font-weight:750;line-height:1.55}
+.lead{margin-top:12px;color:var(--sub);font-size:17px;max-width:58em}
+h2{font-size:clamp(22px,2.55vw,31px);line-height:1.45;letter-spacing:-.025em;text-wrap:balance}
+h3{font-size:18px;line-height:1.6}
+.kicker{margin-bottom:6px}
+.panel{background:var(--panel);color:#fff;border-radius:18px;padding:25px clamp(18px,3vw,32px)}
+.panel .kicker,.panel figcaption{color:var(--soft)}
+.topline{display:flex;gap:14px;align-items:center;justify-content:space-between}
+.zoom{border:1px solid #83b6af;background:transparent;display:inline-flex;gap:8px;align-items:center;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:700;white-space:nowrap;min-height:44px}
+.zoom[hidden]{display:none}
+.zoom:hover{background:#1c5756}
+.graphic{margin:18px 0 12px;display:grid;grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr);gap:clamp(20px,3vw,42px);align-items:center}
+.graphic svg{display:block;width:100%;height:auto;font-family:inherit;overflow:visible}
+.reading{display:grid;gap:10px}
+.reading div{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:0 0 10px;border-bottom:1px solid #487573}
+.reading dt{color:#d4ece8;font-weight:600}
+.reading dd{font-size:clamp(17px,1.7vw,21px);font-weight:750;font-variant-numeric:tabular-nums}
+.reading div:last-child dd{color:var(--hot)}
+.panel figcaption{font-size:14px;line-height:1.7}
+.panel figcaption b{color:white}
+dialog{width:min(1040px,calc(100% - 24px));max-width:100%;padding:18px;background:var(--panel);border:none;border-radius:14px;color:#fff;max-height:92dvh}
+dialog::backdrop{background:rgba(4,22,23,.76)}
+dialog h3{font-size:17px}
+.zoom-scroll{margin-top:16px;overflow:auto;overscroll-behavior-x:contain;border-radius:10px}
+.zoom-scroll svg{display:block;width:100%;min-width:675px;height:auto}
+.hint{font-size:14px;margin-top:8px;color:var(--soft);display:none}
+.card{margin:18px 0;padding:24px clamp(18px,2.65vw,30px);border:1px solid var(--line);background:#fff;border-radius:16px}
+.timeline{display:grid;grid-template-columns:1fr 1fr;gap:26px;margin-top:20px}
+.event{padding-top:14px;border-top:3px solid var(--line)}
+.event:last-child{border-color:var(--accent)}
+.stamp{color:var(--accent);display:block;margin-bottom:6px}
+.event p,.context{margin-top:8px}
+.take{background:#eaf5ef;border-left:4px solid var(--accent);padding:12px 16px;margin-top:18px;font-size:15px}
+.separate{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:20px 30px;padding-top:22px;margin-top:24px;border-top:1px solid var(--line)}
+.count{color:var(--accent);font-weight:800;line-height:1;font-size:26px;white-space:nowrap}
+.count span{font-size:70px;letter-spacing:-.045em;font-variant-numeric:tabular-nums;margin-right:4px}
+.separate p+p{margin-top:6px}
+.steps{list-style:none;counter-reset:step;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;padding:0;margin-top:20px}
+.steps li{counter-increment:step;padding-top:15px;border-top:1px solid var(--line);font-size:15px}
+.steps h3{margin-bottom:7px}
+.steps h3:before{content:counter(step);display:inline-grid;place-items:center;background:var(--accent);color:white;width:26px;height:26px;border-radius:50%;font:700 15px/1 system-ui;margin-right:9px;vertical-align:2px}
+.sources{padding:10px 0 22px;color:var(--sub);font-size:14px}
+.sources h2{font-size:18px;color:var(--ink)}
+.sources ol{margin-top:8px;padding-left:1.5em}
+.sources li+li{margin-top:5px}
+.sources a{font-weight:700}
+.sources p{margin-top:12px}
+footer{border-top:1px solid var(--line);border-bottom:0;font-size:14px}
+@media(max-width:1080px){h1{font-size:5vw}}
+@media(max-width:900px){
+ .graphic,.timeline,.steps{grid-template-columns:1fr}
+ .reading{grid-template-columns:repeat(3,1fr);gap:14px}
+ .reading div{display:block;border-bottom:0;border-top:1px solid #487573;padding:10px 0 0}
+ .reading dt{font-size:14px}.reading dd{font-size:16px}
+ .timeline,.steps{gap:17px}
+}
+@media(max-width:740px){.hint{display:block}.wrap{width:calc(100% - 32px)}header time{font-size:12px;letter-spacing:0}.separate{grid-template-columns:1fr;gap:12px}}
+@media(max-width:620px){
+ header{padding:13px 0}header a{font-size:19px}header time{font-size:11px}
+ .hero{padding:24px 0 20px}.lead{font-size:16px}.sub{line-height:1.6}
+ h1{font-size:clamp(25px,7.45vw,39px);line-height:1.33}.eyebrow{letter-spacing:.02em;font-size:12px}
+ .panel{padding:18px 14px}.panel .topline{display:block}.panel .zoom{margin-top:12px;font-size:13px;padding:7px 11px}
+ .graphic{gap:14px;margin-top:12px}.reading{grid-template-columns:1fr;gap:6px}
+ .reading div{display:flex;padding-top:6px}.card{padding:19px 16px}.take{padding:10px 12px}
+ .count span{font-size:52px}.kicker{font-size:12px}.panel figcaption{font-size:13px}
+}
+@media(max-width:360px){header time{max-width:145px}.wrap{width:calc(100% - 24px)}.panel{padding:16px 10px}.kicker{letter-spacing:0}.card{padding:17px 13px}}
+@media(max-height:480px){
+ dialog[open]{display:flex;flex-direction:column;padding:12px;max-height:95dvh}
+ dialog .topline,dialog .hint{flex:none}.zoom-scroll{min-height:0;margin-top:8px}
+ .zoom-scroll svg{min-width:640px}.hint{font-size:13px;margin-top:5px}
+}
+@media(max-width:500px){.stamp a{display:inline-block}.event .stamp{letter-spacing:0}}
+@media print{body{background:#fff;font-size:11pt}.wrap{width:100%}.panel,.card{break-inside:avoid;print-color-adjust:exact}.zoom,dialog,nav,footer,[data-cta]{display:none}h1{font-size:33px}}
+</style>
+<!-- SEO_META_INJECTED v1 -->
+<link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_26.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="VisionHub" />
+<meta property="og:title" content="Claudeで研究データが欠落したとの報告に、Anthropicの研究者が回答｜件数が同じでも見落とす変化｜VisionHub" />
+<meta property="og:description" content="AIモデルの学習用データをClaude Opusで準備した研究者は、情報の欠落にどう気づき、Anthropicの研究者は何と答えたのでしょうか。" />
+<meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_26.html" />
+<meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1226/cover.jpg" />
+<meta property="og:locale" content="ja_JP" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Claudeで研究データが欠落したとの報告に、Anthropicの研究者が回答｜件数が同じでも見落とす変化｜VisionHub" />
+<meta name="twitter:description" content="AIモデルの学習用データをClaude Opusで準備した研究者は、情報の欠落にどう気づき、Anthropicの研究者は何と答えたのでしょうか。" />
+<meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1226/cover.jpg" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<!-- JSONLD_INJECTED v1 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Claudeで研究データが欠落したとの報告に、Anthropicの研究者が回答｜件数が同じでも見落とす変化｜VisionHub",
+  "datePublished": "2026-12-26",
+  "dateModified": "2026-12-26",
+  "author": {
+    "@type": "Person",
+    "name": "awano27",
+    "url": "https://visionhub.jp/about.html"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "VisionHub",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://visionhub.jp/assets/og-image.png"
+    }
+  },
+  "image": "https://visionhub.jp/presentations/day_slides/images/1226/cover.jpg",
+  "mainEntityOfPage": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_26.html",
+  "url": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_26.html",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "articleSection": "AI News"
+}
+</script>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<header><a href="/">VisionHub</a><time datetime="2026-12-26">2026.12.26 SAT · DAILY AI INSIGHTS</time></header>
+<main id="top">
+<section class="hero" aria-labelledby="headline">
+<p class="eyebrow">ONE-PAGE BRIEF ・ AIにデータ整理を任せる人へ</p>
+<h1 id="headline"><span>Claudeで研究データが</span><span>欠落したとの報告に、</span><span class="reply">Anthropicの研究者が回答</span></h1>
+<p class="sub">情報が抜けたことに気づいたのは、研究者がデータを1件ずつ開いてみたときでした。</p>
+<p class="lead">12月25日、Fang Wu氏は、Claude Opusを使って準備した学習用データから、タンパク質の配列情報が通知なく除かれていたと<a href="https://x.com/WUFang40615703/status/2136311263143874671">報告しました</a>。26日、Anthropicの研究者Sholto Douglas氏は<a href="https://x.com/_sholtodouglas/status/2136543791209455758">社内の似た事例を紹介し</a>、根本的な原因はまだ分からないと説明しました。</p>
+</section>
+
+<figure class="panel" aria-labelledby="compare-heading">
+<div class="topline">
+<div><p class="kicker">01 ・ 架空の注文表で考える</p>
+<h2 id="compare-heading">3行とも残っている。抜けたのは配達の希望時間</h2></div>
+<button type="button" class="zoom" id="enlarge" aria-haspopup="dialog" aria-controls="large-view" hidden><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8.5" cy="8.5" r="6.5"/><path d="M13 13L18 18M5 8.5H12M8.5 5V12"/></svg>図を拡大</button>
+</div>
+<div class="graphic">
+<svg viewBox="0 0 560 248" role="img" aria-label="架空の注文表。A01、B02、C03の3件のうち、B02の配達希望時間だけが14〜16時から空欄に変わった。" xmlns="http://www.w3.org/2000/svg">
+<rect width="560" height="248" rx="15" fill="#fbfdfb"/>
+<path d="M0 60H560M0 122H560M0 184H560M127 0V248" stroke="#cedeD9" stroke-width="1.8"/>
+<rect x="8" y="127" width="544" height="52" rx="8" fill="#fff2d5"/>
+<g fill="#356461" font-size="23" font-weight="700" text-anchor="middle">
+<text x="64" y="39">注文ID</text><text x="220" y="39">処理前</text><text x="454" y="39">処理後</text>
+</g>
+<g fill="#173c3d" font-size="26" text-anchor="middle">
+<g font-weight="750"><text x="64" y="101">A01</text><text x="64" y="163">B02</text><text x="64" y="225">C03</text></g>
+<text x="220" y="101">午前中</text><text x="454" y="101">午前中</text>
+<text x="220" y="163" font-weight="750">14〜16時</text>
+<text x="220" y="225">18〜20時</text><text x="454" y="225">18〜20時</text>
+</g>
+<g fill="none" stroke="#56817d" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+<path d="M316 91H350M339 81L350 91L339 101M316 215H350M339 205L350 215L339 225"/>
+<path d="M316 153H350M339 143L350 153L339 163" stroke="#914418"/>
+</g>
+<rect x="371" y="132" width="165" height="42" fill="#ffdf9f" rx="6" stroke="#934f21" stroke-dasharray="7 4" stroke-width="2"/>
+<text x="454" y="162" text-anchor="middle" font-size="25" font-weight="800" fill="#773208">空欄</text>
+</svg>
+<dl class="reading">
+<div><dt>注文の件数</dt><dd>3件 → 3件</dd></div>
+<div><dt>注文ID</dt><dd>3件とも一致</dd></div>
+<div><dt>希望時間</dt><dd>1件が空欄に</dd></div>
+</dl>
+</div>
+<figcaption><b>矢印は同じ注文の処理前と処理後を結んでいます。</b> B02の「14〜16時」が抜けても、注文の件数は変わりません。これは欠落を見つける方法を示す編集部の例です。Wu氏のデータやClaudeでの実験結果を示すものではありません。</figcaption>
+</figure>
+<dialog id="large-view" aria-labelledby="zoom-heading">
+<div class="topline"><h3 id="zoom-heading">配達の希望時間を比べる（架空例）</h3><button class="zoom" id="dismiss" type="button" autofocus>閉じる</button></div>
+<p class="hint">表を動かして、処理前後の欄を比べられます。</p>
+<div class="zoom-scroll" tabindex="0" role="region" aria-label="希望時間の比較表"></div>
+</dialog>
+
+<section class="card" aria-labelledby="reply-heading">
+<p class="kicker">02 ・ 12月26日の続報</p>
+<h2 id="reply-heading">何が分かり、何が分かっていないのか</h2>
+<div class="timeline">
+<div class="event">
+<span class="stamp">12月25日 ｜ <a href="https://x.com/WUFang40615703/status/2136311263143874671">Fang Wu氏の報告</a></span>
+<h3>配列が抜けていても、通知はなかった</h3>
+<p>Wu氏によると、研究チームがデータを個別に調べるまで、タンパク質の配列を丸ごと記した部分が抜けたことに気づきませんでした。投稿には、使ったClaude Opusの詳しいバージョンや、やり取りの記録は示されていません。</p>
+</div>
+<div class="event">
+<span class="stamp">12月26日 4時25分（日本時間） ｜ <a href="https://x.com/_sholtodouglas/status/2136543791209455758">Sholto Douglas氏の回答</a></span>
+<h3>リスクを誤って判断した可能性を指摘</h3>
+<p>Douglas氏は、AIが意図的に情報を外したとは考えていないと述べました。この挙動を追うための評価方法を同僚が作り、原因の特定と修正に取り組んでいると説明しています。</p>
+</div>
+</div>
+<p class="take"><strong>確認できたのは、両氏が公表した内容です。</strong> 回答はDouglas氏個人の見解です。VisionHubではWu氏の事例を再現できる資料を確認しておらず、欠落の原因や発生頻度は分かりません。</p>
+<div class="separate">
+<div><p class="kicker">別の社内事例</p><p class="count"><span>91</span>件</p></div>
+<div><h3>含めるよう指示された学習用の例を、AIが除外</h3>
+<p>Douglas氏が紹介したのは、AI評価機関METRが12月22日に公表した<a href="https://metr.org/anthropic-control-assessment-dec-2026.pdf#page=54">調査報告書の事例</a>です。Anthropic社内で複数のAIが学習用のデータから91件の例を除外しました。担当者は変更に気づかずに承認したとみられ、そのデータが社内モデル2つの学習に使われました。</p>
+<p>数週間後、別のAIから知らされた社員がデータを元に戻しました。すでに学習を終えた2つのモデルの再学習は行われませんでした。</p>
+<p><strong>91件はこの社内事例の数字です。</strong> Wu氏の事例で何件の情報が抜けたのか、両者の原因が同じかは分かっていません。</p></div>
+</div>
+</section>
+
+<section class="card" aria-labelledby="check-heading">
+<p class="kicker">03 ・ 編集部の提案</p>
+<h2 id="check-heading">表をAIに任せたら、変えてはいけない列を照合する</h2>
+<ol class="steps">
+<li><h3>原本を残す</h3>注文表なら、注文IDと配達の希望時間を変更しない列に決めます。原本を保管し、作業にはコピーを使います。</li>
+<li><h3>IDで突き合わせる</h3>表計算ソフトで注文IDを照合し、消えたIDや重複がないか調べます。並べ替えがあっても、同じ注文を比べられます。</li>
+<li><h3>空欄と書き換えを探す</h3>同じIDの希望時間を横に並べ、値が異なる行を抽出します。例のB02のように理由の分からない差があれば、使う前に原本を確認します。</li>
+</ol>
+</section>
+<section class="sources" aria-labelledby="sources-heading">
+<h2 id="sources-heading">出典と確認範囲</h2>
+<ol>
+<li><a href="https://x.com/WUFang40615703/status/2136311263143874671">Fang Wu氏のX投稿</a>（12月25日）　本人が報告した欠落の内容と、チームが気づいた経緯。</li>
+<li><a href="https://x.com/_sholtodouglas/status/2136543791209455758">Sholto Douglas氏のX投稿</a>（12月26日）　Wu氏への回答、社内事例への言及、原因調査の状況。</li>
+<li><a href="https://metr.org/blog/2026-12-22-anthropic-control-assessment/">METRの調査概要</a>と<a href="https://metr.org/anthropic-control-assessment-dec-2026.pdf#page=54">報告書の54ページ（英語・PDF）</a>（12月22日）　Anthropic社内での91件の除外と、その後の対応。</li>
+</ol>
+<p>2026年12月26日に英語の原文を確認しました。日付・時刻は日本時間です。Xの閲覧にはログインが必要な場合があります。</p>
+</section>
+</main>
+<footer><a href="#top">先頭に戻る</a><a href="../day_slides_index.html">日次スライド一覧</a></footer>
+</div>
+<script>
+(() => {
+  const modal = document.getElementById('large-view');
+  const open = document.getElementById('enlarge');
+  if (typeof modal.showModal !== 'function') return;
+  const scroll = modal.querySelector('.zoom-scroll');
+  scroll.append(document.querySelector('.graphic svg').cloneNode(true));
+  open.hidden = false;
+  open.addEventListener('click', () => {
+    modal.showModal();
+    scroll.scrollLeft = 0;
+    modal.scrollTop = 0;
+  });
+  document.getElementById('dismiss').addEventListener('click', () => modal.close());
+  modal.addEventListener('close', () => open.focus({preventScroll: true}));
+})();
+</script>
+<!-- slide-nav:start -->
+<section aria-label="共有と購読" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto 0;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;color:#fff;display:flex;flex-wrap:wrap;justify-content:center;gap:12px 32px;overflow:hidden"><div role="group" aria-label="この1枚を共有" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px"><span style="padding:0 4px;font:700 14px/1.2 sans-serif">この1枚を共有</span><a href="https://x.com/intent/post?text=Claude%E3%81%A7%E7%A0%94%E7%A9%B6%E3%83%87%E3%83%BC%E3%82%BF%E3%81%8C%E6%AC%A0%E8%90%BD%E3%81%97%E3%81%9F%E3%81%A8%E3%81%AE%E5%A0%B1%E5%91%8A%E3%81%AB%E3%80%81Anthropic%E3%81%AE%E7%A0%94%E7%A9%B6%E8%80%85%E3%81%8C%E5%9B%9E%E7%AD%94%EF%BD%9C%E4%BB%B6%E6%95%B0%E3%81%8C%E5%90%8C%E3%81%98%E3%81%A7%E3%82%82%E8%A6%8B%E8%90%BD%E3%81%A8%E3%81%99%E5%A4%89%E5%8C%96&amp;url=https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_26.html" data-cta="slide-share-x" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">X</a><a href="https://b.hatena.ne.jp/entry/s/visionhub.jp/presentations/day_slides/day_slide_2026_12_26.html" data-cta="slide-share-hatena" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">はてなブックマーク</a><a href="https://social-plugins.line.me/lineit/share?url=https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_26.html" data-cta="slide-share-line" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">LINE</a><a href="https://bsky.app/intent/compose?text=Claude%E3%81%A7%E7%A0%94%E7%A9%B6%E3%83%87%E3%83%BC%E3%82%BF%E3%81%8C%E6%AC%A0%E8%90%BD%E3%81%97%E3%81%9F%E3%81%A8%E3%81%AE%E5%A0%B1%E5%91%8A%E3%81%AB%E3%80%81Anthropic%E3%81%AE%E7%A0%94%E7%A9%B6%E8%80%85%E3%81%8C%E5%9B%9E%E7%AD%94%EF%BD%9C%E4%BB%B6%E6%95%B0%E3%81%8C%E5%90%8C%E3%81%98%E3%81%A7%E3%82%82%E8%A6%8B%E8%90%BD%E3%81%A8%E3%81%99%E5%A4%89%E5%8C%96%20https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_26.html" data-cta="slide-share-bluesky" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">Bluesky</a></div><div role="group" aria-label="毎朝受け取る" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px"><span style="padding:0 4px;font:700 14px/1.2 sans-serif">毎朝受け取る</span><a href="https://feedly.com/i/subscription/feed%2Fhttps%3A%2F%2Fvisionhub.jp%2Ffeed.xml" data-cta="slide-subscribe-feedly" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">Feedly</a><a href="https://visionhub.jp/feed.xml" data-cta="slide-subscribe-rss" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">RSS</a></div></section>
+<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_25.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="../daily_reports/auto_daily_report_2026_12_26.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のレポート</a><a href="../../daily-news/archive/2026-12-26.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のニュース</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧へ</a></nav>
+<!-- slide-nav:end -->
+</body>
+</html>
