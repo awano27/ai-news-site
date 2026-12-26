@@ -245,15 +245,17 @@ def test_extended_edition_can_run_first_and_protect_itself(pipeline):
     assert len(pipeline.calls) == 4 and not basic_plan(pipeline.root, DAY)
 
 
-def test_upgrade_keeps_morning_headlines_when_new_top_three_take_over(pipeline):
+def test_upgrade_preserves_morning_urls_and_scores_additions_by_the_same_criteria(pipeline):
     main.main()
     before = pipeline.source.json("presentations/auto_daily_report.json")["headlines"]
     pipeline.additions = ["capacity", "satellite", "robotics"]
     pipeline.mode = "extended"
     main.main()
     after = pipeline.source.json("presentations/auto_daily_report.json")["headlines"]
-    assert [row["score"] for row in after] == [90] * 3 + [75] * 3
-    assert {row["url"] for row in before} == {row["url"] for row in after[3:]}
+    assert len(after) == 6
+    assert sorted(row["editorial"]["model_score"] for row in after) == [75] * 3 + [90] * 3
+    assert all(row["score"] == round(100 * sum(row["editorial"]["criteria"].values()) / 6) for row in after)
+    assert {row["url"] for row in before} == {row["url"] for row in after if row["editorial"]["model_score"] == 75}
     assert "extended edition" in verify(pipeline.source, str(DAY), True, require_archive=True)
 
 
@@ -315,8 +317,112 @@ def test_incomplete_upgrade_fails_verification(pipeline):
         with pytest.raises(PublicationError, match="edition"):
             verify(source, str(DAY), True, require_archive=True)
         path.write_text(text, encoding="utf-8")
-    for field, bad in [("processing_status", "fallback"), ("type", "x"), ("published_at", "2020-01-01")]:
+    for field, bad in [("processing_status", "fallback"), ("type", "x"), ("published_at", "2020-01-01"),
+                       ("summary", "この機能は日本でも無料で利用できるようになりました。")]:
         data = source.json("daily-news/data.json")
         data["items"][0][field] = bad
         with pytest.raises(ValueError, match="Invalid inherited"):
             inherited_headlines(data, DAY)
+
+
+def _feature_story(title, summary, slug, **extra):
+    from src.auto_collect.copy_quality import check_record
+
+    return {"title": title, "summary": summary, "url": f"https://example.org/{slug}",
+            "source": "Feed", "processing_status": "llm", "published_at": DAY.isoformat(),
+            "copy_check": check_record(title, summary, 1), **extra}
+
+
+def _previous_feature(item):
+    from src.auto_collect.dedup import canonical_url, story_signals
+    from src.auto_collect.editorial import History, LOOKBACK
+
+    entry = (YESTERDAY.isoformat(), item)
+    return History(LOOKBACK, {canonical_url(item["url"]): entry}, {item["copy_check"]["title_hash"]: entry},
+                   {name: [entry] for name in story_signals(item["title"])[1]})
+
+
+@pytest.mark.parametrize("first,second", [
+    ("会議要約", "在庫管理"),
+    ("音声の文字起こし", "音声の話者分離"),
+    ("注文履歴の一括保存", "注文履歴の一括削除"),
+    ("ファイル追加", "ファイル公開"),
+    ("ふりがな", "よみあげ"),
+    ("meeting summaries", "inventory tracking"),
+])
+def test_distinct_features_of_one_service_are_not_the_same_release(first, second):
+    from src.auto_collect.dedup import dedup_across_sections, deduplicate, same_story
+    from src.auto_collect.editorial import curate
+
+    def feature(name, phase, slug):
+        title = f"Google、Geminiの{name}を{phase}公開"
+        if name.isascii():
+            title = f"Google launches {name} for Gemini"
+        return _feature_story(title, f"GoogleはGeminiの{name}を{phase}公開しました。", slug)
+
+    prior = feature(first, "プレビュー", "preview")
+    current = feature(second, "一般", "release")
+    other = feature(first, "一般", "other")
+    assert not same_story(prior, current)
+    raw_rows = [dict(name=r["title"], links={"official": r["url"]}) for r in (other, current)]
+    assert len(deduplicate(raw_rows)) == 2
+    assert len(dedup_across_sections(headlines=[other, current])[0]) == 2
+    story = curate([current], _previous_feature(prior), {})[0]["editorial"]
+    assert (story["status"], story["previous_date"], story["delta"]) == ("new", "", "")
+    same_url = curate([dict(current, url=prior["url"])], _previous_feature(prior), {})[0]["editorial"]
+    assert same_url["status"] == "repeat" and not same_url["delta"]
+
+
+def test_matching_feature_keeps_its_sources_and_only_the_confirmed_transition():
+    from src.auto_collect.dedup import dedup_across_sections
+    from src.auto_collect.editorial import curate
+
+    prior = _feature_story("Google、Geminiの会議要約機能をプレビュー公開",
+                           "GoogleはGeminiの会議要約をプレビュー公開しました。", "preview")
+    morning = _feature_story("Google、Geminiの会議要約を一般公開",
+                             "GoogleはGeminiの会議要約を一般公開しました。", "morning", summary_model=BASIC_MODEL)
+    outlet = _feature_story("GoogleがGeminiで会議要約機能の提供を開始",
+                            "GoogleはGeminiの会議要約を一般公開しました。", "other", source="Other")
+    merged = dedup_across_sections(headlines=[outlet, morning])[0]
+    assert [r["url"] for r in merged] == [morning["url"]]
+    row = curate(merged, _previous_feature(prior), {})[0]
+    assert row["editorial"]["related_sources"] == [{"url": outlet["url"], "source": "Other"}]
+    assert row["editorial"]["status"] == "followup"
+    assert row["editorial"]["delta"] == "プレビューから一般公開に変わりました。"
+
+
+def test_generic_release_titles_do_not_override_explicit_features_in_the_lead():
+    from src.auto_collect.dedup import same_story
+    from src.auto_collect.editorial import curate
+
+    prior = _feature_story("Google、Geminiをプレビュー公開",
+                           "GoogleはGeminiの会議要約をプレビュー公開しました。", "early")
+    new = _feature_story("Google、Geminiを一般公開",
+                         "GoogleはGeminiの在庫管理を一般公開しました。", "ga")
+    assert not same_story(prior, new)
+    story = curate([new], _previous_feature(prior), {})[0]["editorial"]
+    assert story["status"] == "new" and not story["delta"]
+
+
+def test_description_before_model_name_is_not_a_separate_feature_release():
+    from src.auto_collect.dedup import same_story
+
+    first = _feature_story("OpenAI、GPT-Live-1.2発表　多機能AIモデル",
+                           "OpenAIが、視聴・発話・映像認識を同時処理するGPT-Live-1.2を発表。", "first")
+    other = _feature_story("GPT-Live-1.2でフルデュプレックスビデオを実現",
+                           "OpenAIはGPT-Live-1.2を発表。", "second")
+    assert same_story(first, other)
+
+
+def test_same_generic_headline_is_not_proof_of_the_same_feature_or_reviewed_event():
+    from src.auto_collect.dedup import same_story
+    from src.auto_collect.editorial import curate
+
+    title = "Google、Geminiの機能を発表"
+    old = _feature_story(title, "GoogleはGeminiの会議要約を一般公開しました。", "old")
+    new = _feature_story(title, "GoogleはGeminiの在庫管理を一般公開しました。", "new")
+    assert not same_story(old, new)
+    assert curate([new], _previous_feature(old), {})[0]["editorial"]["status"] == "new"
+    old["reviewed_summary"] = {"event": "earlier-event"}
+    new.update(summary=old["summary"], reviewed_summary={"event": "another-event"})
+    assert curate([new], _previous_feature(old), {})[0]["editorial"]["status"] == "new"

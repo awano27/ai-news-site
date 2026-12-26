@@ -15,7 +15,7 @@ GUIDE = ROOT / "presentations" / "ai_coding_agents_guide.html"
 ABOUT = ROOT / "about.html"
 
 GUIDE_IDS = {
-    "G-SBX-01", "G-SBX-02", "G-HOOK-01", "G-HOOK-02",
+    "G-SBX-01", "G-SBX-02", "G-SBX-03", "G-HOOK-01", "G-HOOK-02",
     "G-PRICE-01", "G-PRICE-02", "G-PRICE-03", "G-PRICE-04",
     "G-PERF-01", "G-PERF-02", "G-PERF-03", "G-PERF-04",
     "G-USE-01", "G-USE-02", "G-USE-03", "G-USE-04", "G-USE-05",
@@ -42,7 +42,7 @@ class GuidePolicyEvidenceTest(unittest.TestCase):
         for claim_id in (
             "G-PERF-01", "G-PERF-02", "G-PERF-03", "G-PERF-04",
             "G-PRICE-01", "G-PRICE-02", "G-PRICE-03", "G-PRICE-04",
-            "G-SBX-01", "G-HOOK-01", "G-HOOK-02",
+            "G-SBX-01", "G-SBX-03", "G-HOOK-01", "G-HOOK-02",
         ):
             self.assertRegex(
                 html,

@@ -28,7 +28,7 @@ FEAT_TITLE_RE = re.compile(
 )
 SLIDE_TITLE_RE = re.compile(
     r'href="(?:\.\./)?day_slides/day_slide_(\d{4})_(\d{2})_(\d{2})\.html"[^>]*>'
-    r'(?:(?!</a>).)*?<span class="slide-title">(.*?)</span>',
+    r'(?:(?!</a>).)*?<span class="slide-title">((?:(?!</a>).)*?)</span>\s*</a>',
     re.S,
 )
 MAX_TITLE_LENGTH = 120
@@ -58,13 +58,19 @@ def _plain_text(html_fragment: str) -> str:
     return " ".join(unescape(text).split())
 
 
+def _slide_heading(fragment: str) -> str:
+    """Drop site branding from current and legacy slide metadata."""
+    text = re.sub(r"\s*[|｜]\s*(?:VisionHub|AI Intelligence Hub)\s*$", "", _plain_text(fragment), flags=re.I)
+    return re.sub(r"\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2}\s*$", "", text).strip()
+
+
 def extract_slide_title(slide_html: str) -> str | None:
     """Return a normalized slide title, preferring ``title`` over ``h1``."""
     for tag in ("title", "h1"):
         match = re.search(rf"<{tag}\b[^>]*>(.*?)</{tag}>", slide_html, re.I | re.S)
         if not match:
             continue
-        text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", _plain_text(match.group(1))).strip()
+        text = _slide_heading(match.group(1))
         if text and len(text) <= MAX_TITLE_LENGTH:
             return text
     return None
@@ -77,8 +83,7 @@ def extract_slide_twist(slide_html: str) -> str | None:
         return None
     heading = re.sub(r'<span\b[^>]*class=["\'][^"\']*hero-subtitle[^"\']*["\'][^>]*>.*?</span>', "", match.group(1), flags=re.I | re.S)
     heading = re.sub(r"<br\s*/?>", " ", heading, flags=re.I)
-    text = re.sub(r"\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$", "", _plain_text(heading)).strip()
-    return text or None
+    return _slide_heading(heading) or None
 
 
 def titles_from_index(html: str) -> dict[str, str]:
@@ -212,8 +217,6 @@ def empty_homepage_state(body: str) -> str:
     body = replace_element_text(body, "heroTodayLabel", HERO_EMPTY_LABEL)
     body = replace_element_text(body, "heroDate", "公開スライドなし")
     body = replace_element_text(body, "todaySlideDate", "公開スライドなし")
-    body = replace_element_text(body, "heroEdition", "公開スライドはまだありません")
-    body = replace_element_text(body, "heroDescription", "ニュースと過去のレポートを検索できます。")
     body = replace_element_text(body, "heroTwist", "公開スライドはまだありません")
     body = replace_element_text(
         body,
@@ -353,10 +356,8 @@ def main(argv: list[str] | None = None) -> int:
     # The new trends card keeps these IDs in its own markup. Update them by ID
     # as a narrow fallback even if the surrounding card is not marker-wrapped.
     if slide_twist:
-        updated = replace_element_text(updated, "heroEdition", slide_title or slide_twist)
         updated = replace_element_text(updated, "heroTwist", slide_twist)
     if open_loop:
-        updated = replace_element_text(updated, "heroDescription", open_loop)
         updated = replace_element_text(updated, "heroWhy", open_loop)
     if args.dry_run:
         print(f"[update_home_fallback] dry-run latest={iso} changed={updated != old}")

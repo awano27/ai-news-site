@@ -144,7 +144,7 @@ def test_empty_headline_and_github_sources_exit_before_provider(monkeypatch, tmp
 
 
 GOOD_SUMMARIES = {
-    "voice": "音声モデルが新たに公開されました",
+    "voice": "OpenAIが音声モデルを新たに公開しました",
     "pricing": "画像生成の料金が改定されました",
     "benchmark": "評価指標の改定が発表されました",
     "capacity": "推論基盤の増強が発表されました",
@@ -179,6 +179,31 @@ def headline(name, url, source):
         "rss_source": source,
         "links": {"official": url},
     }
+
+
+def test_main_counts_regenerations_even_for_merged_articles(monkeypatch, tmp_path):
+    import json
+
+    writes = install_deterministic_pipeline(monkeypatch, tmp_path, headlines=[
+        headline("OpenAI ships a voice model", "https://example.com/voice", "Official"),
+        headline("Google changes image pricing", "https://example.com/pricing", "Other"),
+        headline("MIT revises an evaluation benchmark", "https://example.com/benchmark", "Official"),
+    ], github=[])
+    process = auto_collect_main.LLMProcessor.process_batch
+
+    def with_duplicate(self, articles):
+        first, *others = process(self, articles)
+        first["copy_check"]["attempts"] = 2
+        return [first, dict(first, url=first["url"] + "?ref=wire"), *others]
+
+    monkeypatch.setattr(auto_collect_main.LLMProcessor, "process_batch", with_duplicate)
+    monkeypatch.setattr(auto_collect_main, "make_provider", lambda _name: ScriptedProvider())
+    monkeypatch.setattr(auto_collect_main, "generate_html_report", lambda _path: tmp_path / "report.html")
+    monkeypatch.setattr(auto_collect_main, "generate_daily_news", lambda *_args, **_kwargs: tmp_path / "daily.html")
+    auto_collect_main.main()
+    assert len(writes[0][0]) == 3
+    log, = (tmp_path / "logs").glob("daily_quality_*.json")
+    assert json.loads(log.read_text(encoding="utf-8"))["editorial"]["retries"] == 2
 
 
 def test_main_publishes_after_excluding_one_failed_article(monkeypatch, tmp_path, caplog):

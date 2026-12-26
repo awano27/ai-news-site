@@ -1043,6 +1043,7 @@
   </style>
 <!-- GA4_INJECTED v1 -->
 <script src="/assets/js/analytics.js" defer></script>
+  <link rel="stylesheet" href="../../assets/css/product-guide.css">
 </head>
 <body>
 
@@ -1126,7 +1127,7 @@
         <div class="mechanism-icon hooks">HK</div>
         <div>
           <h4>Hooks</h4>
-          <p>「セキュリティゲート」。シェルコマンドで100%確実に自動実行される。Claudeの判断を介さない決定的な安全装置。</p>
+          <p>操作の前後にチェックを挟む。どの操作を検査するか、条件に合わないときにどう扱うかを決めておく。</p>
         </div>
       </div>
       <div class="mechanism-card">
@@ -1146,25 +1147,26 @@
     </div>
 
     <!-- ===== Section 2: 決定的 vs 確率的 ===== -->
-    <h2 id="deterministic-vs-probabilistic">決定的 vs 確率的</h2>
+    <h2 id="deterministic-vs-probabilistic">処理をコードで判定するか、文脈を読んで判断させるか</h2>
 
-    <p>拡張メカニズムを理解する上で最も重要な概念が「決定的（Deterministic）」と「確率的（Probabilistic）」の違いです。</p>
+    <p>たとえばコードレビューでは、ファイル名が命名規則に合うかはコードで検査できます。一方、名前から役割が伝わるかを考えるには、実装や呼び出し側も読む必要があります。</p>
 
     <div class="compare-grid">
       <div class="compare-card deterministic">
-        <span class="compare-label">毎回必ず実行</span>
-        <h3>決定的（Deterministic）</h3>
+        <span class="compare-label">判定条件を明文化できる</span>
+        <h3>コードで検査する</h3>
         <ul>
-          <li><strong>CLAUDE.md</strong> &mdash; 起動時に100%ロード。ルールに従う確率は約80%。</li>
-          <li><strong>Hooks</strong> &mdash; イベント発火時に100%実行。シェルスクリプトなので判断の余地なし。</li>
+          <li><strong>Hooks</strong> &mdash; 対象の操作に合わせて検査を呼び出す。</li>
+          <li><strong>検査スクリプト</strong> &mdash; 許可する入力と拒否する入力を用意し、判定結果をテストする。</li>
         </ul>
         <div class="usage-tag">用途: 安全ルール、禁止事項、自動チェック</div>
       </div>
       <div class="compare-card probabilistic">
         <span class="compare-label">Claudeが文脈で判断</span>
-        <h3>確率的（Probabilistic）</h3>
+        <h3>文脈に合わせて提案させる</h3>
         <ul>
-          <li><strong>Skills</strong> &mdash; 起動時はdescription（1行）のみロード。関連する会話が発生した時にフルコンテンツをロード。</li>
+          <li><strong>CLAUDE.md</strong> &mdash; チームで共有する規約や用語を伝える。</li>
+          <li><strong>Skills</strong> &mdash; レビューの手順や判断の例をまとめる。</li>
           <li><strong>Agents</strong> &mdash; サブエージェントとして呼び出され、特定タスクを処理。</li>
         </ul>
         <div class="usage-tag">用途: 専門知識、ワークフロー、タスク別手順</div>
@@ -1173,7 +1175,7 @@
 
     <div class="callout callout-note">
       <div class="callout-title">&#x1F4DD; Note</div>
-      <p>この区別がClaude Code設計の核心です。「安全に関わるものは決定的に（Hooks）」「知識やガイドラインは確率的に（Skills）」が基本原則。CLAUDE.mdは決定的にロードされますが、遵守は確率的（約80%）である点に注意してください。</p>
+      <p>動作確認では、対象の操作で検査が呼ばれたかと、期待どおりの判定が出たかを別々に記録しましょう。検査が失敗したときに操作が続行されるかも確認します。</p>
     </div>
 
     <!-- ===== Section 3: CLAUDE.md ===== -->
@@ -1181,7 +1183,7 @@
 
     <div class="metaphor-banner">
       <div class="metaphor-icon">&#x1F3E2;</div>
-      <p>メタファー: <strong>「会社ポリシー」</strong> &mdash; 全社員が入社初日に読む基本ルール。常に意識されるが、100%遵守されるとは限らない。</p>
+      <p><strong>例</strong> &mdash; このリポジトリで使うテストコマンドと、変更時にレビューを依頼する範囲を記載します。</p>
     </div>
 
     <h3>特性</h3>
@@ -1189,7 +1191,7 @@
       <li>毎セッション開始時に自動ロード</li>
       <li>常にコンテキストを占有する（短く保つ理由）</li>
       <li>公式推奨は200行以内（@importやrules/分割で補完）</li>
-      <li>Claudeは約80%の確率で遵守</li>
+      <li>指示が反映されたかは差分とテスト結果で確認</li>
     </ul>
 
     <div class="fit-grid">
@@ -1218,14 +1220,14 @@
 
     <div class="metaphor-banner">
       <div class="metaphor-icon">&#x1F6E1;&#xFE0F;</div>
-      <p>メタファー: <strong>「セキュリティゲート」</strong> &mdash; オフィスの入退室ゲート。ルールに合わなければ物理的に通さない。</p>
+      <p><strong>例</strong> &mdash; 編集したファイルに対して命名規則を検査し、違反箇所を記録します。</p>
     </div>
 
     <h3>特性</h3>
     <ul class="traits-list">
-      <li>イベント駆動で100%実行</li>
+      <li>対象のイベントと条件を指定</li>
       <li>シェルコマンド/スクリプトを実行</li>
-      <li>Claudeの判断を介さない（決定的）</li>
+      <li>検査対象から漏れる操作がないかを確認</li>
       <li>設定場所: <code>settings.json</code></li>
     </ul>
 
@@ -1332,7 +1334,7 @@
         <h4>&#x274C; 適さないもの</h4>
         <ul>
           <li>毎回必ず適用すべきルール（&rarr; CLAUDE.md）</li>
-          <li>100%実行すべき安全チェック（&rarr; Hooks）</li>
+          <li>操作のたびに行う検査（&rarr; Hooks）</li>
           <li>外部サービスとの接続（&rarr; MCP）</li>
         </ul>
       </div>
@@ -1413,9 +1415,9 @@
 
       <div class="fc-divider"></div>
 
-      <!-- Q2: 100%実行が必須？ -->
+      <!-- Q2: 操作時の検査 -->
       <div class="fc-question-block">
-        <div class="fc-question">Q2: 100%実行が必須？（判断の余地なし）</div>
+        <div class="fc-question">Q2. 特定の操作に合わせて検査したい？</div>
         <div class="fc-branches">
           <div class="fc-branch">
             <span class="fc-label yes">Yes</span>
@@ -1464,12 +1466,12 @@
 
     <div class="mistake-card">
       <h4><span class="mistake-number">2</span>「Hooksを使わずSkillsで安全を担保」</h4>
-      <p>「ファイル削除前に確認して」とSkillsに書いても、Claudeは確率的にしか従いません。安全に関わるもの &mdash; 破壊的操作のブロック、シークレットキーの漏洩防止、本番環境の保護 &mdash; はHooksで100%ブロックすべきです。安全は「お願い」ではなく「仕組み」で担保してください。</p>
+      <p>「ファイル削除前に確認して」と書いたら、実行権限と確認の記録も点検します。検証には使い捨てのデータを用い、承認を断ったときに変更が残らないかを調べます。</p>
     </div>
 
     <div class="mistake-card">
       <h4><span class="mistake-number">3</span>「MCPの代わりにBash toolで外部連携」</h4>
-      <p><code>curl</code> や <code>fetch</code> で無理やり外部APIを叩くより、MCPサーバーを設定した方が安定・安全です。MCPでは認証やエラーハンドリングが標準化され、レート制限の管理も組み込まれます。一度設定すれば、Claudeが自然に外部ツールを使いこなせるようになります。</p>
+      <p>外部APIを呼ぶ前に、連携方法ごとに送信先、渡すデータ、必要な権限を洗い出します。MCPサーバーを選ぶ場合も、認証情報の管理方法やリクエスト上限に達したときの挙動を確認します。</p>
     </div>
 
     <!-- ===== PAGE NAV BOTTOM ===== -->
@@ -1489,7 +1491,7 @@
 
 <!-- ===== FOOTER ===== -->
 <footer>
-  <p><a href="../ai_coding_agents_guide.html">AIエージェント構築ガイド</a> &mdash; AI Intelligence Hub</p>
+  <p><a href="../ai_coding_agents_guide.html">AIエージェント構築ガイド</a> &mdash; VisionHub</p>
 </footer>
 
 <!-- ===== JAVASCRIPT ===== -->

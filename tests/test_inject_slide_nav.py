@@ -1,5 +1,10 @@
 import json
+import re
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
 
 from scripts import inject_slide_nav
 
@@ -76,3 +81,76 @@ def test_published_astra_links_back_to_its_previous_version():
     paths = sorted(inject_slide_nav.SLIDES.glob("day_slide_????_??_??.html"))
     related = inject_slide_nav.related_articles(paths)
     assert related["day_slide_2026_12_12.html"][0][0] == "day_slide_2026_11_18.html"
+
+
+@pytest.mark.parametrize(("title", "expected"), [
+    ("クルマとドローンとロボットが、同じAIから学ぶ｜WorldGPT｜VisionHub",
+     "クルマとドローンとロボットが、同じAIから学ぶ｜WorldGPT"),
+    ("誰の、どの仕分けをAIに任せる？ Cloudflare Clef | 2026-10-02 | VisionHub",
+     "誰の、どの仕分けをAIに任せる？ Cloudflare Clef | 2026-10-02"),
+    ("Gemini 4 Neon｜AI開発の速さ｜VisionHub 2026.11.19", "Gemini 4 Neon｜AI開発の速さ"),
+    ("今日のAI｜AI Intelligence Hub", "今日のAI"),
+    ("A &amp; B\n  | VisionHub ", "A & B"),
+    ("VisionHub の使い方 | 2026-04-20", "VisionHub の使い方 | 2026-04-20"),
+])
+def test_share_title_drops_only_the_trailing_site_name(title: str, expected: str) -> None:
+    assert inject_slide_nav.share_title(f"<head><title>{title}</title></head>") == expected
+
+
+class _Anchors(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: dict[str, dict[str, str | None]] = {}
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "a" and attributes.get("data-cta"):
+            self.links[attributes["data-cta"]] = attributes
+
+
+def test_share_and_subscribe_links_carry_the_encoded_title_and_url(tmp_path: Path, monkeypatch, capsys) -> None:
+    slide = tmp_path / "day_slide_2026_12_20.html"
+    slide.write_text(
+        "<html><head><title>C++ &amp; Rust #1 ?x=1 100%｜VisionHub</title></head><body>本文</body></html>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(inject_slide_nav, "SLIDES", tmp_path)
+
+    assert inject_slide_nav.main([]) == 0
+    html = slide.read_text(encoding="utf-8")
+    block = html.split("<!-- slide-nav:start -->", 1)[1].split("<!-- slide-nav:end -->", 1)[0]
+    parser = _Anchors()
+    parser.feed(block)
+    links = parser.links
+    title = "C++ & Rust #1 ?x=1 100%"
+    url = "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_20.html"
+
+    def query(cta: str) -> dict[str, list[str]]:
+        return parse_qs(urlsplit(links[cta]["href"]).query)
+
+    assert sorted(links) == [
+        "slide-share-bluesky", "slide-share-hatena", "slide-share-line", "slide-share-x",
+        "slide-subscribe-feedly", "slide-subscribe-rss",
+    ]
+    assert query("slide-share-x") == {"text": [title], "url": [url]}
+    assert links["slide-share-hatena"]["href"] == (
+        "https://b.hatena.ne.jp/entry/s/visionhub.jp/presentations/day_slides/day_slide_2026_12_20.html"
+    )
+    assert query("slide-share-line") == {"url": [url]}
+    assert query("slide-share-bluesky") == {"text": [f"{title} {url}"]}
+    assert links["slide-subscribe-feedly"]["href"] == (
+        "https://feedly.com/i/subscription/feed%2Fhttps%3A%2F%2Fvisionhub.jp%2Ffeed.xml"
+    )
+    assert links["slide-subscribe-rss"]["href"] == "https://visionhub.jp/feed.xml"
+    for cta, attributes in links.items():
+        external = cta != "slide-subscribe-rss"
+        assert (attributes.get("target"), attributes.get("rel")) == (
+            ("_blank", "noopener") if external else (None, None)
+        ), cta
+    assert "この1枚を共有" in block and "毎朝受け取る" in block
+    assert re.search(r'href="[^"]*&(?!amp;)', block) is None
+    assert "1 files, 1 changed" in capsys.readouterr().out
+
+    assert inject_slide_nav.main([]) == 0
+    assert slide.read_text(encoding="utf-8") == html
+    assert "1 files, 0 changed" in capsys.readouterr().out

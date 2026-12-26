@@ -13,39 +13,20 @@ function element(attrs = {}) {
     querySelectorAll() { return []; }, contains(el) { return el===this; }
   };
 }
-function loadData({ latest = null, builtDate = '2026-10-09', slideDate = null, excludedUrls = [] } = {}) {
-  const grid=element({'data-news-date':builtDate,'data-excluded-news-urls':JSON.stringify(excludedUrls)}); grid.innerHTML='<a class="cat-card">Verified static card</a>';
+function loadData({ latest = null, builtDate = '2026-10-09', slideDate = null } = {}) {
+  const clock=element({'data-news-date':builtDate}); clock.textContent='Verified static clock';
   const hero=slideDate ? element({href:'presentations/day_slides/day_slide_'+slideDate.replaceAll('-','_')+'.html'}) : null;
-  const doc={ getElementById(id) { return id==='catGrid' ? grid : id==='heroSlideBtn' ? hero : null; }, querySelectorAll() { return []; } };
-  const code=scripts.find(s=>s.includes('var LATEST_JSON')).replace(/\}\)\(\);\s*$/, 'globalThis.api={latestDate,latestForDate,renderCategories,formatGeneratedClock};})();');
-  const c={document:doc, fetch:(url)=> latest ? Promise.resolve({ok:true,json:()=>Promise.resolve(url==='news/latest.json'?latest:[]),text:()=>Promise.resolve('')}) : Promise.reject(new Error('offline')), Date, URL, console}; vm.createContext(c);vm.runInContext(code,c);return {api:c.api,grid};
+  const doc={ getElementById(id) { return id==='heroUpdatedAt' ? clock : id==='heroSlideBtn' ? hero : null; }, querySelectorAll() { return []; } };
+  const code=scripts.find(s=>s.includes('var LATEST_JSON')).replace(/\}\)\(\);\s*$/, 'globalThis.api={latestDate,latestForDate,formatGeneratedClock};})();');
+  const c={document:doc, fetch:(url)=> latest ? Promise.resolve({ok:true,json:()=>Promise.resolve(url==='news/latest.json'?latest:[]),text:()=>Promise.resolve('')}) : Promise.reject(new Error('offline')), Date, URL, console}; vm.createContext(c);vm.runInContext(code,c);return {api:c.api,clock};
 }
 
-for (const suffix of ['', '/', '/?utm_source=feed#summary']) {
- test('cached news cannot reintroduce an explicitly excluded article: '+suffix,()=>{
-  const excluded='https://gigazine.net/news/20261017-sauna-camp-machiasobi31';
-  const {api,grid}=loadData({excludedUrls:[excluded]});
-  const latest={sections:{tools:[
-   {title:'Excluded camp article',source:{url:excluded+suffix}},
-   {title:'Useful AI article from the same publisher',source:{url:'https://gigazine.net/news/20261017-agentsview'}}
-  ]}};
-  const before=JSON.stringify(latest);
-  api.renderCategories(latest);
-  assert.ok(!grid.innerHTML.includes('Excluded camp article'));
-  assert.ok(grid.innerHTML.includes('Useful AI article from the same publisher'));
-  assert.equal(JSON.stringify(latest),before);
- });
-}
 test('news_date takes priority over slide/generated date',()=>{
  const {api}=loadData();assert.equal(api.latestDate({news_date:'2026-10-09',generated_at:'2026-10-08T09:00:00+09:00'}),'2026-10-09');
 });
-test('failed or rejected fetch retains verified static category cards',()=>{
- const {api,grid}=loadData();const before=grid.innerHTML;api.renderCategories(null);assert.equal(grid.innerHTML,before);
- api.renderCategories({sections:{}});assert.equal(grid.innerHTML,before);
-});
-test('category source attributes are escaped',()=>{
- const {api,grid}=loadData();api.renderCategories({sections:{tech:[{title:'ニュース',source:{url:'https://example.org/" onclick="alert(1)',name:'出典'}}]}});
- assert.ok(!grid.innerHTML.includes('href="https://example.org/" onclick="'));assert.ok(grid.innerHTML.includes('&quot;'));
+test('failed fetch retains the verified static clock', async()=>{
+ const {clock}=loadData({slideDate:'2026-10-09'});
+ await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
 });
 function loadMenu(width=1180) {
  const btn=element({'aria-expanded':'false'}),nav=element(),main=element(),footer=element(),brand=element(),cta=element(),skip=element();
@@ -85,17 +66,17 @@ test('all-slide CTA uses canonical list and search promises match destinations',
 
 for (const newsDate of ['2026-99-99','2026-02-30','not-a-date',null]) {
  test('malformed explicit news date never overwrites static content: '+newsDate, async()=>{
-  const {grid}=loadData({slideDate:'2026-10-09',latest:{news_date:newsDate,generated_at:'2026-10-10T09:00:00+09:00',sections:{tech:[{title:'Untrusted fetched content',source:{url:'https://example.test'}}]}}});
-  await new Promise(setImmediate);assert.ok(grid.innerHTML.includes('Verified static card'));
+  const {clock}=loadData({slideDate:'2026-10-09',latest:{news_date:newsDate,generated_at:'2026-10-10T09:00:00+09:00',sections:{}}});
+  await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
  });
 }
-test('integrated rendering uses Oct9 news even with Oct8 generated timestamp and Oct10 slide', async()=>{
- const {grid}=loadData({slideDate:'2026-10-10',latest:{news_date:'2026-10-09',generated_at:'2026-10-08T09:00:00+09:00',sections:{tech:[{title:'Verified Oct9 news',source:{url:'https://example.test'}}]}}});
- await new Promise(setImmediate);assert.ok(grid.innerHTML.includes('Verified Oct9 news'));
+test('a generated timestamp from another news day leaves the built clock intact', async()=>{
+ const {clock}=loadData({slideDate:'2026-10-10',latest:{news_date:'2026-10-09',generated_at:'2026-10-08T09:00:00+09:00',sections:{}}});
+ await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
 });
-test('stale fetched news retains more recent static cards', async()=>{
- const {grid}=loadData({slideDate:'2026-10-09',latest:{news_date:'2026-10-08',sections:{tech:[{title:'Older content',source:{url:'https://example.test'}}]}}});
- await new Promise(setImmediate);assert.ok(grid.innerHTML.includes('Verified static card'));
+test('stale fetched news retains the more recent static clock', async()=>{
+ const {clock}=loadData({slideDate:'2026-10-09',latest:{news_date:'2026-10-08',generated_at:'2026-10-08T09:00:00+09:00',sections:{}}});
+ await new Promise(setImmediate);assert.equal(clock.textContent,'Verified static clock');
 });
 
 for (const iso of ['2026-10-10T07:23:33.776284Z', '2026-10-10T07:23:33.776284+00:00', '2026-10-10T16:23:33+09:00', '2026-10-10T02:23:33-05:00']) {

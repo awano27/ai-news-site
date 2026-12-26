@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--output-date",
         default=None,
-        help="Pin dated output as YYYYMMDD (default: local clock)",
+        help="Pin dated output as YYYYMMDD (default: today in JST)",
     )
     args = parser.parse_args(argv)
 
@@ -51,7 +51,7 @@ def main(argv=None) -> int:
     latest = ROOT / "presentations" / "ai_ranking_report_latest.html"
     dated_url = f"https://visionhub.jp/presentations/{wanted.name}"
     latest_url = "https://visionhub.jp/presentations/ai_ranking_report_latest.html"
-    latest.write_text(html.replace(dated_url, latest_url), encoding="utf-8")
+    latest.write_text(html.replace(dated_url, latest_url), encoding="utf-8", newline="\n")
     print("Latest alias updated:", latest)
     return 0
 

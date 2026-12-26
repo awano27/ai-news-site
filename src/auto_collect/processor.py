@@ -9,8 +9,7 @@ import hashlib
 import json
 import logging
 import re
-import unicodedata
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Optional
 
 from .llm_provider import LLMProvider, make_provider
@@ -18,6 +17,9 @@ from .model_facts import model_facts_for
 from .content_integrity import apply_financial_integrity
 from .quality import is_japanese_summary, is_japanese
 from .reviewed_summaries import load_reviewed_summaries, normalize_source_url
+from .copy_quality import (
+    check_copy, check_record, figures, prompt_context, protected_terms, sanitize_extras, source_kind, text_issues,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,17 +34,13 @@ JSONオブジェクトだけを返してください。資料は以下のJSONで
 
 
 def _supported_copy(copy: str, source: str) -> bool:
-    """Reject new figures and links in generated copy, including on retry."""
-    def figures(text):
-        normalized = unicodedata.normalize("NFKC", text).replace(",", "")
-        return set(re.findall(r"\d+(?:\.\d+)*%?", normalized))
-
-    if re.search(r"[一-龯ぁ-んァ-ン]\s+[a-z]{5,}\s+[はがのをにもへでと]", copy):
+    """Also used to re-check cached repository translations."""
+    if text_issues(copy):
         return False
     if ("国際化" in copy and re.search(r"\bnationali[sz]", source, re.I)
             and not re.search(r"international|国際化", source, re.I)):
         return False
-    return not re.search(r"https?://|[\r\n<>]", copy, re.I) and figures(copy) <= figures(source)
+    return figures(copy) <= figures(source)
 
 
 def _supported_basic_copy(parsed: dict, source: str) -> bool:
@@ -75,34 +73,14 @@ def _repository_url(name: str, raw_url: str) -> str:
     url = normalize_source_url(raw_url)
     return url if url == f"https://github.com/{name}" else ""
 
-SUMMARIZE_PROMPT = """以下のAIニュース記事を日本語で要約し、エビデンス情報を抽出してください。
-
-タイトル: {title}
-ソース: {source}
-内容: {content}
-
-以下のJSON形式のみで回答してください（説明文不要）:
-{{
-  "title_ja": "日本語タイトル",
-  "tldr": "1行・40字以内の超短要約（記事本質のみ）",
-  "summary": "3文以内の日本語要約",
-  "points": ["・ポイント1", "・ポイント2", "・ポイント3"],
-  "score": 50,
-  "category": "AI Model",
-  "metrics": ["具体的な数値データがあれば抽出"],
-  "competitors": ["競合・比較対象があれば記載"],
-  "impact_ja": "日本企業・エンジニアへの影響を1文で",
-  "actionable": "エンジニアが今すぐ試せるか（pip install名、URL、API等）",
-  "evidence_label": "Fact"
-}}
-
-scoreは20-100の重要度:
-- 90-100: 業界を変える発表
-- 70-89: エンジニア必読
-- 50-69: 注目すべき動き
-- 20-49: 参考情報
-categoryは AI Model / Business / Research / Product / Hardware のいずれか
-evidence_labelは Fact（公式発表・一次情報） / Claim（企業/関係者の主張） / Rumor（噂・未確認） のいずれか"""
+SUMMARIZE_PROMPT = """日本の技術メディアの記者として、資料にある具体的な変更だけを短く伝えてください。
+title_ja は誰が何をしたかが伝わる日本語の見出し。summary は日本語の完結した1〜2文で、利用条件や対象者を優先してください。
+主張には発言者を付け、否定・上限・予定は残します。比較の条件や料金の計算単位が不明なら数値を省きます。
+年、開発元、効果、感想、今後の展望を補わないでください。人名と製品名は翻字せず、正式なつづりを維持してください。
+資料から引用できる具体的な数値条件があれば metrics に原文のまま1つ入れます。なければ空配列です。
+JSONだけを出力してください。キーは title_ja, summary, category, score, metrics です。
+category は AI Model / Business / Research / Product / Hardware のいずれか。score は参考値の整数20〜100。
+"""
 
 
 X_SUMMARIZE_PROMPT = """次のX投稿を日本語で要約し、AI関連かどうか判定してください。
@@ -137,18 +115,25 @@ class LLMProcessor:
     def _localize_structured(self, rows: List[Dict], *, preserve_names: bool) -> List[Dict]:
         """Translate descriptive text while retaining source-specific facts."""
         for row in rows:
-            raw = {"name": row["title"], "description": row.get("summary", ""),
+            if row.get("integrity_status") == "pending_fact_check":
+                continue
+            raw = {"name": row["title"], "description": row.get("summary", ""), "preserve_title": preserve_names,
                    "tagline": row.get("summary", ""), "source": row.get("source", ""),
                    "links": {"official": row.get("url", "")}}
             localized = self._process_one(raw)
             if localized:
                 row["summary"] = localized.get("summary", "")
                 row["processing_status"] = localized.get("processing_status", "fallback")
+                if localized.get("copy_check"):
+                    row["copy_check"] = localized["copy_check"]
                 if localized.get("processing_error"):
                     row["processing_error"] = localized["processing_error"]
                 if not preserve_names:
                     row["title"] = localized.get("title", row["title"])
-                row.update({k: v for k, v in apply_financial_integrity(row).items()})
+                if localized.get("integrity_status") == "pending_fact_check":
+                    row.update(integrity_status="pending_fact_check",
+                               integrity_warning=localized.get("integrity_warning", ""))
+                row.update(apply_financial_integrity(row))
         return rows
 
     def _process_one(self, article: Dict) -> Optional[Dict]:
@@ -157,6 +142,8 @@ class LLMProcessor:
                 result = self._process_with_llm(article)
             else:
                 result = self._fallback_process(article)
+            if article.get("related_sources"):
+                result["related_sources"] = article["related_sources"]
             return result
         except Exception as e:
             logger.warning(f"[Processor] Error: '{article.get('name', '?')}': {e}")
@@ -169,9 +156,8 @@ class LLMProcessor:
         workers = 3 if self.available and getattr(self.provider, "name", "") != "llama_cpp" else 1
 
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {executor.submit(self._process_one, a): a for a in articles}
-            for future in as_completed(futures):
-                result = future.result()
+            # Preserve input order for ties regardless of worker latency.
+            for result in executor.map(self._process_one, articles):
                 if result:
                     processed.append(result)
 
@@ -423,7 +409,7 @@ class LLMProcessor:
                 "evidence": {
                     "metrics": [f"💰 {amount}"] if amount else [],
                     "competitors": [],
-                    "impact_ja": "AI業界の資金動向。投資判断の参考に。",
+                    "impact_ja": "",
                     "actionable": "",
                 },
             }))
@@ -442,49 +428,71 @@ class LLMProcessor:
         if not content or normalized(content) == normalized(title):
             return self._fallback_process(article, error="source_context_missing")
 
+        title, content = title[:200], content[:500]
         basic = getattr(self.provider, "name", "") == "llama_cpp"
-        if basic:
-            prompt = BASIC_PROMPT + json.dumps({"title": title[:200], "source": source,
-                                                 "excerpt": content[:500]}, ensure_ascii=False)
-        else:
-            prompt = SUMMARIZE_PROMPT.format(title=title[:200], source=source, content=content[:500])
-            prompt += "\n与えたタイトルと本文だけを根拠にしてください。未記載の性能・料金・開発元・導入手順・用途・効果を推測しないでください。情報がない項目は空配列または空文字にし、短い紹介文を詳しい製品評価に膨らませないでください。"
+        context = prompt_context(title, content)
+        material = json.dumps({"title": title, "source": source, "excerpt": content}, ensure_ascii=False)
+        prompt = context + (BASIC_PROMPT if basic else SUMMARIZE_PROMPT) + material
 
-        def accepted(response):
-            parsed = self._accepted_summary(response)
-            if basic and parsed and not _supported_basic_copy(parsed, title[:200] + " " + content[:500]):
-                return None
-            return parsed
-
-        text = self.provider.chat(prompt)
-        if not text:
-            logger.warning(f"[{self.provider.name}] no response for '{title[:60]}'")
-            return self._fallback_process(article, error=getattr(self.provider, "last_error", "") or "provider_unavailable")
-
-        parsed = accepted(text)
-        if parsed is None:
-            logger.warning(f"[{self.provider.name}] response failed JSON/Japanese validation for '{title[:60]}'; retrying once")
-            retry = "\n前の応答は必須条件を満たしていません。title_jaは製品名だけでなく日本語で内容を説明し、summaryも日本語で返してください。JSON以外は返さないでください。"
-            if basic:
-                retry += "数値やURLは省き、主語と動作を明確にしてください。"
+        # Share the existing one-retry allowance between syntax and content.
+        # Do not send rejected copy, historic archives or private inputs back.
+        previous, retry = [], ""
+        for attempt in (1, 2):
             text = self.provider.chat(prompt + retry)
             if not text:
-                logger.warning(f"[{self.provider.name}] no response for '{title[:60]}'")
-                return self._fallback_process(article, error=getattr(self.provider, "last_error", "") or "provider_unavailable")
-            parsed = accepted(text)
-        if parsed is None:
-            logger.warning(f"[{self.provider.name}] could not parse JSON for '{title[:60]}'")
-            return self._fallback_process(article, error="invalid_japanese")
+                error = getattr(self.provider, "last_error", "") or "provider_unavailable"
+                return {**self._fallback_process(article, error=error),
+                        "copy_check": check_record(title, content, attempt, issues=[error], corrections=previous)}
+            parsed = self._accepted_summary(text)
+            if parsed:
+                display_title = title if article.get("preserve_title") else parsed["title_ja"]
+                issues = check_copy(title, content, display_title, parsed["summary"])
+            else:
+                issues = ["invalid_japanese"]
+            if not issues:
+                break
+            if attempt == 2:
+                return {**self._fallback_process(article, error=issues[0]),
+                        "copy_check": check_record(title, content, attempt, issues=issues, corrections=previous)}
+            previous = issues
+            hint = ""
+            if "missing_name" in issues or "model_id" in issues:
+                names = protected_terms(title, content)[:8]
+                hint += ("英字の名前を翻訳しません。次の文字列をそのまま見出しに含めてください。"
+                         + json.dumps(names, ensure_ascii=False) + "。人物名が資料にないときは役職だけにしてください。")
+            if "qualifier" in issues:
+                hint += "日付を書き写すなら「早ければ」「予定」など開始時期の条件もそのまま残します。"
+            if "value_or_unit" in issues and re.search(r"\d[?？]\d", content):
+                hint += "期間の表記に欠損があります。年月日を一切書かず、記事が取り上げたテーマを紹介してください。"
+            if "sample_size" in issues or "lost_negation" in issues:
+                hint += "何が否定されているかを原文から確認し、回答人数や割合は省きます。"
+            if "license_restriction" in issues:
+                hint += "利用できる地域と商用利用に関する条件を省略しないでください。"
+            if "unqualified_performance" in issues or "measurement_context" in issues:
+                hint += "性能の優劣には触れず、発表された内容だけを書いてください。"
+            if "roundup_as_announcement" in issues:
+                hint += "複数の話題を扱う記事です。媒体名を主語にし、見出しも記事のまとめだと分かるようにします。"
+            if "invalid_japanese" in issues:
+                hint += "原題をそのまま返さず、title_jaとsummaryを必ず日本語にしてください。"
+            retry = ("\n再作成してください。title_jaには主体名と動作を入れ、summaryは短い日本語の1文に絞ります。"
+                     "数量、料金、日付、比較と推測を省き、固有名詞と型番は残してください。"
+                     "否定、予定、発言者も残してください。" + hint + "JSONのみ。検出項目 " + ", ".join(issues))
+        parsed, omitted = sanitize_extras(parsed, title + " " + content)
+        kind = source_kind(title + " " + content, parsed["title_ja"] + " " + parsed["summary"])
+        score = parsed.get("score")
         return apply_financial_integrity({
-            "title": parsed.get("title_ja", title),
+            "title": parsed["title_ja"].strip(),
             "processing_status": "llm",
+            "copy_check": check_record(title, content, attempt, corrections=previous, omitted=omitted),
+            "kind": kind,
             "published_at": article.get("published_at") or article.get("date") or "",
             "title_en": title,
-            "tldr": parsed.get("tldr", "")[:80],
-            "summary": parsed.get("summary", ""),
+            "tldr": parsed["tldr"],
+            "summary": parsed["summary"].strip(),
             "points": parsed.get("points", []),
-            "score": max(20, min(100, int(parsed.get("score", 50)))),
-            "category": parsed.get("category", "AI Technology"),
+            "score": max(20, min(100, score)) if type(score) is int else 50,
+            "category": parsed.get("category") if parsed.get("category") in (
+                "AI Model", "Business", "Research", "Product", "Hardware") else "AI Technology",
             "url": article.get("links", {}).get("official", ""),
             "source": source,
             "hn_score": article.get("hn_score"),
@@ -493,12 +501,18 @@ class LLMProcessor:
                 "competitors": parsed.get("competitors", []),
                 "impact_ja": parsed.get("impact_ja", ""),
                 "actionable": parsed.get("actionable", ""),
-                "evidence_label": parsed.get("evidence_label", ""),
+                "evidence_label": "Claim" if kind == "当事者の主張" else "",
             },
         })
 
     def _accepted_summary(self, text: str) -> Optional[Dict]:
         parsed = self._extract_json(text)
+        # Some models mirror the source's title key, or suffix both fields
+        # with _ja. Aliases do not relax the Japanese or source checks.
+        if isinstance(parsed, dict):
+            for field, alias in (("title_ja", "title"), ("summary", "summary_ja")):
+                if field not in parsed and isinstance(parsed.get(alias), str):
+                    parsed[field] = parsed[alias]
         if (isinstance(parsed, dict) and isinstance(parsed.get("title_ja"), str)
                 and parsed["title_ja"].strip() and is_japanese(parsed["title_ja"])
                 and is_japanese_summary(parsed.get("summary"))):

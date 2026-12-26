@@ -34,7 +34,7 @@ def parse_date_from_filename(filename):
 
 def _is_claim_evidence_metadata_line(line):
     """Keep the optional dayfile transport record out of legacy article text."""
-    return line.strip().startswith("🔎 Claim Evidence:")
+    return line.strip().startswith(("🔎 Claim Evidence:", "🧭 Editorial:"))
 
 
 def _trim_unmatched_url_parentheses(url):
@@ -58,7 +58,8 @@ def _trim_unmatched_url_parentheses(url):
 
 def extract_news_content(text):
     """テキストからニュース内容を抽出（改良版）"""
-    lines = [line for line in text.strip().split('\n') if not _is_claim_evidence_metadata_line(line)]
+    lines = [re.sub(r'^([ \t]*)📝 要約: ?', r'\1', line)
+             for line in text.strip().split('\n') if not _is_claim_evidence_metadata_line(line)]
     text = "\n".join(lines)
     if not lines:
         return None

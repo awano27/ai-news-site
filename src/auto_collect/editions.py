@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.build_search_index import canonical_url, valid_publication_date
+from .claim_evidence import article_fingerprint
 from .publication_priority import should_publish
 from .quality import article_errors
 
@@ -111,6 +112,11 @@ def inherited_headlines(data: dict | None, today: date) -> list[dict]:
         if (not isinstance(item, dict) or item.get("type") != "news" or item.get("processing_status") != "llm"
                 or article_errors(item) or not _source_time(item, today)):
             raise ValueError("Invalid inherited headline")
+        # Check the original basic edition before any new reviewed corrections
+        # or re-ranking can rebind a stale check to a different summary.
+        if "editorial" in item and (not isinstance(item["editorial"], dict)
+                                    or item["editorial"].get("copy_hash") != article_fingerprint(item)):
+            raise ValueError("Invalid inherited headline: copy changed after review")
         headlines.append({**item, "category": item.get("category_raw") or item["category"],
                           "summary_model": quality["model"]})
     return headlines

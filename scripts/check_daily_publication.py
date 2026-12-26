@@ -23,9 +23,14 @@ if str(ROOT) not in sys.path:
 
 from scripts.build_search_index import canonical_url as external_url, normalize_daily_payload, _daily_rows
 from src.auto_collect.editions import BASIC_MODEL, inherited_headlines
+from src.auto_collect.editorial import can_feature
+from src.auto_collect.claim_evidence import article_fingerprint
+from src.auto_collect.dedup import canonical_url as story_url
+from src.auto_collect.html_report_renderer import _teaser
 from src.auto_collect.model_facts import report_metrics
 from src.auto_collect.publication_status import EDITION_LABELS
-from src.auto_collect.quality import is_japanese_summary, is_japanese, narrative_title, public_quality, verified_processing
+from src.auto_collect.quality import (is_japanese_summary, is_japanese, narrative_title, public_quality,
+                                      valid_article_url, verified_processing)
 
 
 class PublicationError(ValueError):
@@ -53,7 +58,7 @@ class Page(HTMLParser):
                   or tag in {'script', 'style', 'template'}
                   or 'hidden' in attrs or attrs.get('aria-hidden') == 'true'
                   or bool(re.search(r'display\s*:\s*none', attrs.get('style', ''), re.I)))
-        node = {'tag': tag, 'id': attrs.get('id'), 'classes': set(attrs.get('class', '').split()),
+        node = {'tag': tag, 'id': attrs.get('id'), 'attrs': attrs, 'classes': set(attrs.get('class', '').split()),
                 'hidden': hidden, 'text': '', 'links': set(), 'descendants': []}
         self.nodes.append(node)
         for ancestor in self.stack:
@@ -90,6 +95,155 @@ def plain(value):
     return ' '.join(str(value or '').split())
 
 
+def visible(nodes, *, tag=None, css=None, element=None):
+    return [node for node in nodes if not node['hidden']
+            and (not tag or node['tag'] == tag) and (not css or css in node['classes'])
+            and (not element or node['id'] == element)]
+
+
+def texts(node, **selector):
+    return [plain(child['text']) for child in visible(node['descendants'], **selector)]
+
+
+def editorial_leads(headlines):
+    return [(index, item) for index, item in enumerate(headlines, 1)
+            if item.get('editorial') and can_feature(item)][:3]
+
+
+def validate_report_stories(page, sections):
+    """The teaser shown before opening a row is separate from the full summary."""
+    for section in ('headlines', 'funding'):
+        rows = [item for item in sections[section] if item.get('editorial')]
+        if not rows:
+            continue
+        containers = visible(page.nodes, element=section)
+        require(len(containers) == 1, f'report {section} section missing or duplicated')
+        rendered = [n for n in visible(containers[0]['descendants'], css='row') if 'data-story-id' in n['attrs']]
+        require(len(rendered) == len(rows), f'report {section} story count mismatch')
+        for node, item in zip(rendered, rows):
+            e = item['editorial']
+            require(e.get('story_id') and node['attrs']['data-story-id'] == e['story_id']
+                    and node['attrs'].get('data-story-status') == e['status']
+                    and node['attrs'].get('data-editorial-eligible') == str(can_feature(item)).lower()
+                    and texts(node, css='row-title') == [plain(item['title'])],
+                    'report story identity, order or eligibility mismatch')
+            require(texts(node, css='row-tldr') == [plain(_teaser(item))], 'report row-tldr mismatch')
+            require(texts(node, css='row-score') == [str(item['score'])], 'report row score mismatch')
+            sources = visible(node['descendants'], css='d-url')
+            require(texts(node, css='row-src') == [plain(item['source'])]
+                    and texts(node, css='d-url') == [f"出典 {plain(item['source'])} ↗"]
+                    and len(sources) == 1 and sources[0]['links'] == {canonical_url(item['url'])},
+                    'report story source mismatch')
+
+    leads = editorial_leads(sections['headlines'])
+    cards = visible(page.nodes, css='top3-card')
+    require(len(cards) == len(leads), 'report top3 count mismatch')
+    for rank, (card, (index, lead)) in enumerate(zip(cards, leads), 1):
+        target = f'sig-{index:02d}'
+        rows = visible(page.nodes, element=target, css='row')
+        footer = visible(card['descendants'], css='top3-foot')
+        require(card['tag'] == 'a' and card['attrs'].get('href') == '#' + target
+                and len(rows) == 1 and rows[0]['attrs'].get('data-story-id') == lead['editorial']['story_id']
+                and texts(card, css='top3-rank') == [f'{rank:02d}']
+                and texts(card, css='top3-title') == [plain(lead['title'])]
+                and texts(card, css='top3-tldr') == [plain(_teaser(lead))]
+                and texts(card, css='top3-score') == [str(lead.get('score', 0))]
+                and len(footer) == 1 and texts(footer[0], tag='span')[-1:] == [plain(lead['source'])],
+                'report top3 content, order or source mismatch')
+
+
+def useful_copy(value):
+    # Keep the publication check aligned with usefulCopy in build-homepage-latest.js.
+    return re.sub(r'(^|[。！？])\s*(?:影響対象は未確認です|今後の動向に注目が必要です|今後の動向に注目しましょう|日本語要約は未作成です)(?:[。！]|$)',
+                  r'\1', plain(value)).strip()
+
+
+def validate_lead(card, item):
+    e = item['editorial']
+    parts = ('summary', 'tldr')
+    changes = (useful_copy(item.get(key)) for key in parts)
+    change = next((text for text in changes if re.search('[ぁ-んァ-ヶ一-龯]', text)), '')
+    status = {'new': '新規掲載', 'followup': '続報'}.get(e['status'], '')
+    badge = ' · '.join(filter(None, (status, useful_copy(e.get('kind')))))
+    require(not card['hidden'] and texts(card, tag='h3') == [plain(item['title'])]
+            and texts(card, css='story-kind') == ([badge] if badge else []),
+            'homepage rendered headline or story status mismatch')
+    fields = {}
+    for key, value in [('何が変わったか', change), ('前回からの変更', e.get('delta') if e['status'] == 'followup' else ''),
+                       ('誰に関係するか', e.get('audience')), ('利用条件・注意点', e.get('conditions')),
+                       ('編集部の確認ポイント', e.get('check'))]:
+        value = useful_copy(value)
+        if value and value not in fields.values():
+            fields[key] = value
+    paragraphs = visible(card['descendants'], tag='p')
+    require(change and len(paragraphs) == len(fields) and all(
+        texts(p, tag='strong') == [key] and plain(p['text']) == key + value
+        for p, (key, value) in zip(paragraphs, fields.items())),
+        'homepage lead explanation, conditions or editorial guidance mismatch')
+
+    sources = {}
+    for row in [item, *(e.get('related_sources') or [])]:
+        url = row.get('url')
+        if valid_article_url(url):
+            sources.setdefault(story_url(url), (url, plain(row.get('source'))))
+    links = [(node['attrs'].get('href'), plain(node['text']))
+             for node in visible(card['descendants'], tag='a')
+             if re.match(r'https?://', node['attrs'].get('href') or '', re.I)]
+    require(links == [(url, f'{"関連出典" if n else "出典"} · {source} ↗')
+                      for n, (url, source) in enumerate(sources.values())],
+            'homepage rendered headline source or related coverage mismatch')
+
+
+# The homepage groups approved items by topic, then fills spare slots with trends.
+# Verify the projection independently of the fetched JSON, including omitted rows.
+HOME_BUCKETS = {'Product': 'tools', 'Research': 'research', 'Business': 'business',
+                'Industry': 'business', 'Company': 'company', 'Policy': 'company', 'Analysis': 'posts'}
+HOME_SOURCES = {'hn': 'Hacker News', 'arxiv': 'arXiv', 'github': 'GitHub', 'rss': 'RSS', 'jp': '国内ニュース'}
+
+
+def validate_latest_news(news, sections, expected_date):
+    expected = {}
+    for section, items in sections.items():
+        trend = section in ('github', 'models')
+        for index, item in enumerate(items):
+            if not trend and not (item.get('editorial') and can_feature(item)):
+                continue
+            bucket = {'funding': 'business', 'github': 'tools', 'models': 'research'}.get(
+                section, HOME_BUCKETS.get(item.get('category'), 'tech'))
+            rows = expected.setdefault(bucket, [])
+            if len(rows) == 6:
+                continue
+            source = item.get('source') or ''
+            label = HOME_SOURCES.get(source.lower(), source)
+            if trend:
+                blurb = item.get('tldr') or item.get('summary') or next(iter(item.get('metrics') or []), '')
+            else:
+                blurb = item.get('summary') or item.get('tldr')
+            article = dict(title=item['title'], blurb=plain(blurb), category=bucket, date=expected_date,
+                           source={'url': item['url'], 'name': label})
+            if trend:
+                article['feed_kind'] = 'trend'
+            else:
+                article.update(editorial=item['editorial'],
+                               report_order=index if section == 'headlines' else len(sections['headlines']))
+            rows.append(article)
+    actual = news.get('sections')
+    require(isinstance(actual, dict) and actual.keys() == expected.keys(),
+            'news/latest.json section coverage mismatch')
+    for bucket, rows in expected.items():
+        group = actual[bucket]
+        require(isinstance(group, list) and len(rows) == len(group),
+                f'news/latest.json {bucket} item count mismatch')
+        for row, item in zip(rows, group):
+            require(isinstance(item, dict)
+                    and all(item.get(key) == row.get(key) for key in (
+                        'title', 'blurb', 'source', 'date', 'category', 'editorial', 'report_order', 'feed_kind'))
+                    and 'url' not in item and not (item.get('copy_check') or {}).get('issues')
+                    and item.get('processing_status') not in ('fallback', 'unverified')
+                    and item.get('integrity_status') != 'pending_fact_check',
+                    f'news/latest.json {bucket} content, source, eligibility or order mismatch')
+
+
 def validate_rendered(page, items, daily, section='headlines'):
     container = 'card' if daily else {'github': 'gh', 'models': 'mdl'}.get(section, 'row')
     title_class = 'card-title' if daily else ('gh-name' if section in {'github', 'models'} else 'row-title')
@@ -99,12 +253,15 @@ def validate_rendered(page, items, daily, section='headlines'):
         expected_title = plain(item.get('title'))
         expected_summary = plain(item.get('summary') or item.get('tldr'))
         summary_limit = 600 if daily and item.get('type') == 'x' else 240
-        if daily and len(expected_summary) > summary_limit:
-            expected_summary = expected_summary[:summary_limit - 1] + '…'
+        allowed_summaries = {expected_summary}
+        if daily and not item.get('editorial') and len(expected_summary) > summary_limit:
+            # Pre-editorial snapshots used a hard cut. Never accept this for new copy.
+            allowed_summaries.add(expected_summary[:summary_limit - 1] + '…')
         summary_class = 'card-body' if daily else {'github': 'gh-desc', 'models': 'mdl-summary'}.get(section, 'd-summary' if item.get('summary') else 'row-tldr')
         def has_field(node, class_name, expected):
             return any(class_name in child['classes'] and not child['hidden'] and plain(child['text']) == expected for child in node['descendants'])
-        require(any(has_field(node, title_class, expected_title) and has_field(node, summary_class, expected_summary) for node in candidates),
+        require(any(has_field(node, title_class, expected_title)
+                    and any(has_field(node, summary_class, value) for value in allowed_summaries) for node in candidates),
                 f"{'daily' if daily else 'report'} HTML rendered title/summary differs from the source-linked JSON item")
 
 
@@ -307,11 +464,14 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
     sections = report_sections(report)
     api_sections = report_sections(api)
     headlines = sections['headlines']
+    curated = any('editorial' in row for row in headlines)
     report_items = [item for rows in sections.values() for item in rows]
     require(bool(headlines), 'report headlines are empty')
     require(report.get('total') == len(report_items), 'report total does not match all section counts')
     for name in sections:
         require(signature(sections[name]) == signature(api_sections[name]), f'report API {name} differ from report')
+        if curated:
+            require(sections[name] == api_sections[name], f'report API {name} order or content mismatch')
     require(report.get('total') == api.get('total'), 'report API total differs from report')
     if edition:
         # Every deployment of a named edition must pass the full Japanese
@@ -338,6 +498,17 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
                 require(bool(url), f'report {section} has an unsafe or invalid URL')
                 require(url in daily_rows and url in search_rows, f'report {section} item absent from daily news or current-date search')
                 original = daily_rows[url]
+                if item.get("editorial") or original.get("editorial"):
+                    e = item.get("editorial") or {}
+                    require(e.get("copy_hash") == article_fingerprint(item) and e.get('score') == item.get('score')
+                            and all(item.get(k) == original.get(k) for k in (
+                                "title", "summary", "tldr", "source", "score", "copy_check", "editorial", "correction_note")),
+                            "report editorial copy or provenance differs from daily news")
+                    require(not e.get("eligible") or can_feature(item), "invalid featured item")
+                    require(e.get("status") != "followup" or bool(e.get("delta")), "missing followup change")
+                    require(any(all(mirror.get(k) == item.get(k) for k in (
+                                "url", "title", "summary", "tldr", "editorial", "copy_check", "correction_note"))
+                                for mirror in api_sections[section]), "API editorial copy or provenance mismatch")
                 if original.get('processing_status') == 'source_metrics':
                     require(section == 'models' and all(item.get(k) == original.get(k)
                             for k in ('title', 'url', 'source', 'summary')),
@@ -379,13 +550,17 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
             else:
                 for name, rows in sections.items():
                     validate_rendered(page, rows, False, name)
+                if curated:
+                    validate_report_stories(page, sections)
     home_text = source.text('index.html')
     homepage = Page(home_text)
     verify_label(homepage, 'dailyReportEdition', edition, 'homepage')
-    if edition:
+    if edition or curated:
         news = source.json('news/latest.json')
-        require(news.get('news_date') == expected_date and news.get('dailyReportEdition') == edition,
+        require(isinstance(news, dict) and news.get('news_date') == expected_date and news.get('dailyReportEdition') == edition,
                 'homepage news/latest.json date or edition mismatch')
+        if curated:
+            validate_latest_news(news, sections, expected_date)
     if require_archive:
         buttons = [node for node in homepage.nodes if node['id'] == 'dailyReportLink'
                    and node['tag'] == 'a' and not node['hidden']]
@@ -402,10 +577,21 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
             require(all(item.get(key) == original.get(key) for key in CONTENT_FIELDS + ('editorial_review', 'processing_status')), 'report editorial source/copy mismatch')
     require(homepage.elements.get('dailyReportDate', '').strip() == expected_date, 'homepage dailyReportDate mismatch')
     require(homepage.elements.get('dailyNewsDate', '').strip() == expected_date, 'homepage dailyNewsDate mismatch')
-    first = headlines[0]
-    require(first.get('title', '') in homepage.elements.get('dailyHeadlines', '') or canonical_url(first.get('url')) in homepage.links, 'homepage does not contain the top report headline or link')
-    if require_quality:
-        require(plain(first.get('title')) in plain(homepage.elements.get('dailyHeadlines', '')), 'homepage rendered top headline text mismatch')
+    if curated:
+        blocks = [node for node in homepage.nodes if node["id"] == "dailyHeadlines"]
+        require(len(blocks) == 1, "homepage dailyHeadlines missing or duplicated")
+        cards = [node for node in blocks[0]["descendants"] if node["tag"] == "li"]
+        expected_leads = editorial_leads(headlines)
+        require(len(cards) == len(expected_leads), "homepage lead count differs from eligible stories")
+        for card, (_, lead) in zip(cards, expected_leads):
+            require(plain(lead["title"]) in plain(card["text"]) and canonical_url(lead["url"]) in card["links"],
+                    "homepage rendered headline or source differs from eligible story")
+            validate_lead(card, lead)
+    else:
+        first = headlines[0]
+        require(first.get('title', '') in homepage.elements.get('dailyHeadlines', '') or canonical_url(first.get('url')) in homepage.links, 'homepage does not contain the top report headline or link')
+        if require_quality:
+            require(plain(first.get('title')) in plain(homepage.elements.get('dailyHeadlines', '')), 'homepage rendered top headline text mismatch')
     if expected:
         expected_report = expected.json('presentations/auto_daily_report.json')
         require(daily.get('date') == expected_daily.get('date') and signature(items) == signature(expected_daily.get('items', [])), 'deployed daily content differs from expected repository data')
@@ -413,6 +599,8 @@ def verify(source, expected_date, require_quality=False, expected=None, check_ur
         require(report.get('date') == expected_report.get('date') and report.get('total') == expected_report.get('total'), 'deployed report count/date differs from expected repository data')
         for name in sections:
             require(signature(sections[name]) == signature(expected_sections[name]), f'deployed report {name} differs from expected repository data')
+            if curated:
+                require(sections[name] == expected_sections[name], f'deployed report {name} order differs from repository')
         if require_quality:
             require(daily.get('quality') == expected_daily.get('quality'), 'deployed quality differs from expected repository data')
     if check_urls:
