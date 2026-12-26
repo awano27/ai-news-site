@@ -400,8 +400,18 @@ def main():
         if not dn_path:
             raise RuntimeError("Daily News not generated")
         timing("render")
+        subprocess.run([sys.executable, "scripts/sync_daily_search.py", "--root", str(PROJECT_ROOT)],
+                       cwd=str(PROJECT_ROOT), check=True, timeout=120)
+        timing("sync_daily_search")
+        # Notes on earlier editions are supplementary. A bad record keeps the
+        # pages as they were and must not hold back today's news.
+        try:
+            subprocess.run([sys.executable, "scripts/annotate_news.py", "--root", str(PROJECT_ROOT)],
+                           cwd=str(PROJECT_ROOT), check=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as error:
+            logger.warning(f"[Main] News notes were not updated (continuing): {error}")
+        timing("annotate_news")
         for command in (
-            [sys.executable, "scripts/sync_daily_search.py", "--root", str(PROJECT_ROOT)],
             ["node", "scripts/build-homepage-latest.js"],
             [sys.executable, "scripts/check_daily_publication.py", "--root", str(PROJECT_ROOT),
              "--date", today.isoformat(), "--require-quality", "--require-archive"],

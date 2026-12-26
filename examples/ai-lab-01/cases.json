@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "contract": "入力の先頭にある1文を、途中で切らずに返す。文末記号が見つからなければ全文を返す。合否は両端の空白と末尾の文末記号（。！？.!?）を除いて比べる。",
+  "groups": {
+    "fix": "直す対象。旧処理が文の途中で切る入力",
+    "keep": "壊してはいけない挙動。旧処理でも正しく区切れる入力",
+    "limit": "限界の記録。現行処理が望ましい結果を返せない入力。必須の合否には数えない"
+  },
+  "cases": [
+    {
+      "id": "model-version-in-quote",
+      "group": "fix",
+      "topic": "型番の小数点とかぎ括弧",
+      "origin": "2026-12-19の日報データに保存されていた要約の全文",
+      "input": "Microsoft Copilotに「GPT-6.3 Astra」が追加され、Word、Excel、PowerPointのCopilotとAIエージェント「Copilot Cowork」、AIエージェント作成ツール「Copilot Studio」で利用可能に。",
+      "expected": "Microsoft Copilotに「GPT-6.3 Astra」が追加され、Word、Excel、PowerPointのCopilotとAIエージェント「Copilot Cowork」、AIエージェント作成ツール「Copilot Studio」で利用可能に。"
+    },
+    {
+      "id": "decimal-price",
+      "group": "fix",
+      "topic": "小数の金額",
+      "origin": "架空の例",
+      "input": "テスト用の単価は1件0.12ドルです。上限は月30ドルです。",
+      "expected": "テスト用の単価は1件0.12ドルです。"
+    },
+    {
+      "id": "dotted-tool-name",
+      "group": "fix",
+      "topic": "名前に含まれるピリオド",
+      "origin": "架空の例",
+      "input": "検証用の画面はNode.jsで動かしました。次は表示を確認します。",
+      "expected": "検証用の画面はNode.jsで動かしました。"
+    },
+    {
+      "id": "english-decimal",
+      "group": "fix",
+      "topic": "英文の小数と、その後の文末",
+      "origin": "架空の例",
+      "input": "The test budget is $1.7 million. The next review is in May.",
+      "expected": "The test budget is $1.7 million."
+    },
+    {
+      "id": "initials",
+      "group": "fix",
+      "topic": "1文字ずつの略語",
+      "origin": "架空の例",
+      "input": "The U.S. team tested three models. Results vary by task.",
+      "expected": "The U.S. team tested three models."
+    },
+    {
+      "id": "sentence-inside-quote",
+      "group": "fix",
+      "topic": "かぎ括弧の中にある文末",
+      "origin": "架空の例",
+      "input": "担当者は「まず試します。来月に判断します」と話しました。次の議題は費用です。",
+      "expected": "担当者は「まず試します。来月に判断します」と話しました。"
+    },
+    {
+      "id": "over-90-characters",
+      "group": "fix",
+      "topic": "90文字を超える1文",
+      "origin": "架空の例",
+      "input": "この例文は、一覧に表示する短い説明が九十文字を超えたときに、文の途中で切り捨てられず、条件や対象範囲を示す後半の語句まで残るかどうかを確かめるために、句点までの長さをわざと伸ばして作ったテスト用の一文です。次の文は表示しません。",
+      "expected": "この例文は、一覧に表示する短い説明が九十文字を超えたときに、文の途中で切り捨てられず、条件や対象範囲を示す後半の語句まで残るかどうかを確かめるために、句点までの長さをわざと伸ばして作ったテスト用の一文です。"
+    },
+    {
+      "id": "japanese-period",
+      "group": "keep",
+      "topic": "句点で終わる通常の文",
+      "origin": "架空の例",
+      "input": "対象は社内の開発者です。来月から試します。",
+      "expected": "対象は社内の開発者です。"
+    },
+    {
+      "id": "exclamation",
+      "group": "keep",
+      "topic": "感嘆符で終わる文",
+      "origin": "架空の例",
+      "input": "試作版を公開しました！詳しい手順は明日案内します。",
+      "expected": "試作版を公開しました！"
+    },
+    {
+      "id": "question",
+      "group": "keep",
+      "topic": "疑問符で終わる文",
+      "origin": "架空の例",
+      "input": "何が変わるのでしょうか？変更点は二つあります。",
+      "expected": "何が変わるのでしょうか？"
+    },
+    {
+      "id": "english-two-sentences",
+      "group": "keep",
+      "topic": "文末のピリオドの後に別の英文が続く",
+      "origin": "架空の例",
+      "input": "The first test passed. The next run starts tomorrow.",
+      "expected": "The first test passed."
+    },
+    {
+      "id": "english-then-japanese",
+      "group": "keep",
+      "topic": "英文の後に日本語の文が続く",
+      "origin": "架空の例",
+      "input": "The release notes are ready. 日本語版は来週公開します。",
+      "expected": "The release notes are ready."
+    },
+    {
+      "id": "closing-parenthesis",
+      "group": "keep",
+      "topic": "丸括弧で閉じてから終わる文",
+      "origin": "架空の例",
+      "input": "試作版を公開しました（社内のみ）。外部公開は未定です。",
+      "expected": "試作版を公開しました（社内のみ）。"
+    },
+    {
+      "id": "no-terminator",
+      "group": "keep",
+      "topic": "文末記号がない短文",
+      "origin": "架空の例",
+      "input": "主要3モデルの比較表を公開",
+      "expected": "主要3モデルの比較表を公開"
+    },
+    {
+      "id": "quoted-question",
+      "group": "limit",
+      "topic": "閉じ括弧の直前にある疑問符",
+      "origin": "架空の例",
+      "input": "面接で「弱点は？」と聞かれたときの答え方を紹介します。次は逆質問です。",
+      "expected": "面接で「弱点は？」と聞かれたときの答え方を紹介します。"
+    },
+    {
+      "id": "brand-exclamation",
+      "group": "limit",
+      "topic": "名前に含まれる感嘆符",
+      "origin": "架空の例",
+      "input": "架空の検索サービスHello! Searchを試しました。次は速度を測ります。",
+      "expected": "架空の検索サービスHello! Searchを試しました。"
+    },
+    {
+      "id": "title-abbreviation",
+      "group": "limit",
+      "topic": "2文字以上の略語",
+      "origin": "架空の例",
+      "input": "Example Inc. published a test report. It has 12 pages.",
+      "expected": "Example Inc. published a test report."
+    },
+    {
+      "id": "numbered-list",
+      "group": "limit",
+      "topic": "番号付きの手順",
+      "origin": "架空の例",
+      "input": "1. 入力を確認します。2. 結果を記録します。",
+      "expected": "1. 入力を確認します。"
+    },
+    {
+      "id": "single-letter-ending",
+      "group": "limit",
+      "topic": "1文字の英単語で終わる文",
+      "origin": "架空の例",
+      "input": "We picked plan B. The cost did not change.",
+      "expected": "We picked plan B."
+    }
+  ]
+}

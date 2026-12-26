@@ -251,7 +251,7 @@ def test_main_publishes_after_excluding_one_failed_article(monkeypatch, tmp_path
     timings = [record.getMessage() for record in caplog.records if record.getMessage().startswith("[Timing]")]
     assert [line.split()[1] for line in timings] == [
         "collection", "provider", "news", "github", "models", "funding", "bookmarks", "quality", "render",
-        "sync_daily_search", "build-homepage-latest", "check_daily_publication",
+        "sync_daily_search", "annotate_news", "build-homepage-latest", "check_daily_publication",
     ]
     assert all("seconds=" in line and "total_seconds=" in line for line in timings)
     assert "inputs=1" in timings[3] and "requests=0" in timings[3]
@@ -549,3 +549,24 @@ def test_main_keeps_x_bookmarks_outside_the_news_date_window(monkeypatch, tmp_pa
     assert "https://example.com/benchmark" not in {row["url"] for row in captured["articles"]}
     assert any("news items" in record.message and "X posts" in record.message for record in caplog.records)
     assert not any(record.levelno >= logging.WARNING and "X posts" in record.message for record in caplog.records)
+
+
+def test_failed_news_notes_do_not_hold_back_the_edition(monkeypatch, tmp_path):
+    install_deterministic_pipeline(monkeypatch, tmp_path, headlines=[
+        headline("OpenAI ships a voice model", "https://example.com/voice", "Official"),
+        headline("Google changes image pricing", "https://example.com/pricing", "Other"),
+        headline("MIT revises an evaluation benchmark", "https://example.com/benchmark", "Official"),
+    ], github=[])
+    monkeypatch.setattr(auto_collect_main, "make_provider", lambda _name: ScriptedProvider())
+    monkeypatch.setattr(auto_collect_main, "generate_html_report", lambda _path: tmp_path / "report.html")
+    monkeypatch.setattr(auto_collect_main, "generate_daily_news", lambda *_args, **_kwargs: tmp_path / "daily.html")
+    ran = []
+
+    def run(command, **_kwargs):
+        ran.append(command[1])
+        if "annotate_news" in command[1]:
+            raise auto_collect_main.subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(auto_collect_main.subprocess, "run", run)
+    auto_collect_main.main()
+    assert ran[-2:] == ["scripts/build-homepage-latest.js", "scripts/check_daily_publication.py"]

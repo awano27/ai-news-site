@@ -19,6 +19,7 @@ BASIS_LABELS = {
     "official_spec": "公式仕様・公式発表",
     "vendor_claim": "ベンダー公称値",
     "independent_measurement": "第三者の測定",
+    "research_estimate": "研究上の推計",
     "reporting": "報道",
     "operator_measurement": "運営者による実測",
     "editorial": "編集者の見解・推奨",
