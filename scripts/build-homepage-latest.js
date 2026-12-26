@@ -203,6 +203,18 @@ function readJson(filePath, fallback = null) {
   }
 }
 
+// Notes, digests and deadlines are supplementary. A broken file must not stop
+// the day's headlines, so its own link falls back instead.
+function supplementary(render, fallback = '') {
+  try {
+    return render();
+  } catch (error) {
+    console.warn('[build-homepage-latest] skipped: ' + error.message);
+    return fallback;
+  }
+}
+const publicJson = (...segments) => readJson(path.join(ROOT, ...segments), {});
+
 // Explicit editorial copy is reusable by report and homepage regeneration.
 // Unknown URLs remain untouched; this is not an automatic translation service.
 function normalizedArticleUrl(value) {
@@ -786,7 +798,7 @@ const GUIDE_TOPICS = [
   [/PC(?:の|上の)?操作|画面(?:上)?を操作|computer use|デスクトップ操作|エージェントの制御/i, 'hubs/ai-model-comparison-2026.html#agent', '自動操作を止める条件'],
   [/コーディング|プルリクエスト|コード(?:の)?(?:自動)?(?:生成|修正|レビュー|変更)|ソフトウェア開発|git worktree/i, 'ai-coding-workflow-guide.html#review', 'コード変更のレビュー手順'],
   [/会議メモ|議事録/, 'ai-meeting-notes-guide.html#template', '議事録のテンプレート'],
-  [/API.{0,10}(?:料金|利用料|コスト)|トークン(?:単価|当たり|あたり)|従量課金/i, 'hubs/ai-model-comparison-2026.html#pricing', '同じ条件での料金試算'],
+  [/API.{0,10}(?:料金|利用料|コスト)|トークン(?:単価|当たり|あたり)|従量課金/i, 'hubs/ai-model-comparison-2026.html#calculator', '自分の利用量での料金計算'],
   [/Google Workspace|Microsoft 365 Copilot|法人(?:プラン|契約)|組織アカウント/i, 'ai_governance_guide.html#policy', '個人向けと法人向けの違い'],
   [/モデルの使い分け|モデル選定|評価指標|モデル.{0,10}重み|重みを.{0,14}公開|問い合わせの振り分け/, 'hubs/ai-model-comparison-2026.html#summary', 'モデル選定での完了条件'],
   [/エージェント.{0,8}(?:設計|構築|運用|評価)|ツール呼び出し|Open Knowledge Format|参照する知識/i, 'ai-agent-context-engineering-guide.html', 'エージェントの設計と評価'],
@@ -835,6 +847,31 @@ function usefulCopy(value) {
   return value.replace(/\s+/g, ' ').trim().replace(/(^|[。！？])\s*(?:影響対象は未確認です|今後の動向に注目が必要です|今後の動向に注目しましょう|日本語要約は未作成です)(?:[。！]|$)/g, '$1').trim();
 }
 
+// A short reading of the figure. The archived edition holds the full record.
+function numberReading(item, date) {
+  const { readings = [] } = publicJson('public-pages', 'news', 'story_threads.json');
+  const key = normalizedArticleUrl(item.url);
+  const record = key && readings.find(row => row.date === date && normalizedArticleUrl(row.url) === key);
+  const href = record && localHref(record.href);
+  if (!href) return '';
+  const rows = [['発表者', record.publisher], ['分かったこと', record.shows], ['この数字では判断できないこと', record.limits]]
+    .map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
+  return `<details class="number-reading"><summary>数字の読み方　${escapeHtml(record.question)}</summary><dl>${rows}</dl>` +
+    `<a href="${href}">測定条件と、どの資料で確かめたかを見る →</a></details>`;
+}
+
+function previousStory(item, date) {
+  const { threads = [] } = publicJson('public-pages', 'news', 'story_threads.json');
+  const key = normalizedArticleUrl(item.url);
+  for (const thread of threads) {
+    const at = thread.entries.findIndex(entry => entry.date === date && normalizedArticleUrl(entry.url) === key);
+    if (at < 1) continue;
+    const previous = thread.entries[at - 1];
+    return `<a href="${escapeHtml(previous.href.replace(/^\//, ''))}">前回の記事 · ${escapeHtml(previous.title)} →</a>`;
+  }
+  return '';
+}
+
 function headlineCard(item, change, issues, date) {
   const e = item.editorial || {};
   const fields = [
@@ -872,7 +909,70 @@ function headlineCard(item, change, issues, date) {
     const publisher = usefulCopy(row.source) || new URL(url).hostname;
     return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${i ? '関連出典' : '出典'} · ${escapeHtml(publisher)} ↗</a>`;
   }).join('');
-  return `<li>${badge ? '<span class="story-kind">' + escapeHtml(badge) + '</span>' : ''}<h3>${escapeHtml(item.title)}</h3>${body}<div class="story-links">${sourceLinks}${relatedReading(item, issues, date)}</div></li>`;
+  return `<li>${badge ? '<span class="story-kind">' + escapeHtml(badge) + '</span>' : ''}<h3>${escapeHtml(item.title)}</h3>${body}${supplementary(() => numberReading(item, date))}<div class="story-links">${sourceLinks}${supplementary(() => previousStory(item, date))}${relatedReading(item, issues, date)}</div></li>`;
+}
+
+const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '');
+const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+const shortDate = value => `${Number(value.slice(5, 7))}月${Number(value.slice(8, 10))}日`;
+
+// Return a site-relative link only when the page, and its anchor, exist.
+function localHref(href) {
+  const [file, anchor] = String(href || '').replace(/^\//, '').split('#');
+  const target = path.join(ROOT, file);
+  if (!file || /^[a-z]+:/i.test(file) || !target.startsWith(ROOT + path.sep) || !fs.existsSync(target)) return '';
+  if (anchor && !fs.readFileSync(target, 'utf8').includes(`id="${anchor}"`)) return '';
+  return file + (anchor ? '#' + anchor : '');
+}
+
+// The newest period that has ended. An unfinished period is never offered.
+function latestDigest(kind) {
+  const { digests = [] } = publicJson('presentations', 'digests', 'index.json');
+  return digests
+    .filter(row => row.kind === kind && row.status === 'final' && isDate(row.period_end) &&
+      row.period_end < todayJstIso() && localHref(row.url))
+    .sort((a, b) => b.period_end.localeCompare(a.period_end))[0];
+}
+
+// At most three links to what changed since the headlines: a later update, a
+// finished digest and the nearest confirmed deadline. No filler when empty.
+function updateFollowUps(html, date) {
+  const today = todayJstIso();
+  const marked = /<!-- homepage:follow-ups -->[\s\S]*?<!-- homepage:follow-ups:end -->/;
+  const previous = (marked.exec(html) || [''])[0];
+  const row = (kind, label, href, text) =>
+    `<div data-kind="${kind}"><dt>${label}</dt><dd><a href="${escapeHtml(href)}">${escapeHtml(text)} →</a></dd></div>`;
+  // Yesterday's update or digest is still true when its data cannot be read.
+  const kept = kind => (new RegExp(`<div data-kind="${kind}">.*?</div>`).exec(previous) || [''])[0];
+  const update = () => {
+    const { threads = [] } = publicJson('public-pages', 'news', 'story_threads.json');
+    const thread = threads
+      .filter(item => isDate(item.updated) && date && item.updated <= date && daysBetween(item.updated, date) <= 7)
+      .sort((a, b) => b.updated.localeCompare(a.updated))[0];
+    const first = thread && localHref(thread.entries[0].href);
+    return first ? row('update', 'その後どうなった？', first,
+      `${thread.label}　${shortDate(thread.entries[0].date)}の記事から続報を読む`) : '';
+  };
+  const digest = () => {
+    const weekly = latestDigest('weekly');
+    const latest = weekly && daysBetween(weekly.period_end, today) <= 14 ? weekly : latestDigest('monthly');
+    return latest ? row('digest', latest.kind === 'weekly' ? '週のまとめ' : '月のまとめ', localHref(latest.url),
+      latest.headline || latest.title) : '';
+  };
+  // An official date without a time can end on the next day in Japan, so the
+  // calendar records the first and last day it may mean.
+  const deadline = () => {
+    const { items = [] } = publicJson('public-pages', 'service_changes.json');
+    const next = items
+      .filter(item => ['confirmed', 'planned'].includes(item.status) && isDate(item.first_day_jst) && isDate(item.last_day_jst) &&
+        isDate(item.effective_on) && item.last_day_jst >= today && daysBetween(today, item.first_day_jst) <= 30 && localHref(item.url))
+      .sort((a, b) => a.first_day_jst.localeCompare(b.first_day_jst))[0];
+    return next ? row('deadline', '近い期限', localHref(next.url),
+      `${shortDate(next.effective_on)}${next.status === 'planned' ? '（予定）' : ''}　${next.product}　${next.title}`) : '';
+  };
+  const rows = supplementary(update, kept('update')) + supplementary(digest, kept('digest')) + supplementary(deadline);
+  const block = rows && `<nav id="homeFollowUps" class="home-follow-ups" aria-label="ニュースの続き"><dl>${rows}</dl></nav>`;
+  return html.replace(marked, () => `<!-- homepage:follow-ups -->${block}<!-- homepage:follow-ups:end -->`);
 }
 
 // Independent dates: report content must not inherit the slide's calendar date.
@@ -903,6 +1003,7 @@ function updateDailyBriefing() {
   const empty = cards.length ? '' : '<p>主要ニュースは更新待ちです。日次レポートで掲載記事を読めます。</p>';
   html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/,
     () => `<!-- homepage:headlines --><ol id="dailyHeadlines">${cards.join('\n')}</ol>${empty}<!-- homepage:headlines:end -->`);
+  html = updateFollowUps(html, date);
   const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';
   html = replaceElementText(html, 'briefingLink', heading + ' ↓');
   html = replaceElementText(html, 'briefingHeading', heading);
@@ -1063,6 +1164,11 @@ function syncResourcesAndClock() {
     const edition = /<title>[^<]*?(20\d{2}年\d{1,2}月版)/.exec(fs.readFileSync(guidePath, 'utf8'));
     if (!edition) throw new Error('Optimization guide edition is missing');
     resource('presentations/ai_tool_optimization_2026_04.html', `AIツールの役割分担とコスト構成を整理した${edition[1]}の保存ガイド。現在の料金・条件は公式情報を確認。`, `AIツール選択最適化ガイド${edition[1]}のカバー画像`);
+  }
+  const monthly = supplementary(() => latestDigest('monthly'));
+  if (monthly) {
+    html = html.replace(/(<a\b[^>]*\bid="monthlyDigestCard"[^>]*\bhref=")[^"]*("[^>]*>[\s\S]*?<div class="res-title">)[\s\S]*?(<\/div>)/,
+      (_, link, title, end) => link + localHref(monthly.url) + title + escapeHtml(`月次まとめ ${Number(monthly.period_end.slice(0, 4))}年${Number(monthly.period_end.slice(5, 7))}月`) + end);
   }
   html = html.replace(/var foot = document\.getElementById\('footerUpdated'\);\s*if \(foot && entries\[0\]\) foot\.textContent = 'UPDATED ' \+ entries\[0\]\.date;/,
     '// The archive edition is not the homepage update date.');

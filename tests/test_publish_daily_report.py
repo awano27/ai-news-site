@@ -89,6 +89,9 @@ def test_manifest_expands_all_date_formats_and_optional_ogp() -> None:
         "presentations/daily_reports/og/2026_07_18.png",
         "presentations/model_watch/2026-07-18.json",
         "public-pages/news/*.json",
+        "daily-news/archive/*.html",
+        "presentations/daily_reports/auto_daily_report_*.html",
+        "presentations/story-updates.html",
     )
 
 
@@ -103,6 +106,32 @@ def test_historical_news_json_is_allowed_but_other_strays_are_not() -> None:
     assert not manifest.matches("public-pages/news/2026-06-07.json.bak")
     assert not manifest.matches("public-pages/api/stray.json")
     assert not manifest.matches(".env")
+
+
+@pytest.mark.parametrize("path", [
+    "daily-news/archive/2026-07-10.html",
+    "presentations/daily_reports/auto_daily_report_2026_07_10.html",
+])
+def test_later_run_may_annotate_but_not_edit_an_earlier_edition(tmp_path: Path, path: str) -> None:
+    repo, _ = create_repo(tmp_path)
+    page = repo / path
+    page.parent.mkdir(parents=True, exist_ok=True)
+    article = '<article class="card">\n<p>当日の本文</p>\n</article>\n'
+    page.write_text(article, encoding="utf-8")
+    git(repo, "add", "--", path)
+    git(repo, "commit", "-m", "earlier edition")
+    (repo / "public-pages/news/daily/2026-07-18.json").write_text("today\n", encoding="utf-8")
+
+    page.write_text(article.replace("当日の本文", "書き換えた本文"), encoding="utf-8")
+    rejected = run_publisher(repo)
+    assert rejected.returncode != 0
+    assert path in rejected.stderr
+
+    page.write_text(article.replace('<article ', '<article id="story-0123456789ab" ').replace(
+        "</article>", "<!-- news-note:start --><aside>続報</aside><!-- news-note:end -->\n</article>"), encoding="utf-8")
+    accepted = run_publisher(repo)
+    assert accepted.returncode == 0, accepted.stderr
+    assert path in git(repo, "show", "--name-only", "--format=", "HEAD").stdout
 
 
 def test_required_manifest_entry_rejects_a_glob(tmp_path: Path) -> None:

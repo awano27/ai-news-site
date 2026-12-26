@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""Generate monthly digest pages from news/YYYY-MM-DD.json.
+"""Generate the monthly digest pages up to 2026-09 from news/YYYY-MM-DD.json.
 
-For each month that has at least 1 news file, emit
-``presentations/digests/YYYY-MM.html`` — an evergreen pillar page
-that lists the highest-rated items (stars >= threshold) across all
-categories with links to the original daily slides.
+That input stopped in 2026-10. Later months and all weekly digests come from
+scripts/build_digests.py, which also uses page_shell() and render_months_nav().
 
-Digests are fresh, substantive content optimised for SEO queries like
-"2026年3月 AIニュース まとめ" and feed Google Discover.
+An existing page is kept unless --force is given.
 
 Usage:
     python scripts/build_monthly_digest.py
-    python scripts/build_monthly_digest.py --force
-    python scripts/build_monthly_digest.py --month 2026-04
+    python scripts/build_monthly_digest.py --month 2026-04 --force --today 2026-10-07
 """
 from __future__ import annotations
 
@@ -28,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 NEWS_DIR = ROOT / "news"
 OUT_DIR = ROOT / "presentations" / "digests"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+LAST_MONTH = "2026-09"
 
 BASE_URL = "https://visionhub.jp"
 SITE_NAME = "VisionHub"
@@ -50,14 +46,8 @@ CATEGORY_JP = {
     "policy": "政策・規制",
 }
 
+MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})\.json$")
-
-
-def load_news(path: Path) -> dict | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
 
 
 def collect_months() -> dict[str, list[Path]]:
@@ -88,9 +78,7 @@ def gather_month_items(files: list[Path]) -> tuple[list[dict], dict[str, list[di
     seen_titles: set[str] = set()
 
     for p in files:
-        data = load_news(p)
-        if not data:
-            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
         date_iso = p.stem  # YYYY-MM-DD
 
         hl = data.get("highlight") or {}
@@ -166,9 +154,10 @@ def render_item(item: dict) -> str:
     )
 
 
-def render_months_nav(current: str) -> str:
+def render_months_nav(current: str, months: set[str] | None = None) -> str:
     """Link every published monthly digest so the pages are not isolated."""
-    yms = sorted({p.stem for p in OUT_DIR.glob("????-??.html")} | {current}, reverse=True)
+    published = {p.stem for p in OUT_DIR.glob("????-??.html")} if months is None else months
+    yms = sorted(published | ({current} if MONTH_RE.match(current) else set()), reverse=True)
     lis = []
     for ym in yms:
         y, m = ym.split("-")
@@ -177,57 +166,15 @@ def render_months_nav(current: str) -> str:
             lis.append(f'<li><span aria-current="page">{label}</span></li>')
         else:
             lis.append(f'<li><a href="/presentations/digests/{ym}.html">{label}</a></li>')
+    lis.append('<li><a href="/presentations/digests/">週刊・月刊の一覧</a></li>')
     return '<nav class="months" aria-label="月次まとめ一覧"><h2>他の月のまとめ</h2><ul>' + "".join(lis) + "</ul></nav>"
 
 
-def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict]]) -> str:
-    y, m = ym.split("-")
-    month_title = f"{int(y)}年{MONTH_JP[int(m)]}"
-    page_title = f"{month_title}のAIニュースまとめ｜主要発表・論文・資金調達を運営者がピックアップ"
-    desc = (
-        f"{month_title}のAI業界の動きを、visionhub.jp が毎日収集している "
-        f"ニュースから厳選してまとめました。モデル発表・論文・資金調達・ツール公開を"
-        f"カテゴリ別に整理し、各記事から当日のスライドと一次ソースに直接アクセスできます。"
-    )
-    canonical = f"{BASE_URL}/presentations/digests/{ym}.html"
-
-    months_nav = render_months_nav(ym)
-    total_shown = len(highlights) + sum(len(v) for v in by_category.values())
-    n_cats = sum(1 for v in by_category.values() if v)
-
-    # compose category sections (exclude empties)
-    cat_sections: list[str] = []
-    for cat, items in by_category.items():
-        if not items:
-            continue
-        label = CATEGORY_JP.get(cat, cat.capitalize())
-        cat_html = [f'<section class="cat"><h2>{html.escape(label)}</h2>']
-        for it in items:
-            cat_html.append(render_item(it))
-        cat_html.append("</section>")
-        cat_sections.append("\n".join(cat_html))
-
-    hi_html = "\n".join(render_item(x) for x in highlights) if highlights else '<p class="mute">この月のハイライト情報がまだありません。</p>'
-
-    jsonld = json.dumps({
-        "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        "name": page_title,
-        "url": canonical,
-        "inLanguage": "ja",
-        "datePublished": f"{ym}-01",
-        "author": {"@type": "Person", "name": "awano27", "url": f"{BASE_URL}/about.html"},
-        "publisher": {
-            "@type": "Organization",
-            "name": SITE_NAME,
-            "url": f"{BASE_URL}/",
-            "logo": {"@type": "ImageObject", "url": f"{BASE_URL}/assets/og/default.png", "width": 1200, "height": 630},
-        },
-        "about": f"Generative AI monthly digest for {month_title}",
-    }, ensure_ascii=False, indent=2)
-
-    tpl = f"""<!DOCTYPE html>
-<!-- Monthly digest — generated by scripts/build_monthly_digest.py -->
+def page_shell(page_title: str, desc: str, canonical: str, jsonld: str, body: str,
+               comment: str, extra_css: str = "") -> str:
+    """The head, header and footer that every digest page shares."""
+    return f"""<!DOCTYPE html>
+<!-- {comment} -->
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
@@ -296,7 +243,7 @@ def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict
     .months span{{background:var(--accent);color:#111;font-weight:800;border-color:var(--accent)}}
     footer.site-footer{{border-top:1px solid var(--line);padding:28px 0;color:var(--mute);font-size:13px}}
     .footer-row{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}}
-  </style>
+{extra_css}  </style>
 </head>
 <body>
   <header class="site-header">
@@ -310,7 +257,71 @@ def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict
   </header>
 
   <main>
-    <article class="container">
+{body}  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <span>© 2026 awano27 — {SITE_NAME} — AIの最前線を5分で</span>
+      <span>
+        <a href="/about.html">About</a> ·
+        <a href="/privacy-policy.html">Privacy</a> ·
+        <a href="/contact.html">Contact</a> ·
+        <a href="https://github.com/awano27/ai-news-site">GitHub</a>
+      </span>
+    </div>
+  </footer>
+</body>
+</html>
+"""
+
+
+def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict]], today: str) -> str:
+    y, m = ym.split("-")
+    month_title = f"{int(y)}年{MONTH_JP[int(m)]}"
+    page_title = f"{month_title}のAIニュースまとめ｜主要発表・論文・資金調達を運営者がピックアップ"
+    desc = (
+        f"{month_title}のAI業界の動きを、visionhub.jp が毎日収集している "
+        f"ニュースから厳選してまとめました。モデル発表・論文・資金調達・ツール公開を"
+        f"カテゴリ別に整理し、各記事から当日のスライドと一次ソースに直接アクセスできます。"
+    )
+    canonical = f"{BASE_URL}/presentations/digests/{ym}.html"
+
+    months_nav = render_months_nav(ym)
+    total_shown = len(highlights) + sum(len(v) for v in by_category.values())
+    n_cats = sum(1 for v in by_category.values() if v)
+
+    # compose category sections (exclude empties)
+    cat_sections: list[str] = []
+    for cat, items in by_category.items():
+        if not items:
+            continue
+        label = CATEGORY_JP.get(cat, cat.capitalize())
+        cat_html = [f'<section class="cat"><h2>{html.escape(label)}</h2>']
+        for it in items:
+            cat_html.append(render_item(it))
+        cat_html.append("</section>")
+        cat_sections.append("\n".join(cat_html))
+
+    hi_html = "\n".join(render_item(x) for x in highlights) if highlights else '<p class="mute">この月のハイライト情報がまだありません。</p>'
+
+    jsonld = json.dumps({
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        "name": page_title,
+        "url": canonical,
+        "inLanguage": "ja",
+        "datePublished": f"{ym}-01",
+        "author": {"@type": "Person", "name": "awano27", "url": f"{BASE_URL}/about.html"},
+        "publisher": {
+            "@type": "Organization",
+            "name": SITE_NAME,
+            "url": f"{BASE_URL}/",
+            "logo": {"@type": "ImageObject", "url": f"{BASE_URL}/assets/og/default.png", "width": 1200, "height": 630},
+        },
+        "about": f"Generative AI monthly digest for {month_title}",
+    }, ensure_ascii=False, indent=2)
+
+    body = f"""    <article class="container">
       <div class="eyebrow"><span class="dot"></span><span>MONTHLY DIGEST</span></div>
       <h1>{html.escape(month_title)} <span class="accent">AIニュースまとめ</span></h1>
       <p class="lede">
@@ -340,63 +351,50 @@ def build_html(ym: str, highlights: list[dict], by_category: dict[str, list[dict
       </div>
 
       <p style="color:var(--mute);font-size:12px;margin-top:48px;text-align:center">
-        生成：{dt.date.today().isoformat()} ／ © 2026 awano27 — {SITE_NAME}
+        生成：{today} ／ © 2026 awano27 — {SITE_NAME}
       </p>
     </article>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container footer-row">
-      <span>© 2026 awano27 — {SITE_NAME} — AIの最前線を5分で</span>
-      <span>
-        <a href="/about.html">About</a> ·
-        <a href="/privacy-policy.html">Privacy</a> ·
-        <a href="/contact.html">Contact</a> ·
-        <a href="https://github.com/awano27/ai-news-site">GitHub</a>
-      </span>
-    </div>
-  </footer>
-</body>
-</html>
 """
-    return tpl
+    return page_shell(page_title, desc, canonical, jsonld, body,
+                      "Monthly digest — generated by scripts/build_monthly_digest.py")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--month", help="Only build this month (YYYY-MM)")
-    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--force", action="store_true", help="Rewrite pages that already exist")
+    ap.add_argument("--today", default=dt.date.today().isoformat(), help="Date printed on the page")
     args = ap.parse_args()
 
-    months = collect_months()
+    if args.month and args.month > LAST_MONTH:
+        print(f"{args.month} is built by scripts/build_digests.py", file=sys.stderr)
+        return 2
+    months = {ym: files for ym, files in collect_months().items() if ym <= LAST_MONTH}
     if args.month:
         months = {args.month: months.get(args.month, [])}
 
-    produced = 0
-    skipped = 0
-    empty = 0
-
+    produced = kept = empty = failed = 0
     for ym, files in sorted(months.items()):
-        if not files:
-            empty += 1
+        out = OUT_DIR / f"{ym}.html"
+        if out.exists() and not args.force:
+            kept += 1
             continue
-        highlights, by_cat = gather_month_items(files)
+        try:
+            highlights, by_cat = gather_month_items(files)
+        except (OSError, ValueError) as exc:
+            print(f"{ym}: unreadable input, page kept: {exc}", file=sys.stderr)
+            failed += 1
+            continue
         if not highlights and not any(by_cat.values()):
             empty += 1
             continue
-
-        html_out = build_html(ym, highlights, by_cat)
-        out = OUT_DIR / f"{ym}.html"
-        prev = out.read_text(encoding="utf-8") if out.exists() else ""
-        if not args.force and prev == html_out:
-            skipped += 1
-            continue
-        out.write_text(html_out, encoding="utf-8", newline="\n")
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        out.write_text(build_html(ym, highlights, by_cat, args.today), encoding="utf-8", newline="\n")
         produced += 1
         print(f"  wrote {out.relative_to(ROOT)} ({len(files)} source files)")
 
-    print(f"[build_monthly_digest] produced {produced}, skipped {skipped} unchanged, {empty} empty")
-    return 0
+    print(f"[build_monthly_digest] produced {produced}, kept {kept}, empty {empty}, failed {failed}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
