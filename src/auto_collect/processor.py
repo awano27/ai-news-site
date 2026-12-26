@@ -15,7 +15,7 @@ from typing import List, Dict, Optional
 from .llm_provider import LLMProvider, make_provider
 from .model_facts import model_facts_for
 from .content_integrity import apply_financial_integrity
-from .quality import is_japanese_summary, is_japanese
+from .quality import is_japanese_summary, is_japanese, spliced_katakana
 from .reviewed_summaries import load_reviewed_summaries, normalize_source_url
 from .copy_quality import (
     check_copy, check_record, figures, prompt_context, protected_terms, sanitize_extras, source_kind, text_issues,
@@ -515,7 +515,8 @@ class LLMProcessor:
                     parsed[field] = parsed[alias]
         if (isinstance(parsed, dict) and isinstance(parsed.get("title_ja"), str)
                 and parsed["title_ja"].strip() and is_japanese(parsed["title_ja"])
-                and is_japanese_summary(parsed.get("summary"))):
+                and is_japanese_summary(parsed.get("summary"))
+                and not any(spliced_katakana(parsed.get(key)) for key in ("title_ja", "tldr", "summary", "impact_ja"))):
             return parsed
         return None
 

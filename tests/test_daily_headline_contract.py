@@ -53,6 +53,26 @@ def test_processor_retries_english_title_without_accepting_it_as_japanese():
     assert result["processing_status"]=="llm" and is_japanese(result["title"])
 
 
+@pytest.mark.parametrize("key", ["title_ja", "tldr", "summary", "impact_ja"])
+def test_processor_retries_copy_with_english_spliced_into_katakana(key):
+    class Provider:
+        available=True
+        name="test"
+        def __init__(self): self.prompts=[]
+        def chat(self,prompt):
+            self.prompts.append(prompt)
+            response = {"title_ja": "AIがエージェントに進化した一年", "tldr": "AIがエージェントに進化した一年。",
+                        "summary": "AIがチャットボットからエージェントに進化した一年を振り返ります。",
+                        "impact_ja": "エージェントを導入する開発者に関係します。", "score": 70}
+            if len(self.prompts)==1:
+                response[key] = response[key].replace("エージェント", "アgent")
+            return json.dumps(response)
+    provider=Provider()
+    result=LLMProcessor(provider)._process_one({"name":"The year AI evolved", "description":"public source", "source":"Official", "links":{"official":"https://example.com/a"}})
+    assert len(provider.prompts)==2
+    assert result["processing_status"]=="llm" and "アgent" not in json.dumps(result, ensure_ascii=False)
+
+
 def test_processor_does_not_mark_repeated_english_headline_as_verified():
     class Provider:
         available=True
