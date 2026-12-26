@@ -82,6 +82,8 @@ def article_errors(article) -> list[str]:
         errors.append('Japanese summary missing or invalid')
     if not verified_processing(article):
         errors.append('fallback or unverified processing')
+    for reason in (article.get("copy_check") or {}).get("issues", []):
+        errors.append(f"source check: {reason}")
     # News items omit ai_related. X posts (x_curated) must be judged, and a
     # successful summary that is not about AI is still unpublished.
     if article.get('x_curated') is True and article.get('processing_status') in ('llm', 'source_japanese'):

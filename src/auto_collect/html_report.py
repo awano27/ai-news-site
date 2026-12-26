@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .config import PROJECT_ROOT, INPUT_DAY_DIR
 from . import ogp_generator
+from .editorial import can_feature
 
 # Re-export for backward-compatible imports
 from .html_report_parser import parse_daily_txt, build_report_data  # noqa: F401
@@ -45,7 +46,8 @@ def generate_html(data: dict, canonical_url: str | None = None):
     )
 
 
-def generate_html_report(txt_path: Path = None, *, edition: str | None = None, model: str | None = None):
+def generate_html_report(txt_path: Path = None, *, edition: str | None = None, model: str | None = None,
+                         generated_iso: str | None = None):
     """Main entry: parse txt and generate HTML + JSON outputs.
 
     Saves:
@@ -67,21 +69,23 @@ def generate_html_report(txt_path: Path = None, *, edition: str | None = None, m
     data = parse_daily_txt(txt_path)
     if edition is not None:
         data.update(edition=edition, model=model)
+    if generated_iso:
+        data["generated_iso"] = generated_iso
     latest_canonical = "https://visionhub.jp/presentations/auto_daily_report.html"
     html, report_data = generate_html(data, canonical_url=latest_canonical)
 
     # Save latest HTML
-    OUTPUT_PATH.write_text(html, encoding="utf-8")
+    OUTPUT_PATH.write_text(html, encoding="utf-8", newline="\n")
     logger.info(f"[HTML] Report saved: {OUTPUT_PATH}")
 
     # Save JSON mirror (full data, including headlines)
     json_payload = json.dumps(report_data, ensure_ascii=False, indent=2) + "\n"
-    JSON_OUTPUT_PATH.write_text(json_payload, encoding="utf-8")
+    JSON_OUTPUT_PATH.write_text(json_payload, encoding="utf-8", newline="\n")
     logger.info(f"[HTML] JSON saved: {JSON_OUTPUT_PATH}")
 
     # Public API copy (served by GitHub Pages)
     PUBLIC_API_DIR.mkdir(parents=True, exist_ok=True)
-    (PUBLIC_API_DIR / "latest.json").write_text(json_payload, encoding="utf-8")
+    (PUBLIC_API_DIR / "latest.json").write_text(json_payload, encoding="utf-8", newline="\n")
 
     # Save dated archive
     report_date = data.get("date") or date.today().isoformat()
@@ -90,23 +94,17 @@ def generate_html_report(txt_path: Path = None, *, edition: str | None = None, m
     archive_path = ARCHIVE_DIR / archive_filename
     archive_canonical = f"https://visionhub.jp/presentations/daily_reports/{archive_filename}"
     archive_html = html.replace(latest_canonical, archive_canonical)
-    archive_path.write_text(archive_html, encoding="utf-8")
+    archive_path.write_text(archive_html, encoding="utf-8", newline="\n")
     logger.info(f"[HTML] Archive saved: {archive_path}")
 
     # OGP image (best-effort — silently skipped if Pillow unavailable)
     try:
-        top_titles = [
-            h.get("title", "")
-            for h in sorted(
-                report_data.get("headlines", []),
-                key=lambda h: h.get("score", 0),
-                reverse=True,
-            )[:3]
-        ]
+        features = [h for h in report_data.get("headlines", []) if can_feature(h)]
+        top_titles = [h.get("title", "") for h in features[:3]]
         ogp_generator.render(
             report_date=report_date,
             total=report_data.get("total", 0),
-            high=len([h for h in report_data.get("headlines", []) if h.get("score", 0) >= 80]),
+            high=sum(h.get("score", 0) >= 80 for h in features),
             top_titles=top_titles,
         )
     except Exception as e:

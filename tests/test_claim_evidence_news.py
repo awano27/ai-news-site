@@ -27,6 +27,7 @@ def _legacy_dayfile(include_claim_evidence: bool) -> str:
     metadata = (
         '🔎 Claim Evidence: {"sources":[{"url":"https://metadata.example/source"}],'
         '"note":"公式発表ではない"}\n'
+        '  🧭 Editorial: {"editorial":{"related_sources":[{"url":"https://metadata.example/two"}]}}\n'
         if include_claim_evidence else ""
     )
     return (
@@ -42,10 +43,11 @@ def _legacy_dayfile(include_claim_evidence: bool) -> str:
 def test_legacy_archive_extractor_ignores_claim_evidence_metadata_line() -> None:
     """A new metadata line must not alter the existing text archive shape."""
     without_metadata = extract_news_content(_legacy_dayfile(False))
-    with_metadata = extract_news_content(_legacy_dayfile(True))
+    with_metadata = extract_news_content(_legacy_dayfile(True).replace("通常の要約本文", "📝 要約: 通常の要約本文"))
 
     assert with_metadata == without_metadata
     assert "Claim Evidence" not in with_metadata["summary"]
+    assert "Editorial" not in with_metadata["summary"]
     assert with_metadata["extracted_urls_count"] == 1
 
 
@@ -57,7 +59,7 @@ def test_raw_fallback_strips_claim_evidence_metadata_line(tmp_path: Path) -> Non
     plain = tmp_path / "plain.txt"
     metadata = tmp_path / "metadata.txt"
     plain.write_text(_legacy_dayfile(False), encoding="utf-8")
-    metadata.write_text(_legacy_dayfile(True), encoding="utf-8")
+    metadata.write_text(_legacy_dayfile(True).replace("通常の要約本文", "📝 要約: 通常の要約本文"), encoding="utf-8")
     expression = (
         "const {parseNewsFile}=require(process.argv[1]);"
         "console.log(JSON.stringify(parseNewsFile(process.argv[2], '0905.txt')));"

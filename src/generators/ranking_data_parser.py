@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, timedelta, timezone
 from urllib.parse import urlsplit
 from collections import defaultdict
 from typing import Dict, Any, List
+
+JST = timezone(timedelta(hours=9), "JST")
 
 
 def safe_source_url(value: object) -> str:
@@ -27,6 +29,24 @@ def safe_source_url(value: object) -> str:
     return ""
 
 
+def safe_related_sources(refs: object, primary: str) -> list[dict]:
+    """Treat secondary URLs from old archives and preview input like primary links."""
+    if not isinstance(refs, list):
+        return []
+    seen = {primary}
+    result = []
+    for ref in refs:
+        url = safe_source_url(ref.get("url")) if isinstance(ref, dict) else ""
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        name = ref.get("source")
+        if not isinstance(name, str) or not name.strip():
+            name = urlsplit(url).hostname
+        result.append({"url": url, "source": " ".join(name.split())})
+    return result
+
+
 def _source_fields(raw: str) -> dict:
     if not raw:
         return {}
@@ -41,10 +61,16 @@ def _source_fields(raw: str) -> dict:
     except (ValueError, TypeError):
         report_date = ""
     stars = metadata.get("stars")
+    primary = safe_source_url(metadata.get("url"))
+    daily_score = metadata.get("daily_score")
     return {
-        "source_url": safe_source_url(metadata.get("url")),
+        "source_url": primary,
+        "related_sources": safe_related_sources(metadata.get("related_sources"), primary),
+        "daily_score": daily_score if type(daily_score) is int and 0 <= daily_score <= 100 else None,
         "report_date": report_date,
         "stars": stars if type(stars) is int and 1 <= stars <= 5 else None,
+        **{key: metadata[key] for key in ("publisher", "category", "correction_note", "delta", "scope", "reasons", "kind")
+           if isinstance(metadata.get(key), str)},
     }
 
 
@@ -56,15 +82,19 @@ def parse_ranking_data(file_path: str) -> Dict[str, Any]:
 
         ranking_items: List[Dict] = []
 
-        pattern = (
-            r"(\d+)\.\s\*\*([^*]+)\*\*:\s([^.\n]+\.)\sEng Tool:\s(\d+),"
-            r"\sBiz Eff:\s(\d+),\s合計:\s(\d+)\.\s([^\n]+)"
+        # The delimiter is the full score suffix, not the first period in a
+        # sentence, version number or proper noun. Never cross a row boundary.
+        pattern = re.compile(
+            r"(\d+)\.\s+\*\*(.+?)\*\*:\s+(.+)\.\s+Eng Tool:\s+(\d+),"
+            r"\s+Biz Eff:\s+(\d+),\s+合計:\s+(\d+)\.\s+(.+)"
         )
-        matches = re.findall(pattern, content)
 
-        for match in matches:
-            rank, name, description, eng_tool, biz_eff, total, benefits = match
-            benefits, _, raw = benefits.partition("\t")
+        for line in content.splitlines():
+            record, _, raw = line.partition("\t")
+            match = pattern.fullmatch(record.strip())
+            if not match:
+                continue
+            rank, name, description, eng_tool, biz_eff, total, benefits = match.groups()
             ranking_items.append(
                 {
                     "rank": int(rank),
@@ -73,12 +103,13 @@ def parse_ranking_data(file_path: str) -> Dict[str, Any]:
                     "eng_tool": int(eng_tool),
                     "biz_eff": int(biz_eff),
                     "total_score": int(total),
-                    "benefits": benefits.strip(),
+                    "benefits": benefits.strip().removesuffix("."),
                     **_source_fields(raw),
                 }
             )
 
         period_match = re.search(r"直近1ヶ月（(.+?)から(.+?)）", content)
+        coverage = re.search(r"^集計対象日数: (\d+)$", content, re.MULTILINE)
         period_start = period_match.group(1) if period_match else "期間不明"
         period_end = period_match.group(2) if period_match else "期間不明"
 
@@ -109,6 +140,7 @@ def parse_ranking_data(file_path: str) -> Dict[str, Any]:
         return {
             "period_start": period_start,
             "period_end": period_end,
+            "archive_days": int(coverage.group(1)) if coverage else None,
             "ranking_items": ranking_items,
             "key_points": key_points,
             "sectors": sectors,

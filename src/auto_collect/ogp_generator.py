@@ -55,7 +55,8 @@ def _wrap(draw, text: str, font, max_width: int) -> List[str]:
         return []
     lines = []
     line = ""
-    for ch in text:
+    import re
+    for ch in re.findall(r"[a-zA-Z0-9]+(?:[-._/][a-zA-Z0-9]+)*|.", text):
         candidate = line + ch
         w = draw.textlength(candidate, font=font)
         if w <= max_width:
@@ -99,7 +100,6 @@ def render(report_date: str, total: int, high: int, top_titles: List[str],
     label_font = _pick_font(22)
     h1_font = _pick_font(96)
     sub_font = _pick_font(34)
-    bullet_font = _pick_font(28)
     foot_font = _pick_font(22)
 
     # Eyebrow
@@ -116,14 +116,22 @@ def render(report_date: str, total: int, high: int, top_titles: List[str],
     max_w = W - 140
     for i, title in enumerate(top_titles[:3], 1):
         prefix = f"{i:02d}  "
-        prefix_w = draw.textlength(prefix, font=bullet_font)
+        # Fit complete copy. An oversized heading is omitted as a unit rather
+        # than clipping a model/version, opening quote or qualified claim.
+        for size in (28, 25, 22, 20):
+            bullet_font = _pick_font(size)
+            prefix_w = draw.textlength(prefix, font=bullet_font)
+            wrapped = _wrap(draw, title, bullet_font, max_w - prefix_w)
+            if wrapped and len(wrapped) <= (1 if size > 25 else 2) and all(
+                    draw.textlength(line, font=bullet_font) <= max_w - prefix_w for line in wrapped):
+                break
+        else:
+            continue
         draw.text((60, y), prefix, fill=AMBER, font=bullet_font)
-        wrapped = _wrap(draw, title, bullet_font, max_w - prefix_w)
-        first = wrapped[0] if wrapped else title
-        if len(wrapped) > 1:
-            first = first[:-1] + "…"
-        draw.text((60 + prefix_w, y), first, fill=T1, font=bullet_font)
-        y += 56
+        for line in wrapped:
+            draw.text((60 + prefix_w, y), line, fill=T1, font=bullet_font)
+            y += size + 5
+        y += 10
 
     # Footer
     draw.line([(60, H - 80), (W - 60, H - 80)], fill=SURFACE, width=2)

@@ -12,14 +12,19 @@ from scripts import update_home_fallback as subject
         ("<title>  &amp; 最新 AI <b>ニュース</b> | 2026-07-09 </title><h1>別題</h1>", "& 最新 AI ニュース"),
         ("<title>  </title><h1>  見出し &amp; 詳細 | 2026-07-09 </h1>", "見出し & 詳細"),
         ("<h1>日付なしの見出し</h1>", "日付なしの見出し"),
-        ("<title>5つの制御を読む｜VisionHub</title><h1>別題</h1>", "5つの制御を読む"),
-        ("<title>レビューで測る｜VisionHub 2026.11.19</title>", "レビューで測る"),
-        ("<title>" + "長" * 121 + "</title>", None),
+        ("<title>GPT-6.3の提供条件｜VisionHub</title>", "GPT-6.3の提供条件"),
+        ("<title>手順 | 2026-10-06 | AI Intelligence Hub</title>", "手順"),
+        ("<title>レビューで測る｜VisionHub 2026.11.19</title>", "レビューで測る"),        ("<title>" + "長" * 121 + "</title>", None),
         ("<title><span> </span></title><h1> </h1>", None),
     ],
 )
 def test_extract_slide_title(html, expected):
     assert subject.extract_slide_title(html) == expected
+
+
+def test_slide_twist_drops_legacy_and_current_brand_suffixes():
+    for brand in ("VisionHub", "AI Intelligence Hub"):
+        assert subject.extract_slide_twist(f"<h1>GPT-6.3を比較｜{brand}</h1>") == "GPT-6.3を比較"
 
 
 def test_main_refreshes_weekday_and_latest_visible_titles(tmp_path, monkeypatch):

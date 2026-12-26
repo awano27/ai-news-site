@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
 const SLIDES_DIR = path.join(ROOT, 'presentations', 'day_slides');
@@ -30,6 +31,57 @@ function isHomepageNews(item) {
   } catch (_) {
     return true;
   }
+}
+
+// Apply the same identity, source and eligibility checks to the featured
+// stories in the HTML and the reviewed sections in the news feed.
+const INDIRECT_REVIEWS = new Set(['ai_index_excerpt_review', 'ai_related_coverage_review']);
+function storyKeys(item) {
+  if (!item || typeof item.title !== 'string' || !item.title.trim()) return [];
+  const editorial = item.editorial;
+  if (editorial != null && (editorial.eligible !== true || !['new', 'followup', 'unknown'].includes(editorial.status) ||
+      (editorial.status === 'followup' && !editorial.delta) || editorial.issues?.length)) return [];
+  const source = item.source || (item.sources && item.sources[0]) || {};
+  if (item.feed_kind === 'trend' || /^(github|hugging\s*face)\s+trending$/i.test(source.name || source) ||
+      ['fallback', 'unverified'].includes(item.processing_status) || item.integrity_status === 'pending_fact_check' ||
+      item.copy_check?.issues?.length || item.copy_check?.sponsored || item.reviewed_summary?.promotion_hold ||
+      INDIRECT_REVIEWS.has(item.copy_check?.scope) ||
+      INDIRECT_REVIEWS.has(item.reviewed_summary?.review_method) || (!editorial && item.integrity_warning)) return [];
+  function sourceKey(value) {
+    if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\x00-\x20\x7f\\<>"`]/.test(value)) return '';
+    try {
+      const url = new URL(value);
+      if (url.username || url.password) return '';
+      url.hash = '';
+      url.hostname = url.hostname.replace(/^www\./, '');
+      url.pathname = url.pathname.replace(/\/+$/, '');
+      for (const key of [...url.searchParams.keys()]) {
+        if (/^(utm_.+|fbclid|gclid|mc_cid|mc_eid|ref|referrer|ref_src|igshid|spm|from|_hsenc|_hsmi)$/i.test(key)) url.searchParams.delete(key);
+      }
+      url.searchParams.sort();
+      return url.href;
+    } catch (_) { return ''; }
+  }
+  const main = sourceKey(item.url || source.url);
+  if (!main) return [];
+  const title = item.title.normalize('NFKC').toLowerCase().replace(/[\s、。「」『』“”"'，,]+/g, '');
+  const keys = [main, 'title:' + title];
+  if (editorial && editorial.story_id) keys.push('story:' + editorial.story_id);
+  if (editorial && Array.isArray(editorial.related_sources)) {
+    for (const row of editorial.related_sources) {
+      const key = sourceKey(row && row.url);
+      if (key) keys.push(key);
+    }
+  }
+  return keys;
+}
+
+function reserveStory(item, used) {
+  if (!isHomepageNews(item)) return false;
+  const keys = storyKeys(item);
+  if (!keys.length || keys.some(key => used.has(key))) return false;
+  keys.forEach(key => used.add(key));
+  return true;
 }
 
 const NAMED_ENTITIES = {
@@ -82,7 +134,8 @@ function extractHeroTwist(html, fallbackTitle) {
   if (!h1Match) return fallbackTitle;
   const heading = h1Match[1].replace(/<span\b[^>]*class=["'][^"']*hero-subtitle[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, '');
   const text = decodeEntities(heading.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))
-    .replace(/\s*(?:\|\s*)?\d{4}-\d{2}-\d{2}\s*$/, '')
+    .replace(/\s*[｜|]\s*(?:VisionHub|AI Intelligence Hub)\s*$/i, '')
+    .replace(/\s*(?:[｜|]\s*)?\d{4}-\d{2}-\d{2}\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
   return text || fallbackTitle;
@@ -99,8 +152,7 @@ function extractSummary(html, title) {
   if (classMatch) {
     return decodeEntities(classMatch[1].replace(/<[^>]+>/g, ' '))
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 260);
+      .trim();
   }
 
   const metaMatch = html.match(/<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i);
@@ -110,8 +162,7 @@ function extractSummary(html, title) {
   if (paragraphMatch) {
     return decodeEntities(paragraphMatch[1].replace(/<[^>]+>/g, ' '))
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 240);
+      .trim();
   }
 
   return `${title} の要点を1枚のスライドで整理しました。`;
@@ -191,12 +242,16 @@ function loadReviewedSummaries() {
 }
 function reviewedSummary(item) {
   const registry = loadReviewedSummaries();
-  if (!item || item.claim_evidence != null) return item;
+  // The producer already checked and selected editorial copy as one unit.
+  if (!item || item.claim_evidence != null || item.editorial != null || item.integrity_status === 'pending_fact_check') return item;
   const copy = registry.get(normalizedArticleUrl(item.url || (item.source && item.source.url)));
   if (!copy) return item;
+  const digest = item.copy_check?.source_hash;
+  if (digest && ![copy.source_hash, ...(Array.isArray(copy.source_hashes) ? copy.source_hashes : [])].includes(digest)) return item;
   return { ...item, title: copy.title, tldr: copy.tldr, summary: copy.summary, impact: copy.impact,
     reviewed_summary: { source_url: copy.source_url, source_date: copy.source_date,
-      reviewed_at: copy.reviewed_at, review_method: copy.review_method } };
+      reviewed_at: copy.reviewed_at, review_method: copy.review_method,
+      ...(copy.promotion_hold ? { promotion_hold: copy.promotion_hold } : {}) } };
 }
 
 function escapeHtml(value) {
@@ -247,7 +302,7 @@ function sourceFromItem(item) {
 
 function sourceUrl(item, fallback = '#') {
   const src = sourceFromItem(item);
-  return src.url || fallback;
+  return item.url || src.url || fallback;
 }
 
 function replaceFirst(html, pattern, replacement, label) {
@@ -487,6 +542,12 @@ const CATEGORY_MAP = {
   'Research':      'research',
   'Product':       'tools',
   'Hardware':      'tech',
+  'Business':      'business',
+  'Company':       'company',
+  'Policy':        'company',
+  'Industry':      'business',
+  'Security':      'tech',
+  'Analysis':      'posts',
 };
 
 const SOURCE_NAME_MAP = {
@@ -515,7 +576,7 @@ function inferSourceFromUrl(url) {
 function normalizeSource(item, fallbackName) {
   const url = item.url || '';
   const inferred = inferSourceFromUrl(url);
-  const name = item.source || inferred || fallbackName;
+  const name = item.source || inferred || fallbackName || (normalizedArticleUrl(url) && new URL(url).hostname);
   return {
     name: prettySource(name),
     url: url || '#',
@@ -536,8 +597,8 @@ function starsForScore(score, importance) {
 }
 
 function blurbFor(item) {
-  const raw = item.tldr || item.summary || '';
-  return String(raw).replace(/\s+/g, ' ').trim().slice(0, 200);
+  const raw = item.editorial ? (item.summary || item.tldr) : (item.tldr || item.summary);
+  return String(raw || '').replace(/\s+/g, ' ').trim();
 }
 
 // Preserve optional, reviewed records from the existing report. This consumer
@@ -566,8 +627,9 @@ const MAX_DATA_AGE_DAYS_HARD = 14;
 function dataAgeDays(dateStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return Infinity;
   const t = Date.parse(`${dateStr}T00:00:00Z`);
-  if (!Number.isFinite(t)) return Infinity;
-  return Math.floor((Date.now() - t) / 86400000);
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== dateStr) return Infinity;
+  const days = (Date.parse(todayJstIso()) - t) / 86400000;
+  return days < 0 ? Infinity : days;
 }
 
 function buildSectionsFromAutoDaily() {
@@ -596,9 +658,10 @@ function buildSectionsFromAutoDaily() {
 
   const sections = {};
 
-  const headlines = Array.isArray(data.headlines) ? data.headlines.map(reviewedSummary) : [];
-  headlines.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
-  for (const h of headlines) {
+  const { headlines, curated } = orderedHeadlines(data);
+  const used = new Set();
+  for (const [order, h] of headlines.entries()) {
+    if (curated && (!h.editorial || !reserveStory(h, used))) continue;
     const bucket = CATEGORY_MAP[h.category] || 'tech';
     pushItem(sections, bucket, {
       title: h.title || 'Untitled',
@@ -606,6 +669,11 @@ function buildSectionsFromAutoDaily() {
       category: bucket,
       date: reportDate || '',
       stars: h.score_status === 'unscored' ? null : starsForScore(h.score, h.importance),
+      ...(curated ? { editorial: h.editorial, report_order: order } : {}),
+      ...(h.processing_status ? { processing_status: h.processing_status } : {}),
+      ...(h.integrity_warning ? { integrity_warning: h.integrity_warning } : {}),
+      ...(h.integrity_status ? { integrity_status: h.integrity_status } : {}),
+      ...(h.copy_check?.issues?.length ? { copy_check: { issues: h.copy_check.issues } } : {}),
       ...(h.published_at ? { published_at: h.published_at } : {}),
       ...(h.score_status ? { score_status: h.score_status } : {}),
       source: normalizeSource(h, h.source),
@@ -615,12 +683,15 @@ function buildSectionsFromAutoDaily() {
 
   const funding = Array.isArray(data.funding) ? data.funding : [];
   for (const f of funding) {
+    if (f.editorial && !matchesReviewedText(f)) continue;
+    if (curated && (!f.editorial || !reserveStory(f, used))) continue;
     pushItem(sections, 'business', {
       title: f.title || 'Untitled',
       blurb: blurbFor(f),
       category: 'business',
       date: reportDate || '',
       stars: starsForScore(f.score, f.importance),
+      ...(f.editorial ? { editorial: f.editorial, report_order: headlines.length } : {}),
       source: normalizeSource(f, 'funding'),
       ...claimEvidenceFor(f, reportDate),
     });
@@ -632,6 +703,7 @@ function buildSectionsFromAutoDaily() {
       title: g.title || 'Untitled',
       blurb: blurbFor(g) || (g.metrics && g.metrics[0]) || '',
       category: 'tools',
+      feed_kind: 'trend',
       date: reportDate || '',
       stars: starsForScore(g.score, g.importance),
       source: normalizeSource(g, 'GitHub'),
@@ -644,6 +716,7 @@ function buildSectionsFromAutoDaily() {
       title: m.title || 'Untitled',
       blurb: blurbFor(m) || (m.metrics && m.metrics[0]) || '',
       category: 'research',
+      feed_kind: 'trend',
       date: reportDate || '',
       stars: starsForScore(m.score, m.importance),
       source: normalizeSource(m, 'models'),
@@ -656,7 +729,7 @@ function buildSectionsFromAutoDaily() {
   }
 
   const edition = EDITION_LABELS.has(data.edition) ? data.edition : null;
-  return { sections, dailyDate: reportDate, edition };
+  return { sections, dailyDate: reportDate, edition, curated };
 }
 
 function buildSections() {
@@ -683,33 +756,153 @@ function updateSearchCoverage() {
   }
 }
 
+// Same canonical field order and whitespace rules as claim_evidence.article_fingerprint.
+// An eligibility flag cannot be reused after changing the approved wording.
+function matchesReviewedText(item) {
+  const copy = {};
+  for (const field of ['summary', 'title', 'tldr']) {
+    copy[field] = String(item[field] || '').replace(/\s+/g, ' ').trim();
+  }
+  return item.editorial?.copy_hash === createHash('sha256').update(JSON.stringify(copy)).digest('hex');
+}
+
+function orderedHeadlines(report) {
+  const headlines = Array.isArray(report.headlines) ? report.headlines.filter(Boolean).map(reviewedSummary) : [];
+  const curated = headlines.some(item => item.editorial != null);
+  if (curated) return { headlines: headlines.filter(matchesReviewedText), curated };
+  return { headlines: headlines.sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0)), curated };
+}
+
+// Link existing guides by topic. A link describes the destination, not a
+// recommendation or a claim that the product was tested by the editors.
+const GUIDE_TOPICS = [
+  [/担当者の判断|人(?:と|間の)判断|判断.{0,8}食い違|意思決定の記録/, 'my_tools.html#kimeru', '判断の前提を残す方法'],
+  [/作業(?:の)?中断|作業(?:の)?再開|作業記録|日報作成/, 'my_tools.html#kaizenlog', '作業の記録と再開'],
+  [/引き継ぎ|相手待ち|返事待ち|残件管理/, 'my_tools.html#dayloop', '次に確認する日を決める'],
+  [/個人情報|プライバシー|情報漏[え洩]|機密|会話.{0,16}広告|データ.{0,12}(?:共有|利用|保護|管理|活用)/, 'ai_governance_guide.html#data', '入力するデータの線引き'],
+  [/非商用|商用利用|ライセンス|著作権|音楽生成|動画制作/, 'ai_governance_guide.html#copyright', '生成物と利用規約の確認'],
+  [/脆弱性|不正アクセス|セキュリティ|権限管理/, 'ai_governance_guide.html#security', 'セキュリティ点検項目'],
+  [/デザイン案|画面の(?:試作|デザイン|修正|変更)|UIの(?:試作|デザイン|修正|変更)/, 'ai-coding-workflow-guide.html#screen-review', '画面の修正前後を比べる'],
+  [/PC(?:の|上の)?操作|画面(?:上)?を操作|computer use|デスクトップ操作|エージェントの制御/i, 'hubs/ai-model-comparison-2026.html#agent', '自動操作を止める条件'],
+  [/コーディング|プルリクエスト|コード(?:の)?(?:自動)?(?:生成|修正|レビュー|変更)|ソフトウェア開発|git worktree/i, 'ai-coding-workflow-guide.html#review', 'コード変更のレビュー手順'],
+  [/会議メモ|議事録/, 'ai-meeting-notes-guide.html#template', '議事録のテンプレート'],
+  [/API.{0,10}(?:料金|利用料|コスト)|トークン(?:単価|当たり|あたり)|従量課金/i, 'hubs/ai-model-comparison-2026.html#pricing', '同じ条件での料金試算'],
+  [/Google Workspace|Microsoft 365 Copilot|法人(?:プラン|契約)|組織アカウント/i, 'ai_governance_guide.html#policy', '個人向けと法人向けの違い'],
+  [/モデルの使い分け|モデル選定|評価指標|モデル.{0,10}重み|重みを.{0,14}公開|問い合わせの振り分け/, 'hubs/ai-model-comparison-2026.html#summary', 'モデル選定での完了条件'],
+  [/エージェント.{0,8}(?:設計|構築|運用|評価)|ツール呼び出し|Open Knowledge Format|参照する知識/i, 'ai-agent-context-engineering-guide.html', 'エージェントの設計と評価'],
+  [/社内|情シス|業務導入|組織.{0,8}(?:導入|利用)/, 'ai_governance_guide.html#template', '社内ルールのひな形'],
+];
+
+function relatedReading(item, issues, reportDate) {
+  const links = [];
+  const text = [item.title, item.summary, item.tldr].filter(Boolean).join(' ');
+  const topic = GUIDE_TOPICS.find(([pattern]) => pattern.test(text));
+  if (/参考文献|架空の出典|根拠の管理|引用元の確認/.test(text) &&
+      fs.existsSync(path.join(ROOT, 'articles', 'claim-evidence-design.html'))) {
+    links.push('<a href="articles/claim-evidence-design.html#reproduce">実践 · 記事と根拠を照合する手順 →</a>');
+  } else if (topic && fs.existsSync(path.join(ROOT, 'presentations', topic[1].split('#')[0]))) {
+    links.push(`<a href="presentations/${topic[1]}">実践 · ${topic[2]} →</a>`);
+  }
+  // Match a named product or a specific model version, not a company alone.
+  // Only the filename derived from a date is trusted as a local destination.
+  const subjects = [item.title, ...(String(item.summary || '').match(/「[^」]+」/g) || [])].join(' ');
+  const products = subjects.match(/\b(?:GPT-(?:Live-)?\d+(?:\.\d+)+|(?:Claude\s+(?:Opus|Sonnet|Haiku)|Gemini)\s+\d+(?:\.\d+)+|V\d+\.\d+-[A-Za-z]+(?:-\d+)?|Jev|Onlook|Rattle|EmbeddingGemma|Skydive)\b/gi);
+  // A product family name alone produces unrelated suggestions (e.g. a code
+  // model under the same brand as a voice assistant). Require a common task.
+  const family = subjects.match(/\b(?:Muse|Claude Code|GitHub Copilot|Google Workspace|Microsoft 365 Copilot)\b/gi);
+  const tasks = item.title.match(/会話|広告|音声|スマートグラス|コード修正|コーディング|権限|セキュリティ|料金|議事録|画像生成|自動操作/g);
+  const names = products || (tasks && family);
+  if (names) {
+    const pattern = new RegExp('\\b(?:' + names.map(name => name.replace(/\./g, '\\.')).join('|') + ')\\b(?!\\.\\d)', 'i');
+    // A slide dedicated to the named product is more useful than a passing
+    // mention in the subtitle of a comparison. Within each group use recency.
+    const matches = issues.filter(slide => slide.date <= reportDate && /^\d{4}-\d{2}-\d{2}$/.test(slide.date) &&
+      typeof slide.title === 'string' && pattern.test(slide.title) && (products || tasks.some(task => slide.title.includes(task))));
+    const subject = slide => pattern.test(slide.title.split(/[、。｜：]/)[0]);
+    matches.sort((a, b) => Number(subject(b)) - Number(subject(a)));
+    for (const slide of matches) {
+      const file = `day_slide_${slide.date.replace(/-/g, '_')}.html`;
+      if (!fs.existsSync(path.join(SLIDES_DIR, file))) continue;
+      links.push(`<a href="presentations/day_slides/${file}">関連図解 · ${escapeHtml(slide.title)} →</a>`);
+      break;
+    }
+  }
+  return links.join('');
+}
+
+function usefulCopy(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().replace(/(^|[。！？])\s*(?:影響対象は未確認です|今後の動向に注目が必要です|今後の動向に注目しましょう|日本語要約は未作成です)(?:[。！]|$)/g, '$1').trim();
+}
+
+function headlineCard(item, change, issues, date) {
+  const e = item.editorial || {};
+  const fields = [
+    ['何が変わったか', change],
+    ['前回からの変更', e.status === 'followup' ? e.delta : ''],
+    ['誰に関係するか', item.editorial ? e.audience : item.impact],
+    ['利用条件・注意点', e.conditions],
+    ['編集部の確認ポイント', e.check],
+  ];
+  const shown = new Set();
+  const body = fields.map(([label, value]) => {
+    const copy = usefulCopy(value);
+    if (!copy || shown.has(copy)) return '';
+    shown.add(copy);
+    return `<p><strong>${label}</strong>${escapeHtml(copy)}</p>`;
+  }).join('');
+  const status = e.status === 'followup' ? '続報' : e.status === 'new' ? '新規掲載' : '';
+  const badge = [status, usefulCopy(e.kind)].filter(Boolean).join(' · ');
+  const sources = [item, ...(Array.isArray(e.related_sources) ? e.related_sources : [])];
+  // Preserve the primary evidence behind a correction on legacy reports.
+  // Reviewed editions supply their checked links through related_sources.
+  if (!item.editorial && item.correction_note && item.claim_evidence) {
+    const evidence = item.claim_evidence;
+    const matched = evidence.claims?.find(claim => claim.status === 'matched');
+    const id = matched?.source_refs?.[0]?.source_id;
+    const primary = id && evidence.sources?.find(source => source.id === id)?.url;
+    if (normalizedArticleUrl(primary)) sources.push({ url: primary, source: '一次資料' });
+  }
+  const linked = new Set();
+  const sourceLinks = sources.map((row, i) => {
+    const url = row && row.url;
+    const key = storyKeys({ title: item.title, url })[0];
+    if (!key || linked.has(key)) return '';
+    linked.add(key);
+    const publisher = usefulCopy(row.source) || new URL(url).hostname;
+    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${i ? '関連出典' : '出典'} · ${escapeHtml(publisher)} ↗</a>`;
+  }).join('');
+  return `<li>${badge ? '<span class="story-kind">' + escapeHtml(badge) + '</span>' : ''}<h3>${escapeHtml(item.title)}</h3>${body}<div class="story-links">${sourceLinks}${relatedReading(item, issues, date)}</div></li>`;
+}
+
 // Independent dates: report content must not inherit the slide's calendar date.
 function updateDailyBriefing() {
+  const used = new Set();
   if (!fs.existsSync(INDEX_HTML)) return;
   let html = fs.readFileSync(INDEX_HTML, 'utf8');
   const report = readJson(AUTO_DAILY_JSON, {});
   const date = /^\d{4}-\d{2}-\d{2}$/.test(report.date || '') ? report.date : null;
-  const short = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 180);
-  const japanese = (value) => /[ぁ-んァ-ヶ一-龯]/.test(value || '');
-  const seen = new Set();
-  const items = (Array.isArray(report.headlines) ? report.headlines : []).map(reviewedSummary)
-    .filter(item => item && item.title && isHomepageNews(item) && !seen.has(item.title) && seen.add(item.title))
-    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0)).slice(0, 3);
+  const { headlines, curated } = orderedHeadlines(report);
+  const metadata = readJson(DAY_SLIDES_META_JSON, {});
+  const issues = Array.isArray(metadata.issues) ? metadata.issues.filter(Boolean).sort((a, b) => String(b.date).localeCompare(a.date)) : [];
+  const cards = [];
+  if (dataAgeDays(date) <= MAX_DATA_AGE_DAYS_HARD) {
+    for (const item of headlines) {
+      // The second sentence often contains the effective date, test
+      // conditions or a qualification that the listing teaser leaves out.
+      const fields = item.reviewed_summary && !item.editorial ? [item.tldr, item.summary] : [item.summary, item.tldr];
+      const change = fields.map(usefulCopy).find(value => /[ぁ-んァ-ヶ一-龯]/.test(value));
+      if (!item.url || (curated && !item.editorial) || !change ||
+          !/[ぁ-んァ-ヶ一-龯]/.test(item.title) || !reserveStory(item, used)) continue;
+      cards.push(headlineCard(item, change, issues, date));
+      if (cards.length === 3) break;
+    }
+  }
   const reportUrl = date && fs.existsSync(path.join(ROOT, 'presentations', 'daily_reports', `auto_daily_report_${date.replace(/-/g, '_')}.html`))
     ? `presentations/daily_reports/auto_daily_report_${date.replace(/-/g, '_')}.html` : 'presentations/auto_daily_report.html';
-  const content = date && items.length ? items.map(item => {
-    const change = [item.tldr, item.summary].find(japanese) || '日本語要約は未作成です。原文の出典をご確認ください。';
-    const impact = japanese(item.impact) ? `<p><strong>誰に関係するか:</strong> ${escapeHtml(short(item.impact))}</p>` : '';
-    const evidence = item.correction_note && item.claim_evidence;
-    const firstClaim = evidence && evidence.claims?.find(claim => claim.status === 'matched');
-    const sourceId = firstClaim?.source_refs?.[0]?.source_id;
-    const primary = evidence && evidence.sources?.find(source => source.id === sourceId)?.url;
-    const sourceUrl = normalizedArticleUrl(primary) ? primary : item.url;
-    const sourceLabel = sourceUrl !== item.url ? '一次資料を読む →' : '出典を読む →';
-    const sourceLink = /^https?:\/\//i.test(sourceUrl || '') ? ` <a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${sourceLabel}</a>` : '';
-    return `<li><h3>${escapeHtml(item.title)}</h3><p><strong>何が変わったか:</strong> ${escapeHtml(short(change))}</p>${impact}${sourceLink}</li>`;
-  }).join('\n') : '<li>主要ニュースは更新待ちです。日次レポートをご確認ください。</li>';
-  html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/, `<!-- homepage:headlines --><ol id="dailyHeadlines">${content}</ol><!-- homepage:headlines:end -->`);
+  const empty = cards.length ? '' : '<p>主要ニュースは更新待ちです。日次レポートで掲載記事を読めます。</p>';
+  html = html.replace(/<!-- homepage:headlines -->[\s\S]*?<!-- homepage:headlines:end -->/,
+    () => `<!-- homepage:headlines --><ol id="dailyHeadlines">${cards.join('\n')}</ol>${empty}<!-- homepage:headlines:end -->`);
   const heading = date ? date.slice(5).replace('-', '/') + 'の主要ニュース' : '主要ニュース';
   html = replaceElementText(html, 'briefingLink', heading + ' ↓');
   html = replaceElementText(html, 'briefingHeading', heading);
@@ -737,10 +930,10 @@ function updateDailyBriefing() {
   // The edition owns this notice. Remove it as soon as automatic news returns.
   html = html.replace(/<aside\b[^>]*\bid=["']editorial-publication-notice["'][^>]*>[\s\S]*?<\/aside>/g, '');
   if (report.quality && report.quality.mode === 'editorial_review') {
-    const sourceDates = (report.headlines || []).map(item =>
+    const sourceDates = (report.headlines || []).filter(item => normalizedArticleUrl(item.url)).map(item =>
       `<li><a href="${escapeHtml(item.url || '')}" target="_blank" rel="noopener">${escapeHtml(item.title || '')}</a> — 原文掲載日: ${escapeHtml(item.published_at || '未確認')}</li>`).join('');
     const notice = `<aside id="editorial-publication-notice" style="margin:1rem auto;padding:1rem;max-width:1200px;border:1px solid #e5ad54;background:#18212e;color:#f4e5c6;line-height:1.8"><strong>編集確認済み・3件の暫定版</strong><br>アシスタントが原文を読み、出典と掲載日を確認した暫定版です。発表元の主張を独立検証したものではありません。自動収集は未復旧です。重要度スコアは未評価です。<br>版の日付: ${escapeHtml(date || '')}<ul>${sourceDates}</ul></aside>`;
-    html = html.replace(/(<body\b[^>]*>)/i, '$1' + notice);
+    html = html.replace(/(<body\b[^>]*>)/i, body => body + notice);
   }
   fs.writeFileSync(INDEX_HTML, html, 'utf8');
 }
@@ -786,10 +979,11 @@ function main() {
       publishedDate === daily.date) {
     latestNews.dailyDate = daily.date;
     latestNews.edition = publishedNews.dailyReportEdition;
+    latestNews.curated = false;
   }
-  // The morning preview and the enriched edition share a date. Only reuse
-  // sections from the same edition, including the legacy unmarked pair.
-  if (publishedNews && latestNews.dailyDate &&
+  // A legacy preview may be shorter than the published same-day feed. An
+  // editorial recheck must take precedence over any cached decisions or copy.
+  if (!latestNews.curated && publishedNews && latestNews.dailyDate &&
       publishedDate === latestNews.dailyDate &&
       (publishedNews.dailyReportEdition ?? null) === (latestNews.edition ?? null) &&
       dataAgeDays(latestNews.dailyDate) <= MAX_DATA_AGE_DAYS_HARD &&

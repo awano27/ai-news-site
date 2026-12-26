@@ -47,6 +47,8 @@
     dl div:last-child { border-color: var(--ntt-yellow); }
     dt { color: #c9d4e6; font-size: 14px; }
     dd { font-weight: 700; font-size: clamp(22px, 3vw, 31px); line-height: 1.5; }
+    .copy-pair { grid-template-columns: 1fr 1fr; }
+    .copy-pair dd { margin-top: 6px; font-size: 17px; }
     output { display: block; background: var(--ntt-navy-3); padding: 12px 16px; border-left: 3px solid var(--ntt-yellow); }
     figcaption { margin-top: 12px; }
     code { color: white; font: 500 .96em/1.6 Consolas, monospace; }
@@ -57,8 +59,9 @@
     summary { cursor: pointer; padding: 10px 0; }
     @media (max-width: 620px) {
       .dates { gap: 4px 12px; font-size: 14px; }
-      dl { grid-template-columns: 1fr; gap: 4px; }
+      dl, .copy-pair { grid-template-columns: 1fr; gap: 4px; }
       dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+      .copy-pair div { display: block; }
       .ntt-header-row { gap: 8px; }
     }
   </style>
@@ -78,6 +81,7 @@
         <h1>ニュースとスライド、<wbr>どちらが今日の分？</h1>
         <p class="lead">12月12日のスライドが出た時点で、ニュースはまだ11日分。ところが更新日の検査では、どちらも12日分と判定していました。原因は、同じファイルに入っている二つの日付の読み方でした。</p>
         <p class="byline">awano27　<time datetime="2026-12-12">2026年12月12日</time>　設計とローカル検証の記録</p>
+        <p class="fine">追記　<a href="#copy-title">モデル名が途中で切れた原因と、7日分の再生成結果</a></p>
       </header>
 
       <section aria-labelledby="dates-title">
@@ -147,6 +151,44 @@ python -m pytest -q tests/test_slide_archive_parity.py tests/test_inject_slide_n
           <p>1行目では、出力の <code>expected_latest_slide</code> と <code>warn</code> 内の <code>news/latest.json</code> の <code>latest</code> を比較します。終了コードが0でも、ニュースとスライドの対象日が同じとは限りません。</p>
         </details>
         <p class="fine">この記事は2026年12月12日時点の個人開発の記録です。数値は開発時のデータとローカルでの確認結果です。公開後の閲覧数や運用工数への効果は測定していません。</p>
+        <h3>次に確かめること</h3>
+        <p>更新日が正しくても、記事の中身が古いことがあります。<a href="../articles/claim-evidence-design.html#reproduce">本文の変更後に、古い「確認済み」を検出するテスト</a>では、正常な入力と検査で止まる入力を手元で比べられます。</p>
+        <p>この例を自分の開発で試すには、<a href="ai-coding-workflow-guide.html#prompt">コード修正の依頼文</a>の入力条件を「ニュースとスライドの対象日が違うとき」に置き換えてみてください。</p>
+      </section>
+
+      <section aria-labelledby="copy-title">
+        <p class="accent">05 ／ 配信後に見つけた要約の欠け　<time datetime="2026-12-22">2026年12月22日追記</time></p>
+        <h2 id="copy-title">モデル名が「GPT-6」で切れたのはなぜか</h2>
+        <p>12月19日分のレポートで、本文にあった「GPT-6.3 Astra」が一覧では「GPT-6」までしか表示されませんでした。見出しの下に出す短い説明が空の場合、本文を最初のピリオドで区切っていたためです。モデル名の小数点も文末と判定していました。</p>
+        <figure>
+          <fieldset id="copy-demo">
+            <legend>どこで区切られるかを試す</legend>
+            <div class="dates">
+              <label><input type="radio" name="copy" value="model" checked>モデル名</label>
+              <label><input type="radio" name="copy" value="price">小数の金額</label>
+              <label><input type="radio" name="copy" value="tool">開発ツール名</label>
+            </div>
+          </fieldset>
+          <dl class="copy-pair" aria-live="polite">
+            <div><dt>最初のピリオドで区切る</dt><dd id="copy-before">Microsoft Copilotに「GPT-6</dd></div>
+            <div><dt>文末まで残す</dt><dd id="copy-after">Microsoft Copilotに「GPT-6.3 Astra」が追加されました。</dd></div>
+          </dl>
+          <figcaption>挙動を試すために短くした例文です。金額と開発ツールの例は架空のテストデータです。元のニュースは<a href="https://www.itmedia.co.jp/aiplus/article/2612/18/2000004186/">ITmedia AI＋の記事</a>で確認できます。</figcaption>
+        </figure>
+        <h3>直す場所は翻訳と表示の両方にある</h3>
+        <p>翻訳時には出典の型番や単位を照合し、一覧を作るときは小数点や名前の一部を区切りと扱わず、かぎ括弧が閉じるまで文を残します。最後に、ブラウザに表示した記事名、要約、出典リンクを元のデータと突き合わせます。</p>
+        <p>2026年12月15日から21日までの保存データを使い、旧版と改修版をローカルで比較しました。日次レポートの掲載数は、旧版が104件、同じ発表をまとめて選び直した改修版が103件です。どちらも資金調達記事を3件含みます。</p>
+        <dl>
+          <div><dt>短い説明の途中切れ候補</dt><dd>5件 → 0件</dd></div>
+          <div><dt>既出URLに付いた新規表示</dt><dd>9件 → 0件</dd></div>
+          <div><dt>トップの主要・注目欄の重複</dt><dd>20件 → 0件</dd></div>
+        </dl>
+        <details>
+          <summary>数え方と、このテストで分からないこと</summary>
+          <p>日次レポートでは、閉じていない括弧や助詞で終わる文、小数点で切れた短文を抽出しました。既出の判定は、直前の7日間に同じURLが載ったかどうかで行いました。トップの重複は同じ日の主要欄と注目欄に共通する出典URLの数です。</p>
+          <p>日次一覧の一般ニュースと資金調達記事は延べ358件で、そのうち315件は当日の配信見出しと抜粋を照合できました。たとえば<a href="https://www.itmedia.co.jp/aiplus/article/2612/16/2000004066/">Gemini Decision 2の処理時間</a>は、抜粋にある「約4割短縮」だけでは、何ミリ秒から何ミリ秒になったか分かりません。本文まで読んで加えた数値は、抜粋だけで機械的に検査すると不一致になります。検査で見つかる差の数と、実際の誤訳の数は一致しません。</p>
+        </details>
+        <p><a href="../articles/claim-evidence-design.html#record">主張と根拠を別に記録する方法</a>　／　<a href="../daily-news/archive/2026-12-19.html">12月19日のニュース一覧</a></p>
       </section>
     </article>
   </main>
@@ -162,6 +204,19 @@ python -m pytest -q tests/test_slide_archive_parity.py tests/test_inject_slide_n
     }
     days.addEventListener('change', compareDates);
     compareDates();
+    const demo = document.getElementById('copy-demo');
+    const examples = {
+      model: 'Microsoft Copilotに「GPT-6.3 Astra」が追加されました。',
+      price: 'テスト用の単価を1件0.12ドルとします。',
+      tool: '検証用のプログラムをNode.jsで実行しました。'
+    };
+    function compareCopy() {
+      const example = examples[demo.querySelector('input:checked').value];
+      document.getElementById('copy-before').textContent = example.split(/[。！？.!?]/, 1)[0];
+      document.getElementById('copy-after').textContent = example;
+    }
+    demo.addEventListener('change', compareCopy);
+    compareCopy();
   </script>
 </body>
 </html>
