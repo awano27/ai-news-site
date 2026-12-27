@@ -254,6 +254,15 @@ def test_labelled_pairs_have_no_false_or_missing_links():
     assert [p for p, pair in ends if not p["link"] and (pair in direct or pair[::-1] in direct)] == []
 
 
+def test_note_does_not_call_a_corrected_story_unchanged(tmp_path):
+    root = site(tmp_path, {"2026-12-22": [dict(item(STOP, "停止"), correction_note="停止日を直しました。")],
+                           "2026-12-23": [item(BACK, "再開")]},
+                links=[link(("2026-12-22", STOP), ("2026-12-23", BACK))])
+    assert annotate_news.main(["--root", str(root)]) == 0
+    assert "上の本文は訂正後のもの" in page(root, "2026-12-22")
+    assert "上の本文と新着・続報の表示は掲載時のまま" not in page(root, "2026-12-22")
+
+
 def test_later_fact_is_marked_as_outside_the_editions(tmp_path):
     later = {"date": "2026-12-24", "text": "調査は続いています。", "publisher": "例の会社", "url": "https://example.com/n"}
     root = site(tmp_path, {"2026-12-22": [item(STOP, "停止")], "2026-12-23": [item(BACK, "再開")]},

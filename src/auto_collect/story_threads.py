@@ -244,6 +244,8 @@ def render_thread(threads: Threads, node: Node) -> str:
     updates, origins = threads.updates(node), threads.origins(node)
     parts = []
     if updates:
+        state = ("上の本文は訂正後のもので、新着・続報の表示は掲載時のままです。" if threads.items[node].get("correction_note")
+                 else "上の本文と新着・続報の表示は掲載時のままです。")
         # The newest entry carries its sources. Its own page has the rest.
         entries = "".join(
             f'<li><a href="{story_href(link.after, threads.items[link.after]["url"])}">'
@@ -251,7 +253,7 @@ def render_thread(threads: Threads, node: Node) -> str:
             + (render_change(link) if link is updates[0] else
                f'<p>{escape(link.change)}</p><p class="st-meta">{_facts(link)}</p>') + "</li>" for link in updates)
         parts.append(f'<p class="st-title">その後の更新</p><ul>{entries}</ul>'
-                     '<p class="st-meta">掲載後に追記しました。上の本文と新着・続報の表示は掲載時のままです。</p>')
+                     f'<p class="st-meta">掲載後に追記しました。{state}</p>')
     if origins:
         entries = "".join(
             f'<li><a href="{story_href(link.before, threads.items[link.before]["url"])}">'
