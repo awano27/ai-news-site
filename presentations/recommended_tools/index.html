@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>おすすめAIツール厳選集2026｜用途別に探せる実用カタログ</title>
+  <script>document.documentElement.classList.add('js');</script>
   <link rel="stylesheet" href="/assets/ntt-theme.css">
   <style>
     :root {
@@ -65,7 +66,7 @@
     html { scroll-padding-top: calc(var(--header-h) + var(--finder-h) + 8px); }
     /* The padding covers the stuck search box itself, so browsers would scroll the page on every keypress in it. */
     html:has(.finder :focus) { scroll-padding-top: 0; }
-    [hidden] { display: none !important; }
+    [hidden], html:not(.js) .js-only { display: none !important; }
 
     .visually-hidden {
       position: absolute;
@@ -161,8 +162,19 @@
     .filter-btn.is-zero { color: var(--muted); background: transparent; border-style: dashed; }
     .search:focus-visible, .clear-btn:focus-visible, .filter-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 
-    .result-meta {
+    /* The result line fills the bar, so scrolling to it also clears the taller button beside it. */
+    .result-bar {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
       margin-top: 6px;
+    }
+
+    .result-meta {
+      display: flex;
+      align-items: center;
+      margin: 0;
       font-size: 13px;
       color: var(--muted);
     }
@@ -243,6 +255,35 @@
       font-size: 18px;
       line-height: 1.4;
     }
+
+    .js .cards { gap: 8px; align-items: start; }
+    .js .tool-card { position: relative; padding-top: 10px; }
+    .js .tool-card h3 { font-size: 16px; }
+    .js .tool-card.is-open h3 { position: relative; }
+
+    .card-toggle {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      border: 0;
+      padding: 0;
+      background: none;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+
+    .card-toggle::after { content: '＋'; content: '＋' / ''; flex: none; font-weight: 400; color: var(--muted); }
+    .card-toggle[aria-expanded="true"]::after { content: '－'; content: '－' / ''; }
+
+    /* The press target: the whole row while closed, the name row while open. */
+    .card-toggle::before { content: ''; position: absolute; inset: 0; border-radius: var(--radius); }
+    .is-open .card-toggle::before { inset: -10px -14px -6px; }
+    .card-toggle:focus-visible { outline: none; }
+    .card-toggle:focus-visible::before { outline: 2px solid var(--brand); outline-offset: -2px; }
 
     .subtitle {
       margin: 4px 0 8px;
@@ -334,6 +375,13 @@
     .record-marks i { width: 9px; height: 14px; border: 1px solid var(--brand); border-radius: 2px; }
     .record-marks i.on { background: var(--brand); }
     .record-label { border: 1px solid var(--brand); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; color: var(--brand); }
+
+    .js .tool-card:not(.is-open) { padding-bottom: 10px; box-shadow: none; }
+    .js .tool-card:not(.is-open) > :not(h3, .subtitle, .tool-record),
+    .js .tool-card:not(.is-open) > .tool-record > :not(.record-kind) { display: none; }
+    .js .tool-card:not(.is-open) > .subtitle { margin: 2px 0 0; }
+    .js .tool-card:not(.is-open) > .tool-record { margin: 4px 0 0; border: 0; padding: 0; background: none; }
+    .js .tool-card:not(.is-open) .record-kind { font-size: 13px; }
 
     .record-list { margin: 8px 0 0; font-size: 13px; }
     .record-list > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 2px 10px; padding: 7px 0; border-top: 1px solid var(--line); }
@@ -486,16 +534,19 @@
     </div>
 
     <section class="hero" id="catalogInfo">
-      <p class="meta">編集更新: 2026年12月27日（検索と絞り込みを改善、リンク切れを修正） ／ 実行ログとノートの確認期間: 2026年10月1〜11日</p>
+      <p class="meta">編集更新: 2026年12月27日（一覧を行表示に変更、重複していたカードを整理） ／ 実行ログとノートの確認期間: 2026年10月1〜11日</p>
       <div class="hero-badges">
         <span class="hero-badge">全211種類</span>
         <span class="hero-badge">直近確認: 7候補</span>
         <span class="hero-badge">利用記録を確認: 2ツール</span>
         <span class="hero-badge muted">収集情報は実利用と区別</span>
       </div>
-      <p class="meta">上部の9種類と下部の202種類をまとめて検索できます。</p>
+      <p class="meta">上部の9種類と下部の202種類をまとめて検索できます。<span class="js-only">ツール名を押すと、説明とリンクが開きます。</span></p>
     </section>
-    <p class="result-meta" id="resultMeta" role="status" aria-live="polite">表示ツール: 211種類</p>
+    <div class="result-bar">
+      <p class="result-meta" id="resultMeta" role="status" aria-live="polite">表示ツール: 211種類</p>
+      <button class="clear-btn js-only" id="expandAll" type="button" aria-pressed="false" hidden>すべて開く</button>
+    </div>
     <div class="empty" id="emptyState">
       <p>条件に一致するツールがありません。</p>
       <p id="emptyHint">別の言い方も試してください（例: 議事録、自動化、OSS）。</p>
@@ -2832,7 +2883,8 @@
   </main>
 
   <script>
-    (function () {
+    function startCatalog() {
+      const FEW_RESULTS = 3;
       // A search word also finds cards that contain any other term in its group.
       const SYNONYMS = [
         ['claude', 'クロード'],
@@ -2870,6 +2922,7 @@
       const resultCount = document.getElementById('resultCount');
       const clearFilters = document.getElementById('clearFilters');
       const resultMeta = document.getElementById('resultMeta');
+      const expandAllButton = document.getElementById('expandAll');
       const emptyState = document.getElementById('emptyState');
       const emptyWiden = document.getElementById('emptyWiden');
       const emptyHint = document.getElementById('emptyHint');
@@ -2896,13 +2949,26 @@
         const tags = card.dataset.tags.split(',').map((tag) => tag.trim());
         return {
           card,
+          toggle: addToggle(card.querySelector('h3')),
           keys: new Set(['all', ...tags]),
           haystack: normalize(text)
         };
       });
 
       const state = readUrl();
+      let expandAll = false;
+      // Entries whose open state the visitor flipped by hand.
+      const toggled = new Set();
       let urlTimer;
+
+      function addToggle(heading) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'card-toggle';
+        toggle.textContent = heading.textContent;
+        heading.replaceChildren(toggle);
+        return toggle;
+      }
 
       function normalize(text) {
         return text.normalize('NFKC').toLowerCase()
@@ -2940,11 +3006,16 @@
         return !state.q.trim() && state.use === 'all';
       }
 
+      function isOpen(entry, fewResults) {
+        return (expandAll || fewResults) !== toggled.has(entry);
+      }
+
       function render() {
         const q = state.q.trim();
         const matches = search(q);
         const visible = new Set(matches.filter((entry) => entry.keys.has(state.use)));
         const historical = [...visible].filter((entry) => entry.keys.has('historical'));
+        const fewResults = !isDefault() && visible.size <= FEW_RESULTS;
 
         if (searchInput.value !== state.q) searchInput.value = state.q;
         purposes.forEach(({ button, label }, key) => {
@@ -2959,8 +3030,15 @@
         catalogHistory.classList.toggle('is-compact', !isDefault());
 
         index.forEach((entry) => {
+          const open = isOpen(entry, fewResults);
           entry.card.style.display = visible.has(entry) ? 'block' : 'none';
+          entry.card.classList.toggle('is-open', open);
+          entry.toggle.setAttribute('aria-expanded', String(open));
         });
+        // With few results every card is open already, so the button would do nothing.
+        expandAllButton.hidden = fewResults;
+        expandAllButton.textContent = expandAll ? 'すべて閉じる' : 'すべて開く';
+        expandAllButton.setAttribute('aria-pressed', String(expandAll));
         document.querySelectorAll('.cards[data-group]').forEach((section) => {
           const visibleCount = Array.from(section.querySelectorAll('.tool-card'))
             .filter((card) => card.style.display !== 'none').length;
@@ -2972,7 +3050,9 @@
           }
           section.style.display = visibleCount === 0 ? 'none' : '';
         });
-        resultMeta.textContent = '表示ツール: ' + visible.size + '種類';
+        const summary = '表示ツール: ' + visible.size + '種類';
+        // Rewriting the same text can make a screen reader announce it again on every card press.
+        if (resultMeta.textContent !== summary) resultMeta.textContent = summary;
         historyResultMeta.textContent = 'この一覧の表示: ' + historical.length + '種類';
         recentTools.style.display = visible.size === historical.length ? 'none' : '';
         catalogHistory.style.display = historical.length === 0 ? 'none' : '';
@@ -2990,6 +3070,7 @@
 
       function update(change) {
         const wasPastStart = resultsStartAboveFinder();
+        if (Object.keys(change).some((key) => change[key] !== state[key])) toggled.clear();
         Object.assign(state, change);
         render();
         if (wasPastStart || !isDefault()) {
@@ -3026,6 +3107,18 @@
       clearFilters.addEventListener('click', () => resetPurpose({ q: '' }));
       emptyClear.addEventListener('click', () => resetPurpose({ q: '' }));
       emptyWiden.addEventListener('click', () => resetPurpose({}));
+      expandAllButton.addEventListener('click', () => {
+        expandAll = !expandAll;
+        toggled.clear();
+        render();
+      });
+      document.addEventListener('click', (event) => {
+        const toggle = event.target.closest('.card-toggle');
+        if (!toggle) return;
+        const entry = index.find((candidate) => candidate.toggle === toggle);
+        if (!toggled.delete(entry)) toggled.add(entry);
+        render();
+      });
 
       render();
       revealPressedPurpose();
@@ -3037,7 +3130,15 @@
       });
       sizes.observe(header);
       sizes.observe(finder);
-    })();
+    }
+
+    try {
+      startCatalog();
+    } catch (error) {
+      document.documentElement.classList.remove('js');
+      document.querySelectorAll('.card-toggle').forEach((toggle) => toggle.replaceWith(toggle.textContent));
+      throw error;
+    }
   </script>
 
   <footer class="ntt-footer">

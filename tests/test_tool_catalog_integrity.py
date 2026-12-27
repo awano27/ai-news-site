@@ -78,29 +78,41 @@ class ToolCatalogIntegrityTests(unittest.TestCase):
         parser.feed(cls.html)
         cls.cards = parser.cards
         cls.buttons = parser.buttons
-        cls.script = next(
-            script for script in re.findall(r"<script>(.*?)</script>", cls.html, re.S)
-            if "getElementById('searchInput')" in script
-        )
+        cls.scripts = re.findall(r"<script>(.*?)</script>", cls.html, re.S)
 
-    def run_filter(self, query=None, purpose=None, url="", click=(), layout=None):
+    def run_filter(self, query=None, purpose=None, url="", click=(), layout=None,
+                   then=(), cards=None, broken=False):
         """Load the page at `url`, then type `query`, press `purpose` and click the ids in `click`.
 
         `layout` places the stuck finder and the result line, in viewport pixels.
+        `then` lists further actions: ("type", query), ("purpose", key), ("click", id) or ("press", card name).
+        `cards` replaces the page's cards. `broken` makes startup fail at its last step.
         """
+        actions = [("type", query)] if query is not None else []
+        actions += [("purpose", purpose)] if purpose is not None else []
+        actions += [*(("click", id) for id in click), *then]
         node = shutil.which("node")
         if node is None:
             self.skipTest("Node.js is required to execute the catalog JavaScript")
-        # Only the browser boundary is adapted. The entire unmodified page
-        # script runs, including the search index, event handlers and URL sync.
+        # Only the browser boundary is adapted. The page's unmodified inline
+        # scripts run, including the search index, event handlers and URL sync.
         adapter = r"""
 const fs = require('node:fs');
 const vm = require('node:vm');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 let focused = null;
+function classList() {
+  const names = new Set();
+  return {
+    add(name) { names.add(name); },
+    remove(name) { names.delete(name); },
+    contains(name) { return names.has(name); },
+    toggle(name, on) { if (on) names.add(name); else names.delete(name); }
+  };
+}
 function element(extra) {
   return {textContent: '', value: '', hidden: false, style: {setProperty() {}}, attributes: {}, handlers: {},
-    classList: {toggle() {}}, offsetHeight: 0, rect: {},
+    classList: classList(), offsetHeight: 0, rect: {},
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(event, callback) { this.handlers[event] = callback; },
     getBoundingClientRect() { return {top: 0, bottom: 0, left: 0, right: 0, height: 0, ...this.rect}; },
@@ -114,42 +126,69 @@ ids.resultMeta.rect = {top: resultTop};
 const buttons = input.buttons.map(button => element({
   textContent: button.label, dataset: {filter: button.key}, closest() { return this; }
 }));
-const cards = input.cards.map(card => ({
-  textContent: card.text, dataset: {tags: card.tags}, style: {},
-  querySelector(selector) {
-    if (selector === 'h3') return {textContent: card.name};
-    return selector === '.archive-note' && card.note ? {textContent: card.note} : null;
-  }
-}));
+const cards = input.cards.map(card => {
+  const heading = element({
+    textContent: card.name, toggle: null,
+    replaceChildren(child) {
+      this.toggle = child;
+      child.replaceWith = () => { this.toggle = null; };
+    }
+  });
+  return {
+    name: card.name, heading, classList: classList(),
+    textContent: card.text, dataset: {tags: card.tags}, style: {},
+    querySelector(selector) {
+      if (selector === 'h3') return heading;
+      return selector === '.archive-note' && card.note ? {textContent: card.note} : null;
+    }
+  };
+});
+const toggles = () => cards.map(card => card.heading.toggle).filter(Boolean);
 const document = {
   documentElement: element(),
+  handlers: {},
+  addEventListener(event, callback) { this.handlers[event] = callback; },
+  createElement() {
+    return element({closest(selector) { return selector === '.' + this.className ? this : null; }});
+  },
   getElementById(id) { return ids[id] || null; },
   querySelector() { return element(); },
   querySelectorAll(selector) {
-    return {'.tool-card': cards, '#purposeRow .filter-btn': buttons}[selector] || [];
+    return {'.tool-card': cards, '#purposeRow .filter-btn': buttons, '.card-toggle': toggles()}[selector] || [];
   }
 };
 const location = new URL(input.url, 'https://visionhub.jp/presentations/recommended_tools/');
 const history = {state: null, written: null, replaceState(state, title, url) { this.written = url; }};
 let timer = null;
 const scrolls = [];
-vm.runInNewContext(input.script, {
+const page = vm.createContext({
   document, location, history, URLSearchParams,
   window: {scrollBy(options) { scrolls.push(options.top); }},
   setTimeout(callback) { timer = callback; return 1; },
   clearTimeout() { timer = null; },
   getComputedStyle(target) { return {top: (target === ids.finder ? finderTop : 0) + 'px'}; },
-  ResizeObserver: class { observe() {} }
+  ResizeObserver: class { observe() { if (input.broken) throw new Error('startup failed'); } }
 });
-if (input.query !== null) {
-  ids.searchInput.value = input.query;
-  ids.searchInput.handlers.input();
+let failure = null;
+try {
+  input.scripts.forEach(script => vm.runInContext(script, page));
+} catch (error) {
+  failure = error.message;
 }
-if (input.purpose !== null) {
-  ids.purposeRow.handlers.click({target: buttons.find(button => button.dataset.filter === input.purpose)});
-}
-input.click.forEach(id => ids[id].handlers.click());
+const act = {
+  type(query) {
+    ids.searchInput.value = query;
+    ids.searchInput.handlers.input();
+  },
+  purpose(key) {
+    ids.purposeRow.handlers.click({target: buttons.find(button => button.dataset.filter === key)});
+  },
+  click(id) { ids[id].handlers.click(); },
+  press(name) { document.handlers.click({target: cards.find(card => card.name === name).heading.toggle}); }
+};
+input.actions.forEach(([kind, value]) => act[kind](value));
 if (timer) timer();
+const shown = cards.filter(card => card.style.display !== 'none');
 process.stdout.write(JSON.stringify({
   summary: ids.resultMeta.textContent,
   count: ids.resultCount.textContent,
@@ -168,14 +207,22 @@ process.stdout.write(JSON.stringify({
   buttonLabels: Object.fromEntries(buttons.map(button => [button.dataset.filter, button.textContent])),
   written: history.written,
   historicalVisible: cards.filter(card => card.dataset.tags.includes('historical') && card.style.display !== 'none').length,
-  visible: cards.filter(card => card.style.display !== 'none').length
+  visible: shown.length,
+  failure,
+  js: document.documentElement.classList.contains('js'),
+  toggles: toggles().length,
+  shown: shown.map(card => card.name),
+  open: shown.filter(card => card.classList.contains('is-open')).map(card => card.name),
+  expanded: shown.filter(card => card.heading.toggle?.attributes['aria-expanded'] === 'true').map(card => card.name),
+  expandAll: {label: ids.expandAll.textContent, pressed: ids.expandAll.attributes['aria-pressed'],
+    hidden: ids.expandAll.hidden}
 }));
 """
         result = subprocess.run(
             [node, "-e", adapter],
-            input=json.dumps({"script": self.script, "html": self.html, "cards": self.cards,
-                              "buttons": self.buttons, "query": query, "purpose": purpose,
-                              "url": url, "click": list(click),
+            input=json.dumps({"scripts": self.scripts, "html": self.html,
+                              "cards": self.cards if cards is None else cards,
+                              "buttons": self.buttons, "url": url, "actions": actions, "broken": broken,
                               "layout": {"finderTop": 0, "finderHeight": 0, "resultTop": 0, **(layout or {})}}),
             text=True, encoding="utf-8", capture_output=True, check=True,
         )
@@ -352,6 +399,77 @@ process.stdout.write(JSON.stringify({
             used |= tags & keys
         self.assertEqual(used, keys)
         self.assertNotIn("roleRow", self.html)
+
+    def assert_open(self, result, names):
+        self.assertEqual(result["open"], names)
+        self.assertEqual(result["expanded"], names)
+
+    def test_default_page_lists_every_card_closed(self):
+        result = self.run_filter()
+        self.assertEqual(result["visible"], 211)
+        self.assertEqual(result["toggles"], 211)
+        self.assertTrue(result["js"])
+        self.assert_open(result, [])
+        self.assertEqual(result["expandAll"], {"label": "すべて開く", "pressed": "false", "hidden": False})
+
+    def test_up_to_three_filtered_results_are_shown_open(self):
+        cards = [{"name": f"Tool {n}", "text": f"Tool {n}", "tags": "dev", "note": ""} for n in range(4)]
+        names = [card["name"] for card in cards]
+        self.assert_open(self.run_filter(cards=cards[:3]), [])
+        for narrowed in ({"query": "tool"}, {"purpose": "dev"}, {"url": "?q=tool"}):
+            with self.subTest(**narrowed):
+                three = self.run_filter(cards=cards[:3], **narrowed)
+                self.assert_open(three, names[:3])
+                self.assertTrue(three["expandAll"]["hidden"])
+                four = self.run_filter(cards=cards, **narrowed)
+                self.assertEqual(four["visible"], 4)
+                self.assert_open(four, [])
+                self.assertFalse(four["expandAll"]["hidden"])
+        self.assert_open(self.run_filter(cards=cards[:3], query="tool", then=[("press", "Tool 1")]),
+                         ["Tool 0", "Tool 2"])
+
+    def test_pressing_a_name_opens_and_closes_only_that_card(self):
+        self.assert_open(self.run_filter(then=[("press", "Obsidian")]), ["Obsidian"])
+        both = [("press", "Obsidian"), ("press", "Claude Code")]
+        self.assert_open(self.run_filter(then=both), ["Claude Code", "Obsidian"])
+        self.assert_open(self.run_filter(then=[*both, ("press", "Obsidian")]), ["Claude Code"])
+
+    def test_expand_all_opens_every_card_and_one_press_closes_one(self):
+        everything = self.run_filter(click=["expandAll"])
+        self.assert_open(everything, everything["shown"])
+        self.assertEqual(len(everything["open"]), 211)
+        self.assertEqual(everything["expandAll"], {"label": "すべて閉じる", "pressed": "true", "hidden": False})
+        one_closed = [("press", "Obsidian")]
+        self.assert_open(self.run_filter(click=["expandAll"], then=one_closed),
+                         [name for name in everything["shown"] if name != "Obsidian"])
+        closed = self.run_filter(click=["expandAll"], then=[*one_closed, ("click", "expandAll")])
+        self.assert_open(closed, [])
+        self.assertEqual(closed["expandAll"]["label"], "すべて開く")
+
+    def test_filter_change_forgets_pressed_cards_but_keeps_expand_all(self):
+        press = ("press", "Claude Code")
+        for change in (("purpose", "dev"), ("type", "claude")):
+            with self.subTest(change=change):
+                filtered = self.run_filter(then=[press, change])
+                self.assertIn("Claude Code", filtered["shown"])
+                self.assert_open(filtered, [])
+                expanded = self.run_filter(click=["expandAll"], then=[press, change])
+                self.assertIn("Claude Code", expanded["shown"])
+                self.assert_open(expanded, expanded["shown"])
+        self.assert_open(self.run_filter(then=[press, ("purpose", "all")]), ["Claude Code"])
+
+    def test_open_state_is_never_written_to_the_url(self):
+        opened = [("press", "Claude Code"), ("click", "expandAll"), ("press", "Obsidian")]
+        self.assertIsNone(self.run_filter(then=opened)["written"])
+        self.assertEqual(self.run_filter(purpose="dev", then=opened)["written"],
+                         "/presentations/recommended_tools/?use=dev")
+
+    def test_failed_startup_leaves_full_cards(self):
+        result = self.run_filter(broken=True)
+        self.assertEqual(result["failure"], "startup failed")
+        self.assertFalse(result["js"])
+        self.assertEqual(result["toggles"], 0)
+        self.assertEqual(result["visible"], 211)
 
 
 if __name__ == "__main__":
