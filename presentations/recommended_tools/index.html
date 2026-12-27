@@ -245,6 +245,9 @@
 
     .catalog-history { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; }
     .catalog-history > .meta { margin: 8px 0; }
+    .catalog-history.is-compact { margin-top: 8px; padding-top: 12px; }
+    .catalog-history.is-compact > h2 { margin: 0; font-size: 18px; }
+    .catalog-history.is-compact .section-title { margin-top: 16px; }
 
     .tool-card {
       background: var(--panel);
@@ -294,9 +297,7 @@
     }
 
     .archive-note {
-      margin: 12px 0 0;
-      padding-top: 8px;
-      border-top: 1px solid var(--line);
+      margin: 10px 0 0;
       font-size: 12px;
       color: var(--muted);
     }
@@ -523,6 +524,7 @@
     </div>
 
     <div id="recentTools">
+    <div id="recordGuide">
     <h2 class="section-title">使った記録があるか、紹介だけか</h2>
     <p class="meta">上部の9種類を、公開済みの記録だけを根拠に3つに分けました。確かめられない項目は「記録なし」と表示しています。</p>
       <!-- tool-record:summary:start --><ul class="record-guide">
@@ -532,6 +534,7 @@
       </ul>
       <p class="record-status">使い続けた結果の評価は、まだ載せていません。続けるか、やめるかの判断と理由が記録された時点で載せます。</p><!-- tool-record:summary:end -->
     <p class="meta">実行ログとノートの蓄積から、利用場面を紹介します。</p>
+    </div>
     <h2 class="section-title">利用記録から選ぶ<span class="count"></span></h2>
     <section class="cards" data-group="recorded">
       <article class="tool-card" data-tags="agent,dev,recorded" data-evidence="usage-log">
@@ -649,7 +652,7 @@
     </div>
     <section id="catalogHistory" class="catalog-history" aria-labelledby="catalogHistoryHeading">
       <h2 id="catalogHistoryHeading">これまで掲載したツール</h2>
-      <p class="meta">2026年8月の掲載情報、202種類・221カードです。上部の9種類と合わせて全211種類を掲載しています。公開情報による紹介で、使った記録は載せていません。現在の仕様・料金は未確認です。</p>
+      <p class="meta" id="historyIntro">2026年8月の掲載情報、202種類・221カードです。上部の9種類と合わせて全211種類を掲載しています。公開情報による紹介で、使った記録は載せていません。現在の仕様・料金は未確認です。</p>
       <p class="meta" id="historyResultMeta">この一覧の表示: 202種類（221カード）</p>
     <h2 class="section-title">8月の収集ピックアップ<span class="count">（過去のピックアップ）</span></h2>
     <section class="cards" data-group="featured">
@@ -3122,7 +3125,6 @@
       const purposeRow = document.getElementById('purposeRow');
       const resultCount = document.getElementById('resultCount');
       const clearFilters = document.getElementById('clearFilters');
-      const catalogInfo = document.getElementById('catalogInfo');
       const resultMeta = document.getElementById('resultMeta');
       const emptyState = document.getElementById('emptyState');
       const emptyWiden = document.getElementById('emptyWiden');
@@ -3131,6 +3133,13 @@
       const recentTools = document.getElementById('recentTools');
       const catalogHistory = document.getElementById('catalogHistory');
       const historyResultMeta = document.getElementById('historyResultMeta');
+      // Page-level context. Shown only on the unfiltered page so a filtered result starts right under the finder.
+      const defaultOnly = [
+        document.getElementById('catalogInfo'),
+        document.getElementById('recordGuide'),
+        document.getElementById('historyIntro'),
+        historyResultMeta
+      ];
 
       const purposes = new Map(Array.from(
         document.querySelectorAll('#purposeRow .filter-btn'),
@@ -3185,9 +3194,12 @@
         return new Set(entries.map((entry) => entry.name)).size;
       }
 
+      function isDefault() {
+        return !state.q.trim() && state.use === 'all';
+      }
+
       function render() {
         const q = state.q.trim();
-        const isDefault = !q && state.use === 'all';
         const matches = search(q);
         const visible = new Set(matches.filter((entry) => entry.keys.has(state.use)));
         const historical = [...visible].filter((entry) => entry.keys.has('historical'));
@@ -3201,8 +3213,9 @@
           button.classList.toggle('is-zero', count === 0);
         });
         resultCount.textContent = toolCount + '種類';
-        clearFilters.hidden = isDefault;
-        catalogInfo.hidden = !isDefault;
+        clearFilters.hidden = isDefault();
+        defaultOnly.forEach((element) => { element.hidden = !isDefault(); });
+        catalogHistory.classList.toggle('is-compact', !isDefault());
 
         index.forEach((entry) => {
           entry.card.style.display = visible.has(entry) ? 'block' : 'none';
@@ -3238,7 +3251,7 @@
         const wasPastStart = resultsStartAboveFinder();
         Object.assign(state, change);
         render();
-        if (wasPastStart || resultsStartAboveFinder()) {
+        if (wasPastStart || !isDefault()) {
           const stuckBottom = parseFloat(getComputedStyle(finder).top) + finder.offsetHeight;
           window.scrollBy({ top: resultMeta.getBoundingClientRect().top - stuckBottom - 8, behavior: 'instant' });
         }
@@ -3273,6 +3286,9 @@
       emptyClear.addEventListener('click', () => resetPurpose({ q: '' }));
       emptyWiden.addEventListener('click', () => resetPurpose({}));
 
+      render();
+      revealPressedPurpose();
+
       const sizes = new ResizeObserver(() => {
         const stuckTop = parseFloat(getComputedStyle(header).top) || 0;
         root.style.setProperty('--header-h', Math.floor(header.getBoundingClientRect().height + stuckTop) + 'px');
@@ -3280,9 +3296,6 @@
       });
       sizes.observe(header);
       sizes.observe(finder);
-
-      render();
-      revealPressedPurpose();
     })();
   </script>
 

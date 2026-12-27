@@ -123,8 +123,10 @@ const document = {
 const location = new URL(input.url, 'https://visionhub.jp/presentations/recommended_tools/');
 const history = {state: null, written: null, replaceState(state, title, url) { this.written = url; }};
 let timer = null;
+let scrolls = 0;
 vm.runInNewContext(input.script, {
   document, location, history, URLSearchParams,
+  window: {scrollBy() { scrolls += 1; }},
   setTimeout(callback) { timer = callback; return 1; },
   clearTimeout() { timer = null; },
   getComputedStyle() { return {top: '0px'}; },
@@ -149,7 +151,8 @@ process.stdout.write(JSON.stringify({
   widen: ids.emptyWiden.hidden ? null : ids.emptyWiden.textContent,
   hintHidden: ids.emptyHint.hidden,
   clearHidden: ids.clearFilters.hidden,
-  infoHidden: ids.catalogInfo.hidden,
+  contextHidden: ['catalogInfo', 'recordGuide', 'historyIntro', 'historyResultMeta'].map(id => ids[id].hidden),
+  scrolls,
   input: ids.searchInput.value,
   pressed: buttons.filter(button => button.attributes['aria-pressed'] === 'true').map(button => button.dataset.filter),
   buttonLabels: Object.fromEntries(buttons.map(button => [button.dataset.filter, button.textContent])),
@@ -274,7 +277,9 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(opened["input"], "Agent Plugins")
         self.assertEqual(opened["pressed"], ["agent"])
         self.assertIsNone(opened["written"])
-        self.assertEqual({**opened, "written": None}, {**chosen, "written": None})
+        self.assertEqual(opened["scrolls"], 0)
+        ignored = {"written": None, "scrolls": None}
+        self.assertEqual({**opened, **ignored}, {**chosen, **ignored})
 
     def test_unknown_purpose_in_url_shows_everything(self):
         result = self.run_filter(url="?use=no-such-purpose")
@@ -291,13 +296,18 @@ process.stdout.write(JSON.stringify({
     def test_clearing_restores_the_default_page_and_url(self):
         filtered = self.run_filter(url="?q=claude&use=agent")
         self.assertFalse(filtered["clearHidden"])
-        self.assertTrue(filtered["infoHidden"])
+        self.assertEqual(filtered["contextHidden"], [True] * 4)
         cleared = self.run_filter(url="?q=claude&use=agent", click=["clearFilters"])
         self.assertEqual(cleared["visible"], 230)
         self.assertEqual(cleared["input"], "")
         self.assertTrue(cleared["clearHidden"])
-        self.assertFalse(cleared["infoHidden"])
+        self.assertEqual(cleared["contextHidden"], [False] * 4)
         self.assertEqual(cleared["written"], "/presentations/recommended_tools/")
+
+    def test_filtering_moves_the_result_under_the_finder(self):
+        self.assertEqual(self.run_filter(purpose="docs")["scrolls"], 1)
+        self.assertEqual(self.run_filter(query="claude", purpose="docs")["scrolls"], 2)
+        self.assertEqual(self.run_filter(url="?use=docs", click=["clearFilters"])["scrolls"], 0)
 
     def test_empty_purpose_offers_the_same_words_everywhere(self):
         stuck = self.run_filter(query="Agent Plugins", purpose="meeting")
