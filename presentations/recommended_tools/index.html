@@ -3117,6 +3117,8 @@
         ['翻訳', 'translation'],
         ['ローカル', 'local']
       ].map((group) => group.map(normalize));
+      // A term of several words has to leave the query before the query is split into words.
+      const PHRASES = SYNONYMS.flat().filter((term) => term.includes(' '));
 
       const root = document.documentElement;
       const header = document.querySelector('.ntt-header');
@@ -3185,7 +3187,10 @@
       }
 
       function search(q) {
-        const words = normalize(q).split(/\s+/).filter(Boolean)
+        let rest = normalize(q).replace(/\s+/g, ' ');
+        const phrases = PHRASES.filter((phrase) => rest.includes(phrase));
+        phrases.forEach((phrase) => { rest = rest.split(phrase).join(' '); });
+        const words = [...phrases, ...rest.split(' ').filter(Boolean)]
           .map((word) => [word, ...SYNONYMS.filter((group) => group.includes(word)).flat()]);
         return index.filter(({ haystack }) => words.every((terms) => terms.some((term) => haystack.includes(term))));
       }

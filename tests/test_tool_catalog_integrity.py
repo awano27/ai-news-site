@@ -82,8 +82,11 @@ class ToolCatalogIntegrityTests(unittest.TestCase):
             if "getElementById('searchInput')" in script
         )
 
-    def run_filter(self, query=None, purpose=None, url="", click=()):
-        """Load the page at `url`, then type `query`, press `purpose` and click the ids in `click`."""
+    def run_filter(self, query=None, purpose=None, url="", click=(), layout=None):
+        """Load the page at `url`, then type `query`, press `purpose` and click the ids in `click`.
+
+        `layout` places the stuck finder and the result line, in viewport pixels.
+        """
         node = shutil.which("node")
         if node is None:
             self.skipTest("Node.js is required to execute the catalog JavaScript")
@@ -93,15 +96,20 @@ class ToolCatalogIntegrityTests(unittest.TestCase):
 const fs = require('node:fs');
 const vm = require('node:vm');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+let focused = null;
 function element(extra) {
   return {textContent: '', value: '', hidden: false, style: {setProperty() {}}, attributes: {}, handlers: {},
-    classList: {toggle() {}},
+    classList: {toggle() {}}, offsetHeight: 0, rect: {},
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(event, callback) { this.handlers[event] = callback; },
-    getBoundingClientRect() { return {top: 0, bottom: 0, left: 0, right: 0, height: 0}; },
-    focus() {}, ...extra};
+    getBoundingClientRect() { return {top: 0, bottom: 0, left: 0, right: 0, height: 0, ...this.rect}; },
+    focus() { focused = this; }, ...extra};
 }
 const ids = Object.fromEntries([...input.html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], element()]));
+const {finderTop, finderHeight, resultTop} = input.layout;
+ids.finder.offsetHeight = finderHeight;
+ids.finder.rect = {bottom: finderTop + finderHeight};
+ids.resultMeta.rect = {top: resultTop};
 const buttons = input.buttons.map(button => element({
   textContent: button.label, dataset: {filter: button.key}, closest() { return this; }
 }));
@@ -123,13 +131,13 @@ const document = {
 const location = new URL(input.url, 'https://visionhub.jp/presentations/recommended_tools/');
 const history = {state: null, written: null, replaceState(state, title, url) { this.written = url; }};
 let timer = null;
-let scrolls = 0;
+const scrolls = [];
 vm.runInNewContext(input.script, {
   document, location, history, URLSearchParams,
-  window: {scrollBy() { scrolls += 1; }},
+  window: {scrollBy(options) { scrolls.push(options.top); }},
   setTimeout(callback) { timer = callback; return 1; },
   clearTimeout() { timer = null; },
-  getComputedStyle() { return {top: '0px'}; },
+  getComputedStyle(target) { return {top: (target === ids.finder ? finderTop : 0) + 'px'}; },
   ResizeObserver: class { observe() {} }
 });
 if (input.query !== null) {
@@ -153,6 +161,7 @@ process.stdout.write(JSON.stringify({
   clearHidden: ids.clearFilters.hidden,
   contextHidden: ['catalogInfo', 'recordGuide', 'historyIntro', 'historyResultMeta'].map(id => ids[id].hidden),
   scrolls,
+  focused: focused && focused.dataset ? focused.dataset.filter : null,
   input: ids.searchInput.value,
   pressed: buttons.filter(button => button.attributes['aria-pressed'] === 'true').map(button => button.dataset.filter),
   buttonLabels: Object.fromEntries(buttons.map(button => [button.dataset.filter, button.textContent])),
@@ -165,7 +174,8 @@ process.stdout.write(JSON.stringify({
             [node, "-e", adapter],
             input=json.dumps({"script": self.script, "html": self.html, "cards": self.cards,
                               "buttons": self.buttons, "query": query, "purpose": purpose,
-                              "url": url, "click": list(click)}),
+                              "url": url, "click": list(click),
+                              "layout": {"finderTop": 0, "finderHeight": 0, "resultTop": 0, **(layout or {})}}),
             text=True, encoding="utf-8", capture_output=True, check=True,
         )
         return json.loads(result.stdout)
@@ -255,6 +265,11 @@ process.stdout.write(JSON.stringify({
                 expected = self.run_filter(query=word)
                 self.assertGreater(expected["visible"], 0)
                 self.assertEqual(self.run_filter(query=reading)["summary"], expected["summary"])
+        phrase = self.run_filter(query="open　 source")
+        self.assertGreater(phrase["visible"], 0)
+        self.assertEqual(phrase["summary"], self.run_filter(query="oss")["summary"])
+        both = self.run_filter(query="open source claude")
+        self.assertEqual(both["summary"], self.run_filter(query="claude oss")["summary"])
         written = sum("無料" in card["text"] for card in self.cards)
         self.assertGreater(written, 0)
         self.assertGreaterEqual(self.run_filter(query="free")["visible"], written)
@@ -277,7 +292,7 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(opened["input"], "Agent Plugins")
         self.assertEqual(opened["pressed"], ["agent"])
         self.assertIsNone(opened["written"])
-        self.assertEqual(opened["scrolls"], 0)
+        self.assertEqual(opened["scrolls"], [])
         ignored = {"written": None, "scrolls": None}
         self.assertEqual({**opened, **ignored}, {**chosen, **ignored})
 
@@ -302,12 +317,19 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(cleared["input"], "")
         self.assertTrue(cleared["clearHidden"])
         self.assertEqual(cleared["contextHidden"], [False] * 4)
+        self.assertEqual(cleared["focused"], "all")
         self.assertEqual(cleared["written"], "/presentations/recommended_tools/")
 
-    def test_filtering_moves_the_result_under_the_finder(self):
-        self.assertEqual(self.run_filter(purpose="docs")["scrolls"], 1)
-        self.assertEqual(self.run_filter(query="claude", purpose="docs")["scrolls"], 2)
-        self.assertEqual(self.run_filter(url="?use=docs", click=["clearFilters"])["scrolls"], 0)
+    def test_filtering_moves_the_result_line_to_8px_under_the_finder(self):
+        below = {"finderTop": 60, "finderHeight": 100, "resultTop": 400}
+        self.assertEqual(self.run_filter(purpose="docs", layout=below)["scrolls"], [232])
+        self.assertEqual(self.run_filter(query="claude", purpose="docs", layout=below)["scrolls"], [232, 232])
+
+    def test_clearing_scrolls_only_when_the_result_line_is_out_of_view(self):
+        below = {"finderTop": 60, "finderHeight": 100, "resultTop": 400}
+        self.assertEqual(self.run_filter(url="?use=docs", click=["clearFilters"], layout=below)["scrolls"], [])
+        above = {"finderTop": 60, "finderHeight": 100, "resultTop": -500}
+        self.assertEqual(self.run_filter(url="?use=docs", click=["clearFilters"], layout=above)["scrolls"], [-668])
 
     def test_empty_purpose_offers_the_same_words_everywhere(self):
         stuck = self.run_filter(query="Agent Plugins", purpose="meeting")
@@ -318,6 +340,7 @@ process.stdout.write(JSON.stringify({
         widened = self.run_filter(query="Agent Plugins", purpose="meeting", click=["emptyWiden"])
         self.assertEqual(widened["summary"], everywhere["summary"])
         self.assertEqual(widened["pressed"], ["all"])
+        self.assertEqual(widened["focused"], "all")
 
     def test_button_count_is_what_pressing_it_shows(self):
         labels = self.run_filter(query="claude")["buttonLabels"]
