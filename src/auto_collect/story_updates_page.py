@@ -93,7 +93,7 @@ def render_page(threads: Threads) -> str:
   <main id="main">
     <h1>{TITLE}</h1>
     <p>{DESCRIPTION}</p>
-    <p>製品名が同じだけの記事や、同じ発表の言い換えは続報に含めていません。掲載日、出来事の発生日、情報を確認した日を分けて示します。過去の記事の本文と当時の判定は変えていません。</p>
+    <p>製品名が同じだけの記事や、同じ発表の言い換えは続報に含めていません。掲載日、出来事の発生日、情報を確認した日を分けて示します。続報を理由に、過去の記事の本文や当時の判定を書き換えることはありません。誤りを直した記事には、日報のページに「訂正」と記しています。</p>
 {sections}
   </main>
   <footer class="ntt-footer"><div class="ntt-footer-row"><a class="ntt-footer-brand" href="../index.html">VisionHub</a><a href="news_archive.html">過去のニュースを検索する →</a></div></footer>
