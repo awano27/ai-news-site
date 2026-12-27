@@ -4,6 +4,7 @@ Runs the page's real filtering JavaScript against a minimal DOM adapter.
 No network calls or package installation are needed (Python + Node.js).
 """
 
+from collections import Counter
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -185,33 +186,27 @@ process.stdout.write(JSON.stringify({
         self.assertRegex(self.html, r'<section\b[^>]*id="catalogHistory"[^>]*>')
         self.assertNotIn('209ツール', self.html)
         self.assertIn('直近確認: 7候補', self.html)
-        self.assertIn('全211種類・230カード', self.html)
+        self.assertIn('>全211種類<', self.html)
         historical = [card for card in self.cards if 'historical' in card['tags'].split(',')]
-        self.assertEqual(len(historical), 221)
-        self.assertEqual(len({card['name'].strip() for card in historical}), 202)
-        self.assertEqual(len(self.cards), 230)
-        self.assertEqual(len({card['name'].strip() for card in self.cards}), 211)
+        self.assertEqual(len(historical), 202)
+        self.assertEqual(len(self.cards), 211)
         for card in historical:
             self.assertEqual(card['text'].count(NOTE), 1)
         for card in self.cards:
             self.assertTrue(card['text'].strip().startswith(card['name'].strip()), card['name'])
 
+    def test_each_tool_has_one_card(self):
+        names = Counter(card['name'].strip() for card in self.cards)
+        self.assertEqual([name for name, count in names.items() if count > 1], [])
+
     def test_default_shows_all_tools(self):
         result = self.run_filter()
-        self.assertEqual(result["visible"], 230)
-        self.assertEqual(result['historicalVisible'], 221)
-        self.assertEqual(result["summary"], "表示ツール: 211種類（230カード）")
+        self.assertEqual(result["visible"], 211)
+        self.assertEqual(result['historicalVisible'], 202)
+        self.assertEqual(result["summary"], "表示ツール: 211種類")
         self.assertEqual(result["emptyDisplay"], "none")
         self.assertEqual(result['historyDisplay'], '')
         self.assertEqual(result['recentDisplay'], '')
-
-    def test_search_counts_repeated_tool_once(self):
-        result = self.run_filter(query="Agent Plugins")
-        matching = [card for card in self.cards if "agent plugins" in card["text"].lower()]
-        unique = len({card["name"].strip() for card in matching})
-        self.assertGreater(len(matching), unique)
-        self.assertEqual(result["summary"], f"表示ツール: {unique}種類（{len(matching)}カード）")
-        self.assertEqual(result['historySummary'], f"この一覧の表示: {unique}種類（{len(matching)}カード）")
 
     def test_old_search_finds_results_without_an_extra_action(self):
         result = self.run_filter(query="Agent Plugins")
@@ -221,9 +216,9 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(result['recentDisplay'], 'none')
         self.assertEqual(result['emptyDisplay'], 'none')
 
-    def test_history_count_distinguishes_tool_names_and_cards(self):
+    def test_history_count_covers_only_the_archive(self):
         result = self.run_filter()
-        self.assertEqual(result['historySummary'], 'この一覧の表示: 202種類（221カード）')
+        self.assertEqual(result['historySummary'], 'この一覧の表示: 202種類')
 
     def test_new_candidates_remain_searchable(self):
         for name in ['Google Colab', 'Strata']:
@@ -241,13 +236,12 @@ process.stdout.write(JSON.stringify({
     def test_purpose_filter_keeps_real_card_visibility(self):
         result = self.run_filter(purpose="docs")
         matching = [card for card in self.cards if "docs" in card["tags"].split(",")]
-        unique = len({card["name"].strip() for card in matching})
         self.assertEqual(result["visible"], len(matching))
-        self.assertEqual(result["summary"], f"表示ツール: {unique}種類（{len(matching)}カード）")
+        self.assertEqual(result["summary"], f"表示ツール: {len(matching)}種類")
 
     def test_unmatched_search_shows_zero_and_empty_state(self):
         result = self.run_filter(query="not-a-real-tool-catalog-fixture-2026")
-        self.assertEqual(result["summary"], "表示ツール: 0種類（0カード）")
+        self.assertEqual(result["summary"], "表示ツール: 0種類")
         self.assertEqual(result["visible"], 0)
         self.assertEqual(result["emptyDisplay"], "block")
         self.assertIsNone(result["widen"])
@@ -298,7 +292,7 @@ process.stdout.write(JSON.stringify({
 
     def test_unknown_purpose_in_url_shows_everything(self):
         result = self.run_filter(url="?use=no-such-purpose")
-        self.assertEqual(result["visible"], 230)
+        self.assertEqual(result["visible"], 211)
         self.assertEqual(result["pressed"], ["all"])
 
     def test_change_is_written_to_the_url(self):
@@ -313,7 +307,7 @@ process.stdout.write(JSON.stringify({
         self.assertFalse(filtered["clearHidden"])
         self.assertEqual(filtered["contextHidden"], [True] * 4)
         cleared = self.run_filter(url="?q=claude&use=agent", click=["clearFilters"])
-        self.assertEqual(cleared["visible"], 230)
+        self.assertEqual(cleared["visible"], 211)
         self.assertEqual(cleared["input"], "")
         self.assertTrue(cleared["clearHidden"])
         self.assertEqual(cleared["contextHidden"], [False] * 4)
