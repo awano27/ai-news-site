@@ -50,7 +50,7 @@ index.html / Hub / スライドに貼り付けできる、**404 リスクゼロ*
       <span class="res-num">04</span>
       <div class="res-body">
         <div class="res-title">おすすめAIツール厳選集</div>
-        <div class="res-desc">職種別・用途別カタログ。</div>
+        <div class="res-desc">用途別カタログ。</div>
       </div>
     </a>
   </div>
