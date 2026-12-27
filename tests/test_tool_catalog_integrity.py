@@ -81,12 +81,13 @@ class ToolCatalogIntegrityTests(unittest.TestCase):
         cls.scripts = re.findall(r"<script>(.*?)</script>", cls.html, re.S)
 
     def run_filter(self, query=None, purpose=None, url="", click=(), layout=None,
-                   then=(), cards=None, broken=False):
+                   then=(), cards=None, broken=False, unparsable=False):
         """Load the page at `url`, then type `query`, press `purpose` and click the ids in `click`.
 
         `layout` places the stuck finder and the result line, in viewport pixels.
         `then` lists further actions: ("type", query), ("purpose", key), ("click", id) or ("press", card name).
         `cards` replaces the page's cards. `broken` makes startup fail at its last step.
+        `unparsable` puts a syntax error into the catalog script.
         """
         actions = [("type", query)] if query is not None else []
         actions += [("purpose", purpose)] if purpose is not None else []
@@ -169,12 +170,15 @@ const page = vm.createContext({
   getComputedStyle(target) { return {top: (target === ids.finder ? finderTop : 0) + 'px'}; },
   ResizeObserver: class { observe() { if (input.broken) throw new Error('startup failed'); } }
 });
-let failure = null;
-try {
-  input.scripts.forEach(script => vm.runInContext(script, page));
-} catch (error) {
-  failure = error.message;
-}
+// As in a browser, a script that fails does not stop the scripts after it.
+const failures = [];
+input.scripts.forEach(script => {
+  try {
+    vm.runInContext(script, page);
+  } catch (error) {
+    failures.push(error.name + ': ' + error.message);
+  }
+});
 const act = {
   type(query) {
     ids.searchInput.value = query;
@@ -188,6 +192,7 @@ const act = {
 };
 input.actions.forEach(([kind, value]) => act[kind](value));
 if (timer) timer();
+const failure = failures.join('; ') || null;
 const shown = cards.filter(card => card.style.display !== 'none');
 process.stdout.write(JSON.stringify({
   summary: ids.resultMeta.textContent,
@@ -218,9 +223,11 @@ process.stdout.write(JSON.stringify({
     hidden: ids.expandAll.hidden}
 }));
 """
+        scripts = [")" + script if unparsable and "getElementById('searchInput')" in script else script
+                   for script in self.scripts]
         result = subprocess.run(
             [node, "-e", adapter],
-            input=json.dumps({"scripts": self.scripts, "html": self.html,
+            input=json.dumps({"scripts": scripts, "html": self.html,
                               "cards": self.cards if cards is None else cards,
                               "buttons": self.buttons, "url": url, "actions": actions, "broken": broken,
                               "layout": {"finderTop": 0, "finderHeight": 0, "resultTop": 0, **(layout or {})}}),
@@ -466,10 +473,16 @@ process.stdout.write(JSON.stringify({
 
     def test_failed_startup_leaves_full_cards(self):
         result = self.run_filter(broken=True)
-        self.assertEqual(result["failure"], "startup failed")
+        self.assertEqual(result["failure"], "Error: startup failed")
         self.assertFalse(result["js"])
         self.assertEqual(result["toggles"], 0)
         self.assertEqual(result["visible"], 211)
+
+    def test_script_that_does_not_parse_leaves_full_cards(self):
+        result = self.run_filter(unparsable=True)
+        self.assertTrue(result["failure"].startswith("SyntaxError"))
+        self.assertFalse(result["js"])
+        self.assertEqual(result["toggles"], 0)
 
 
 if __name__ == "__main__":

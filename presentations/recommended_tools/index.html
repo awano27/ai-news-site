@@ -433,6 +433,7 @@
     @media (pointer: coarse) {
       .filter-btn { min-height: 44px; }
       .tool-card .btn, .empty .btn { display: inline-flex; align-items: center; min-height: 44px; }
+      .is-open .card-toggle::before { inset: -10px -14px -12px; }
     }
   </style>
 <!-- GA4_INJECTED v1 -->
@@ -3132,12 +3133,14 @@
       sizes.observe(finder);
     }
 
-    try {
-      startCatalog();
-    } catch (error) {
+    startCatalog();
+    window.catalogStarted = true;
+  </script>
+  <script>
+    // A script of its own, so that it also runs when the one above fails to parse.
+    if (!window.catalogStarted) {
       document.documentElement.classList.remove('js');
       document.querySelectorAll('.card-toggle').forEach((toggle) => toggle.replaceWith(toggle.textContent));
-      throw error;
     }
   </script>
 
