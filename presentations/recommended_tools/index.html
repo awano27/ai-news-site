@@ -18,6 +18,13 @@
       --chip: #eef3fa;
       --shadow: 0 8px 24px rgba(16, 35, 60, 0.08);
       --radius: 14px;
+      /* First-paint values. The script replaces them with measured heights. */
+      --header-h: 69px;
+      --finder-h: 104px;
+    }
+
+    @media (max-width: 880px) {
+      :root { --header-h: 41px; }
     }
 
     * { box-sizing: border-box; }
@@ -49,55 +56,110 @@
       line-height: 1.3;
     }
 
-    .lead {
-      margin: 10px 0 4px;
-      color: var(--muted);
-      font-size: 15px;
-    }
-
     .meta {
       margin: 0;
-      color: #6b7a90;
+      color: var(--muted);
       font-size: 13px;
     }
 
-    .controls {
-      margin-top: 16px;
-      display: grid;
+    html { scroll-padding-top: calc(var(--header-h) + var(--finder-h) + 8px); }
+    /* The padding covers the stuck search box itself, so browsers would scroll the page on every keypress in it. */
+    html:has(.finder :focus) { scroll-padding-top: 0; }
+    [hidden] { display: none !important; }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The clipped shadow paints the bar edge to edge without widening the page. */
+    .finder {
+      position: sticky;
+      top: var(--header-h);
+      z-index: 50;
+      padding: 8px 0;
+      margin-bottom: 12px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      box-shadow: 0 0 0 100vmax var(--bg);
+      clip-path: inset(0 -100vmax);
+    }
+
+    .finder-search {
+      display: flex;
+      align-items: center;
       gap: 10px;
     }
 
     .search {
-      width: 100%;
-      border: 1px solid var(--line);
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      border: 1px solid #7f8da3;
       border-radius: 12px;
-      padding: 12px 14px;
+      padding: 0 14px;
+      font: inherit;
       font-size: 16px;
+      color: var(--text);
       background: #fff;
+    }
+
+    .result-count {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .clear-btn {
+      height: 44px;
+      border: 0;
+      padding: 0 4px;
+      background: none;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--brand);
+      white-space: nowrap;
+      cursor: pointer;
     }
 
     .filter-row {
       display: flex;
-      flex-wrap: wrap;
       gap: 8px;
+      margin-top: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
 
     .filter-btn {
+      flex: none;
       border: 1px solid var(--line);
       background: #fff;
       border-radius: 999px;
       padding: 7px 12px;
+      font: inherit;
       font-size: 14px;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
       cursor: pointer;
       color: var(--text);
     }
 
-    .filter-btn.active {
+    .filter-btn[aria-pressed="true"] {
       background: var(--brand-soft);
-      border-color: #b9d2ff;
+      border-color: var(--brand);
       color: var(--brand);
       font-weight: 700;
     }
+
+    .filter-btn.is-zero { color: var(--muted); background: transparent; border-style: dashed; }
+    .search:focus-visible, .clear-btn:focus-visible, .filter-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 
     .result-meta {
       margin-top: 6px;
@@ -151,7 +213,6 @@
       font-weight: 700;
     }
 
-    .hero-badge.warn { background: #fff5e7; color: #b35a00; }
     .hero-badge.muted { background: #eef3fa; color: #566379; }
 
     .highlights {
@@ -170,29 +231,6 @@
       color: var(--brand);
       font-weight: 700;
       text-decoration: none;
-    }
-
-    .guide-grid {
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    }
-
-    .guide-item {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-    }
-
-    .guide-item h3 {
-      margin: 0 0 6px;
-      font-size: 16px;
-      line-height: 1.4;
-    }
-
-    .guide-item p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--muted);
     }
 
     .cards {
@@ -329,13 +367,16 @@
 
     .empty {
       display: none;
-      margin-top: 12px;
+      margin: 12px 0 24px;
       padding: 14px;
       border: 1px dashed #aac0dc;
       border-radius: 12px;
       color: #315072;
       background: #f4f8ff;
     }
+
+    .empty p { margin: 0 0 10px; }
+    .empty button { font-family: inherit; cursor: pointer; }
 
     .footer-note {
       margin-top: 26px;
@@ -344,10 +385,25 @@
     }
 
     @media (max-width: 760px) {
-      .container { padding-top: 14px; }
+      .ntt-subhero { padding: 16px 0 14px; }
+      .ntt-subhero-eyebrow { margin-bottom: 4px; }
+      .ntt-subhero-title { margin-bottom: 6px; }
+      .ntt-subhero-lead { line-height: 1.65; }
+      .container { padding-top: 0; }
       .hero { padding: 14px; }
       .cards { grid-template-columns: 1fr; }
       .record-list > div { grid-template-columns: 1fr; }
+    }
+
+    /* A mouse cannot swipe the row, so it gets tighter buttons and a scrollbar when they still overflow. */
+    @media (pointer: fine) {
+      .filter-row { gap: 6px; scrollbar-width: thin; }
+      .filter-btn { padding: 5px 8px; font-size: 13px; }
+    }
+
+    @media (pointer: coarse) {
+      .filter-btn { min-height: 44px; }
+      .tool-card .btn, .empty .btn { display: inline-flex; align-items: center; min-height: 44px; }
     }
   </style>
 <!-- GA4_INJECTED v1 -->
@@ -421,13 +477,34 @@
     <div class="ntt-subhero-inner">
       <div class="ntt-subhero-eyebrow">Recommended Tools</div>
       <h1 class="ntt-subhero-title">おすすめAIツール</h1>
-      <p class="ntt-subhero-lead">最近情報を確認した9種類を上部に、これまで掲載したツールを下部にまとめました。全211種類を目的・職種やキーワードで探せます。</p>
+      <p class="ntt-subhero-lead">用途やキーワードで、全211種類のAIツールから探せます。運営者が使った記録のあるツールと、公開情報だけで紹介しているツールを分けて掲載しています。</p>
     </div>
   </section>
 
   <main class="container">
-    <section class="hero">
-      <p class="lead" style="display:none;">選び方をシンプルにしました。まず「目的」、次に「職種」で絞り、気になるツールだけ確認してください。</p>
+    <div class="finder" id="finder">
+      <div class="finder-search">
+        <label class="visually-hidden" for="searchInput">全ツールを検索</label>
+        <input id="searchInput" class="search" type="search" autocomplete="off" placeholder="ツール名・用途で検索（例: 議事録、自動化、Claude）" />
+        <span class="result-count" id="resultCount" aria-hidden="true">211種類</span>
+        <button class="clear-btn" id="clearFilters" type="button" hidden>条件をクリア</button>
+      </div>
+      <div class="filter-row" id="purposeRow" role="group" aria-label="用途で絞り込み">
+        <button class="filter-btn" data-filter="all" type="button" aria-pressed="true">すべて</button>
+        <button class="filter-btn" data-filter="public-candidate" type="button" aria-pressed="false">注目候補</button>
+        <button class="filter-btn" data-filter="recorded" type="button" aria-pressed="false">利用記録あり</button>
+        <button class="filter-btn" data-filter="agent" type="button" aria-pressed="false">エージェント</button>
+        <button class="filter-btn" data-filter="dev" type="button" aria-pressed="false">開発</button>
+        <button class="filter-btn" data-filter="meeting" type="button" aria-pressed="false">会議・音声</button>
+        <button class="filter-btn" data-filter="docs" type="button" aria-pressed="false">資料・ナレッジ</button>
+        <button class="filter-btn" data-filter="automation" type="button" aria-pressed="false">自動化</button>
+        <button class="filter-btn" data-filter="cost-opt" type="button" aria-pressed="false">コスト最適化</button>
+        <button class="filter-btn" data-filter="emerging" type="button" aria-pressed="false">新モデル</button>
+        <button class="filter-btn" data-filter="oss" type="button" aria-pressed="false">OSS</button>
+      </div>
+    </div>
+
+    <section class="hero" id="catalogInfo">
       <p class="meta">編集更新: 2026年12月27日（検索と絞り込みを改善、リンク切れを修正） ／ 実行ログとノートの確認期間: 2026年10月1〜11日</p>
       <div class="hero-badges">
         <span class="hero-badge">全211種類・230カード</span>
@@ -435,31 +512,15 @@
         <span class="hero-badge">利用記録を確認: 2ツール</span>
         <span class="hero-badge muted">収集情報は実利用と区別</span>
       </div>
-
-      <div class="controls">
-        <label class="meta" for="searchInput">全ツールを検索</label>
-        <input id="searchInput" class="search" type="text" placeholder="ツール名・用途で検索（例: 議事録, 自動化, 開発）" />
-        <div class="filter-row" id="purposeRow" aria-label="目的で絞り込み">
-          <button class="filter-btn active" data-filter="all" type="button">すべて</button>
-          <button class="filter-btn" data-filter="public-candidate" type="button">注目候補</button>
-          <button class="filter-btn" data-filter="recorded" type="button">利用記録あり</button>
-          <button class="filter-btn" data-filter="agent" type="button">エージェント</button>
-          <button class="filter-btn" data-filter="dev" type="button">開発</button>
-          <button class="filter-btn" data-filter="docs" type="button">資料・ナレッジ</button>
-          <button class="filter-btn" data-filter="automation" type="button">自動化</button>
-          <button class="filter-btn" data-filter="oss" type="button">OSS</button>
-        </div>
-        <div class="filter-row" id="roleRow" aria-label="職種で絞り込み">
-          <button class="filter-btn active" data-role="all" type="button">職種: すべて</button>
-          <button class="filter-btn" data-role="biz" type="button">ビジネス</button>
-          <button class="filter-btn" data-role="pm" type="button">企画・PM</button>
-          <button class="filter-btn" data-role="dev" type="button">開発</button>
-        </div>
-        <p class="meta">上部の9種類と下部の202種類をまとめて検索できます。同じツールを複数の欄に掲載しているため、種類数とカード数が異なります。</p>
-        <p class="result-meta" id="resultMeta" role="status" aria-live="polite">表示ツール: 211種類（230カード）</p>
-        <p class="empty" id="emptyState">条件に一致するツールがありません。検索語を短くするか、フィルターを「すべて」に戻してください。</p>
-      </div>
+      <p class="meta">上部の9種類と下部の202種類をまとめて検索できます。同じツールを複数の欄に掲載しているため、種類数とカード数が異なります。</p>
     </section>
+    <p class="result-meta" id="resultMeta" role="status" aria-live="polite">表示ツール: 211種類（230カード）</p>
+    <div class="empty" id="emptyState">
+      <p>条件に一致するツールがありません。</p>
+      <p id="emptyHint">別の言い方も試してください（例: 議事録、自動化、OSS）。</p>
+      <button class="btn primary" id="emptyWiden" type="button" hidden></button>
+      <button class="btn" id="emptyClear" type="button">条件をクリア</button>
+    </div>
 
     <div id="recentTools">
     <h2 class="section-title">使った記録があるか、紹介だけか</h2>
@@ -3027,130 +3088,128 @@
 
   <script>
     (function () {
+      // A search word also finds cards that contain any other term in its group.
+      const SYNONYMS = [
+        ['claude', 'クロード'],
+        ['chatgpt', 'チャットgpt', 'チャットジーピーティー'],
+        ['gemini', 'ジェミニ'],
+        ['grok', 'グロック'],
+        ['cursor', 'カーソル'],
+        ['copilot', 'コパイロット'],
+        ['notion', 'ノーション'],
+        ['obsidian', 'オブシディアン'],
+        ['github', 'ギットハブ'],
+        ['free', '無料'],
+        ['oss', 'オープンソース', 'open source'],
+        ['議事録', 'ぎじろく', 'minutes'],
+        ['会議', 'meeting', 'ミーティング'],
+        ['エージェント', 'agent'],
+        ['自動化', 'automation'],
+        ['音声', 'voice'],
+        ['文字起こし', 'transcription'],
+        ['画像', 'image'],
+        ['動画', 'video'],
+        ['検索', 'search'],
+        ['要約', 'summary'],
+        ['翻訳', 'translation'],
+        ['ローカル', 'local']
+      ].map((group) => group.map(normalize));
+
+      const root = document.documentElement;
+      const header = document.querySelector('.ntt-header');
+      const finder = document.getElementById('finder');
       const searchInput = document.getElementById('searchInput');
       const purposeRow = document.getElementById('purposeRow');
-      const roleRow = document.getElementById('roleRow');
-      const purposeBtns = Array.from(document.querySelectorAll('#purposeRow .filter-btn'));
-      const roleBtns = Array.from(document.querySelectorAll('#roleRow .filter-btn'));
-      const cards = Array.from(document.querySelectorAll('.tool-card'));
+      const resultCount = document.getElementById('resultCount');
+      const clearFilters = document.getElementById('clearFilters');
+      const catalogInfo = document.getElementById('catalogInfo');
       const resultMeta = document.getElementById('resultMeta');
       const emptyState = document.getElementById('emptyState');
+      const emptyWiden = document.getElementById('emptyWiden');
+      const emptyHint = document.getElementById('emptyHint');
+      const emptyClear = document.getElementById('emptyClear');
       const recentTools = document.getElementById('recentTools');
       const catalogHistory = document.getElementById('catalogHistory');
       const historyResultMeta = document.getElementById('historyResultMeta');
 
-      const APRIL_ADDED = new Set([
-        'OpenAI Symphony', 'CUA / CuaBot', '源内（Gennai）',
-        'Grok', 'Qwen Code', 'gstack', 'Claude Advisor', 'DMax', 'Google Finance Deep Research',
-        'webclaw', 'Hermes Agent',
-        'AirLLM', 'LibreChat', 'Hyperframes', 'Fincept Terminal',
-        'Floom', 'visual-explainer', 'Context Mode', 'LangExtract',
-        'Buzz', 'HearoPilot',
-        'OpenKB', 'Obsidian Second Brain',
-        'Claude Ads', 'Agentic Inbox', 'Toprank', 'DokodemoLLM', 'Cai'
-      ]);
-      const MAY_ADDED = new Set([
-        // 2026-08-14
-        'Gemini 3.7 Flash',
-        // 2026-08-13
-        'Grok 4.6',
-        // legacy May batch
-        'Claude Cowork', 'Palma', 'Archify',
-        'Repomix', 'mcp-memory-service', 'Google Workspace MCP', 'stealth-browser-mcp',
-        'LLMLingua', 'OpenObserve', 'CanIRun.ai',
-        'waza', 'codex-phone-lab',
-        // 2026-08-12 refresh (recent)
-        'Grok Bot', 'Meta Muse Glimmer', 'GPT-5.6-Cyber（Daybreak）', 'GenOffice',
-        'Meta Muse Code', 'NVIDIA NOOA', 'Agent Plugins', 'DeepSeek V4-Flash',
-        'Gemini Spark', 'Qwen3.8-Max', 'Grok Imagine Image 2.0', 'YC QM',
-        // 2026-08-12 Obsidian harvest
-        'Claude Task Viewer',
-        'Archestra',
-        'prompt-cache',
-        'Agent Orchestrator',
-        'EpicStaff',
-        'OpenContext',
-        'wigolo',
-        'Firecrawl Web Agent',
-        'Blueprint MCP',
-        'Sourcebot',
-        'Eraser AI Architecture Diagram Generator',
-        'Presentation AI',
-        'Meetily',
-        // 2026-08-29 Obsidian harvest
-        'orca',
-        'Google Meet 対面議事録AI',
-        'Skales',
-        'AIUsage',
-        'LikeC4',
-        'Skills-4-SE',
-        'NoteGen',
-        'DeepSeek OCR Web App',
-        'Tablecruncher',
-        'PipesHub'
-      ]);
-      const RECENT_ADDED = MAY_ADDED;
-      cards.forEach((card) => {
-        const h3 = card.querySelector('h3');
-        const name = h3 ? h3.textContent.trim() : '';
-        if (APRIL_ADDED.has(name)) {
-          const existing = card.dataset.tags || '';
-          card.dataset.tags = existing ? existing + ',added-april' : 'added-april';
-        }
-        if (MAY_ADDED.has(name)) {
-          const existing = card.dataset.tags || '';
-          card.dataset.tags = existing ? existing + ',added-may' : 'added-may';
-        }
+      const purposes = new Map(Array.from(
+        document.querySelectorAll('#purposeRow .filter-btn'),
+        (button) => [button.dataset.filter, { button, label: button.textContent.trim() }]
+      ));
+
+      const index = Array.from(document.querySelectorAll('.tool-card'), (card) => {
+        const note = card.querySelector('.archive-note');
+        const text = note ? card.textContent.replace(note.textContent, '') : card.textContent;
+        const tags = card.dataset.tags.split(',').map((tag) => tag.trim());
+        return {
+          card,
+          name: card.querySelector('h3').textContent.trim(),
+          keys: new Set(['all', ...tags]),
+          haystack: normalize(text)
+        };
       });
 
-      let activePurpose = 'all';
-      let activeRole = 'all';
+      const state = readUrl();
+      let urlTimer;
 
-      function inferRolesFromTags(tags) {
-        const roles = new Set();
-        if (tags.includes('meeting') || tags.includes('docs') || tags.includes('automation') || tags.includes('agent') || tags.includes('cost-opt')) roles.add('biz');
-        if (tags.includes('docs') || tags.includes('automation') || tags.includes('meeting') || tags.includes('agent') || tags.includes('cost-opt') || tags.includes('emerging')) roles.add('pm');
-        if (tags.includes('dev') || tags.includes('automation') || tags.includes('agent') || tags.includes('emerging')) roles.add('dev');
-        if (roles.size === 0) roles.add('biz');
-        return Array.from(roles);
+      function normalize(text) {
+        return text.normalize('NFKC').toLowerCase()
+          .replace(/[\u30A1-\u30F6]/g, (kana) => String.fromCharCode(kana.charCodeAt(0) - 0x60));
       }
 
-      function applyFilters() {
-        const query = (searchInput.value || '').toLowerCase().trim();
-        const tokens = query ? query.split(/\s+/).filter(Boolean) : [];
-        let count = 0;
-        let archiveCount = 0;
-        const visibleToolNames = new Set();
-        const archiveNames = new Set();
+      function readUrl() {
+        const params = new URLSearchParams(location.search);
+        const use = params.get('use');
+        return { q: params.get('q') || '', use: purposes.has(use) ? use : 'all' };
+      }
 
-        cards.forEach((card) => {
-          const tags = (card.dataset.tags || '').split(',').map((t) => t.trim());
-          const roles = card.dataset.roles
-            ? card.dataset.roles.split(',').map((r) => r.trim())
-            : inferRolesFromTags(tags);
-          const text = card.textContent.toLowerCase();
+      function writeUrl() {
+        const params = new URLSearchParams();
+        if (state.q.trim()) params.set('q', state.q.trim());
+        if (state.use !== 'all') params.set('use', state.use);
+        const query = params.toString();
+        try {
+          history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+        } catch (error) {
+          // Safari throws when replaceState is called too often. The filter itself still works.
+        }
+      }
 
-          const matchPurpose = activePurpose === 'all' ? true : tags.includes(activePurpose);
-          const matchRole = activeRole === 'all' ? true : roles.includes(activeRole);
-          const matchSearch = tokens.length === 0 ? true : tokens.every((t) => text.includes(t));
+      function search(q) {
+        const words = normalize(q).split(/\s+/).filter(Boolean)
+          .map((word) => [word, ...SYNONYMS.filter((group) => group.includes(word)).flat()]);
+        return index.filter(({ haystack }) => words.every((terms) => terms.some((term) => haystack.includes(term))));
+      }
 
-          const historical = tags.includes('historical');
-          const visible = matchPurpose && matchRole && matchSearch;
-          card.style.display = visible ? 'block' : 'none';
-          if (visible) {
-            const name = card.querySelector('h3').textContent.trim();
-            count += 1;
-            visibleToolNames.add(name);
-            if (historical) {
-              archiveCount += 1;
-              archiveNames.add(name);
-            }
-          }
+      function countNames(entries) {
+        return new Set(entries.map((entry) => entry.name)).size;
+      }
+
+      function render() {
+        const q = state.q.trim();
+        const isDefault = !q && state.use === 'all';
+        const matches = search(q);
+        const visible = new Set(matches.filter((entry) => entry.keys.has(state.use)));
+        const historical = [...visible].filter((entry) => entry.keys.has('historical'));
+        const toolCount = countNames([...visible]);
+
+        if (searchInput.value !== state.q) searchInput.value = state.q;
+        purposes.forEach(({ button, label }, key) => {
+          const count = countNames(matches.filter((entry) => entry.keys.has(key)));
+          button.textContent = label + ' ' + count;
+          button.setAttribute('aria-pressed', String(key === state.use));
+          button.classList.toggle('is-zero', count === 0);
         });
+        resultCount.textContent = toolCount + '種類';
+        clearFilters.hidden = isDefault;
+        catalogInfo.hidden = !isDefault;
 
+        index.forEach((entry) => {
+          entry.card.style.display = visible.has(entry) ? 'block' : 'none';
+        });
         document.querySelectorAll('.cards[data-group]').forEach((section) => {
           const visibleCount = Array.from(section.querySelectorAll('.tool-card'))
-            .filter((c) => c.style.display !== 'none').length;
+            .filter((card) => card.style.display !== 'none').length;
           const heading = section.previousElementSibling;
           if (heading && heading.classList.contains('section-title')) {
             const countEl = heading.querySelector('.count');
@@ -3159,34 +3218,71 @@
           }
           section.style.display = visibleCount === 0 ? 'none' : '';
         });
+        resultMeta.textContent = '表示ツール: ' + toolCount + '種類（' + visible.size + 'カード）';
+        historyResultMeta.textContent = 'この一覧の表示: ' + countNames(historical) + '種類（' + historical.length + 'カード）';
+        recentTools.style.display = visible.size === historical.length ? 'none' : '';
+        catalogHistory.style.display = historical.length === 0 ? 'none' : '';
 
-        resultMeta.textContent = '表示ツール: ' + visibleToolNames.size + '種類（' + count + 'カード）';
-        historyResultMeta.textContent = 'この一覧の表示: ' + archiveNames.size + '種類（' + archiveCount + 'カード）';
-        recentTools.style.display = count === archiveCount ? 'none' : '';
-        catalogHistory.style.display = archiveCount === 0 ? 'none' : '';
-        emptyState.style.display = count === 0 ? 'block' : 'none';
+        const canWiden = state.use !== 'all' && matches.length > 0;
+        emptyState.style.display = visible.size === 0 ? 'block' : 'none';
+        emptyWiden.textContent = '「' + q + '」を全用途で探す（' + countNames(matches) + '種類）';
+        emptyWiden.hidden = !canWiden;
+        emptyHint.hidden = canWiden;
       }
 
-      purposeRow.addEventListener('click', (e) => {
-        const btn = e.target.closest('.filter-btn');
-        if (!btn) return;
+      function resultsStartAboveFinder() {
+        return resultMeta.getBoundingClientRect().top < finder.getBoundingClientRect().bottom;
+      }
 
-        activePurpose = btn.dataset.filter || 'all';
-        purposeBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        applyFilters();
+      function update(change) {
+        const wasPastStart = resultsStartAboveFinder();
+        Object.assign(state, change);
+        render();
+        if (wasPastStart || resultsStartAboveFinder()) {
+          const stuckBottom = parseFloat(getComputedStyle(finder).top) + finder.offsetHeight;
+          window.scrollBy({ top: resultMeta.getBoundingClientRect().top - stuckBottom - 8, behavior: 'instant' });
+        }
+        clearTimeout(urlTimer);
+        urlTimer = setTimeout(writeUrl, 250);
+      }
+
+      function revealPressedPurpose() {
+        const row = purposeRow.getBoundingClientRect();
+        const button = purposes.get(state.use).button.getBoundingClientRect();
+        if (button.left < row.left) purposeRow.scrollLeft += button.left - row.left;
+        else if (button.right > row.right) purposeRow.scrollLeft += button.right - row.right;
+      }
+
+      function choosePurpose(change) {
+        update(change);
+        revealPressedPurpose();
+      }
+
+      // The button that was pressed disappears, so keyboard focus moves to the purpose now in effect.
+      function resetPurpose(change) {
+        choosePurpose({ use: 'all', ...change });
+        purposes.get('all').button.focus({ preventScroll: true });
+      }
+
+      searchInput.addEventListener('input', () => update({ q: searchInput.value }));
+      purposeRow.addEventListener('click', (event) => {
+        const button = event.target.closest('.filter-btn');
+        if (button) choosePurpose({ use: button.dataset.filter });
       });
+      clearFilters.addEventListener('click', () => resetPurpose({ q: '' }));
+      emptyClear.addEventListener('click', () => resetPurpose({ q: '' }));
+      emptyWiden.addEventListener('click', () => resetPurpose({}));
 
-      roleRow.addEventListener('click', (e) => {
-        const btn = e.target.closest('.filter-btn');
-        if (!btn) return;
-
-        activeRole = btn.dataset.role || 'all';
-        roleBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        applyFilters();
+      const sizes = new ResizeObserver(() => {
+        const stuckTop = parseFloat(getComputedStyle(header).top) || 0;
+        root.style.setProperty('--header-h', Math.floor(header.getBoundingClientRect().height + stuckTop) + 'px');
+        root.style.setProperty('--finder-h', Math.ceil(finder.getBoundingClientRect().height) + 'px');
       });
+      sizes.observe(header);
+      sizes.observe(finder);
 
-      searchInput.addEventListener('input', applyFilters);
-      applyFilters();
+      render();
+      revealPressedPurpose();
     })();
   </script>
 
