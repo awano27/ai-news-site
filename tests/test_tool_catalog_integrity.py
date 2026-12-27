@@ -132,7 +132,8 @@ const cards = input.cards.map(card => {
     textContent: card.name, toggle: null,
     replaceChildren(child) {
       this.toggle = child;
-      child.replaceWith = () => { this.toggle = null; };
+      this.textContent = child.textContent;
+      child.replaceWith = text => { this.toggle = null; this.textContent = text; };
     }
   });
   return {
@@ -216,11 +217,11 @@ process.stdout.write(JSON.stringify({
   failure,
   js: document.documentElement.classList.contains('js'),
   toggles: toggles().length,
+  headings: cards.map(card => card.heading.textContent),
   shown: shown.map(card => card.name),
   open: shown.filter(card => card.classList.contains('is-open')).map(card => card.name),
   expanded: shown.filter(card => card.heading.toggle?.attributes['aria-expanded'] === 'true').map(card => card.name),
-  expandAll: {label: ids.expandAll.textContent, pressed: ids.expandAll.attributes['aria-pressed'],
-    hidden: ids.expandAll.hidden}
+  expandAll: {label: ids.expandAll.textContent, hidden: ids.expandAll.hidden}
 }));
 """
         scripts = [")" + script if unparsable and "getElementById('searchInput')" in script else script
@@ -417,7 +418,8 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(result["toggles"], 211)
         self.assertTrue(result["js"])
         self.assert_open(result, [])
-        self.assertEqual(result["expandAll"], {"label": "すべて開く", "pressed": "false", "hidden": False})
+        self.assertEqual(result["headings"], [card["name"] for card in self.cards])
+        self.assertEqual(result["expandAll"], {"label": "すべて開く", "hidden": False})
 
     def test_up_to_three_filtered_results_are_shown_open(self):
         cards = [{"name": f"Tool {n}", "text": f"Tool {n}", "tags": "dev", "note": ""} for n in range(4)]
@@ -445,7 +447,7 @@ process.stdout.write(JSON.stringify({
         everything = self.run_filter(click=["expandAll"])
         self.assert_open(everything, everything["shown"])
         self.assertEqual(len(everything["open"]), 211)
-        self.assertEqual(everything["expandAll"], {"label": "すべて閉じる", "pressed": "true", "hidden": False})
+        self.assertEqual(everything["expandAll"], {"label": "すべて閉じる", "hidden": False})
         one_closed = [("press", "Obsidian")]
         self.assert_open(self.run_filter(click=["expandAll"], then=one_closed),
                          [name for name in everything["shown"] if name != "Obsidian"])
@@ -476,6 +478,7 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(result["failure"], "Error: startup failed")
         self.assertFalse(result["js"])
         self.assertEqual(result["toggles"], 0)
+        self.assertEqual(result["headings"], [card["name"] for card in self.cards])
         self.assertEqual(result["visible"], 211)
 
     def test_script_that_does_not_parse_leaves_full_cards(self):

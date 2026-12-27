@@ -377,8 +377,11 @@
     .record-label { border: 1px solid var(--brand); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 700; color: var(--brand); }
 
     .js .tool-card:not(.is-open) { padding-bottom: 10px; box-shadow: none; }
-    .js .tool-card:not(.is-open) > :not(h3, .subtitle, .tool-record),
-    .js .tool-card:not(.is-open) > .tool-record > :not(.record-kind) { display: none; }
+    /* Paper cannot open a row, so print keeps every card in full. */
+    @media screen {
+      .js .tool-card:not(.is-open) > :not(h3, .subtitle, .tool-record),
+      .js .tool-card:not(.is-open) > .tool-record > :not(.record-kind) { display: none; }
+    }
     .js .tool-card:not(.is-open) > .subtitle { margin: 2px 0 0; }
     .js .tool-card:not(.is-open) > .tool-record { margin: 4px 0 0; border: 0; padding: 0; background: none; }
     .js .tool-card:not(.is-open) .record-kind { font-size: 13px; }
@@ -433,7 +436,8 @@
     @media (pointer: coarse) {
       .filter-btn { min-height: 44px; }
       .tool-card .btn, .empty .btn { display: inline-flex; align-items: center; min-height: 44px; }
-      .is-open .card-toggle::before { inset: -10px -14px -12px; }
+      .is-open .card-toggle { padding-bottom: 8px; }
+      .is-open .card-toggle::before { inset: -10px -14px -4px; }
     }
   </style>
 <!-- GA4_INJECTED v1 -->
@@ -546,7 +550,7 @@
     </section>
     <div class="result-bar">
       <p class="result-meta" id="resultMeta" role="status" aria-live="polite">表示ツール: 211種類</p>
-      <button class="clear-btn js-only" id="expandAll" type="button" aria-pressed="false" hidden>すべて開く</button>
+      <button class="clear-btn js-only" id="expandAll" type="button" hidden>すべて開く</button>
     </div>
     <div class="empty" id="emptyState">
       <p>条件に一致するツールがありません。</p>
@@ -3039,7 +3043,6 @@
         // With few results every card is open already, so the button would do nothing.
         expandAllButton.hidden = fewResults;
         expandAllButton.textContent = expandAll ? 'すべて閉じる' : 'すべて開く';
-        expandAllButton.setAttribute('aria-pressed', String(expandAll));
         document.querySelectorAll('.cards[data-group]').forEach((section) => {
           const visibleCount = Array.from(section.querySelectorAll('.tool-card'))
             .filter((card) => card.style.display !== 'none').length;
