@@ -123,7 +123,7 @@ process.stdout.write(JSON.stringify({
         self.assertEqual(len(self.cards), 230)
         self.assertEqual(len({card['name'].strip() for card in self.cards}), 211)
         for card in historical:
-            self.assertIn('掲載時点: 2026年8月 ／ 最新情報は未確認', card['text'])
+            self.assertEqual(card['text'].count('2026年8月掲載・最新情報は未確認'), 1)
 
     def test_default_shows_all_tools(self):
         result = self.run_filter()
