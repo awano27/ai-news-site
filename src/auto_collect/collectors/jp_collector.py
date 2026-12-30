@@ -4,14 +4,16 @@ import logging
 from datetime import date
 from typing import List, Dict, Optional
 
-from scripts.collectors.rss import RSSCollector
 from ..config import JP_RSS_FEEDS, JP_AI_KEYWORDS
+from .rss_collector import RSSAutoCollector
 
 logger = logging.getLogger(__name__)
 
 
-class JPCollector(RSSCollector):
+class JPCollector(RSSAutoCollector):
     """Collector for Japanese AI news sources."""
+
+    FEEDS = JP_RSS_FEEDS
 
     @property
     def source_name(self) -> str:
@@ -24,7 +26,7 @@ class JPCollector(RSSCollector):
 
         all_items = []
 
-        for feed_config in JP_RSS_FEEDS:
+        for feed_config in self.FEEDS:
             try:
                 items = self._fetch_feed(feed_config, target_date)
 
