@@ -240,11 +240,11 @@ process.stdout.write(JSON.stringify({
         self.assertNotIn('<details', self.html)
         self.assertRegex(self.html, r'<section\b[^>]*id="catalogHistory"[^>]*>')
         self.assertNotIn('209ツール', self.html)
-        self.assertIn('直近確認: 13候補', self.html)
-        self.assertIn('>全217種類<', self.html)
+        self.assertIn('直近確認: 18候補', self.html)
+        self.assertIn('>全222種類<', self.html)
         historical = [card for card in self.cards if 'historical' in card['tags'].split(',')]
         self.assertEqual(len(historical), 202)
-        self.assertEqual(len(self.cards), 217)
+        self.assertEqual(len(self.cards), 222)
         for card in historical:
             self.assertEqual(card['text'].count(NOTE), 1)
         for card in self.cards:
@@ -256,9 +256,9 @@ process.stdout.write(JSON.stringify({
 
     def test_default_shows_all_tools(self):
         result = self.run_filter()
-        self.assertEqual(result["visible"], 217)
+        self.assertEqual(result["visible"], 222)
         self.assertEqual(result['historicalVisible'], 202)
-        self.assertEqual(result["summary"], "表示ツール: 217種類")
+        self.assertEqual(result["summary"], "表示ツール: 222種類")
         self.assertEqual(result["emptyDisplay"], "none")
         self.assertEqual(result['historyDisplay'], '')
         self.assertEqual(result['recentDisplay'], '')
@@ -285,7 +285,7 @@ process.stdout.write(JSON.stringify({
 
     def test_current_candidate_filter_excludes_archive(self):
         result = self.run_filter(purpose='public-candidate')
-        self.assertEqual(result['visible'], 13)
+        self.assertEqual(result['visible'], 18)
         self.assertEqual(result['historicalVisible'], 0)
 
     def test_purpose_filter_keeps_real_card_visibility(self):
@@ -347,7 +347,7 @@ process.stdout.write(JSON.stringify({
 
     def test_unknown_purpose_in_url_shows_everything(self):
         result = self.run_filter(url="?use=no-such-purpose")
-        self.assertEqual(result["visible"], 217)
+        self.assertEqual(result["visible"], 222)
         self.assertEqual(result["pressed"], ["all"])
 
     def test_change_is_written_to_the_url(self):
@@ -362,7 +362,7 @@ process.stdout.write(JSON.stringify({
         self.assertFalse(filtered["clearHidden"])
         self.assertEqual(filtered["contextHidden"], [True] * 4)
         cleared = self.run_filter(url="?q=claude&use=agent", click=["clearFilters"])
-        self.assertEqual(cleared["visible"], 217)
+        self.assertEqual(cleared["visible"], 222)
         self.assertEqual(cleared["input"], "")
         self.assertTrue(cleared["clearHidden"])
         self.assertEqual(cleared["contextHidden"], [False] * 4)
@@ -414,8 +414,8 @@ process.stdout.write(JSON.stringify({
 
     def test_default_page_lists_every_card_closed(self):
         result = self.run_filter()
-        self.assertEqual(result["visible"], 217)
-        self.assertEqual(result["toggles"], 217)
+        self.assertEqual(result["visible"], 222)
+        self.assertEqual(result["toggles"], 222)
         self.assertTrue(result["js"])
         self.assert_open(result, [])
         self.assertEqual(result["headings"], [card["name"] for card in self.cards])
@@ -446,7 +446,7 @@ process.stdout.write(JSON.stringify({
     def test_expand_all_opens_every_card_and_one_press_closes_one(self):
         everything = self.run_filter(click=["expandAll"])
         self.assert_open(everything, everything["shown"])
-        self.assertEqual(len(everything["open"]), 217)
+        self.assertEqual(len(everything["open"]), 222)
         self.assertEqual(everything["expandAll"], {"label": "すべて閉じる", "hidden": False})
         one_closed = [("press", "Obsidian")]
         self.assert_open(self.run_filter(click=["expandAll"], then=one_closed),
@@ -479,7 +479,7 @@ process.stdout.write(JSON.stringify({
         self.assertFalse(result["js"])
         self.assertEqual(result["toggles"], 0)
         self.assertEqual(result["headings"], [card["name"] for card in self.cards])
-        self.assertEqual(result["visible"], 217)
+        self.assertEqual(result["visible"], 222)
 
     def test_script_that_does_not_parse_leaves_full_cards(self):
         result = self.run_filter(unparsable=True)
