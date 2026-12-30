@@ -23,7 +23,7 @@ from .collectors import RSSAutoCollector, HNAutoCollector, JPCollector, XBookmar
 from .collectors.github_trending import GitHubTrendingCollector
 from .collectors.benchmark_collector import BenchmarkCollector
 from .collectors.funding_collector import FundingCollector
-from .collectors.arxiv_collector import ArxivCollector
+from .collectors.hf_papers_collector import HFPapersCollector
 from .collectors import model_watch
 from .llm_provider import make_provider
 from .processor import LLMProcessor
@@ -124,11 +124,11 @@ def collect_public_sources(today: date, *, basic: bool):
         hn = pool.submit(collect, HNAutoCollector, "HN")
         rss = collect(RSSAutoCollector, "RSS")
         jp = collect(JPCollector, "JP")
-        arxiv = collect(ArxivCollector, "arXiv")
+        papers = collect(HFPapersCollector, "Papers")
         github = collect(GitHubTrendingCollector, "GitHub")
         models = collect(BenchmarkCollector, "Benchmark")
         funding = collect(FundingCollector, "Funding")
-        return rss + hn.result() + jp + arxiv, github, models, funding
+        return rss + hn.result() + jp + papers, github, models, funding
 
 
 def main():

@@ -37,11 +37,11 @@ def test_hn_overlaps_other_public_calls_but_preserves_union_order(monkeypatch, h
             funding_done.set()
         return [name]
 
-    for name in ("RSSAuto", "HNAuto", "JP", "Arxiv", "GitHubTrending", "Benchmark", "Funding"):
+    for name in ("RSSAuto", "HNAuto", "JP", "HFPapers", "GitHubTrending", "Benchmark", "Funding"):
         monkeypatch.setattr(auto_collect_main, name + "Collector",
                             lambda key=name.removesuffix("Auto"): SimpleNamespace(collect=lambda today: fetch(key, today)))
     rows, github, models, funding = auto_collect_main.collect_public_sources(day, basic=False)
-    assert rows == (["RSS", "JP", "Arxiv"] if hn_fails else ["RSS", "HN", "JP", "Arxiv"])
+    assert rows == (["RSS", "JP", "HFPapers"] if hn_fails else ["RSS", "HN", "JP", "HFPapers"])
     assert (github, models, funding) == (["GitHubTrending"], ["Benchmark"], ["Funding"])
     assert len(calls) == len(set(calls)) == 7
     assert "private diagnostic" not in caplog.text and "TimeoutError" not in caplog.text
@@ -76,7 +76,7 @@ def install_deterministic_pipeline(monkeypatch, tmp_path, *, headlines, github):
     for collector_name in (
         "HNAutoCollector",
         "JPCollector",
-        "ArxivCollector",
+        "HFPapersCollector",
         "XBookmarksCollector",
         "BenchmarkCollector",
         "FundingCollector",

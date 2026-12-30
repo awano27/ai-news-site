@@ -172,7 +172,7 @@ def pipeline(tmp_path, monkeypatch):
             pytest.fail("basic edition attempted local/auxiliary collection")
         return SimpleNamespace(collect=lambda day: [])
 
-    for name in ("XBookmarksCollector", "ArxivCollector", "HNAutoCollector", "GitHubTrendingCollector",
+    for name in ("XBookmarksCollector", "HFPapersCollector", "HNAutoCollector", "GitHubTrendingCollector",
                  "BenchmarkCollector", "FundingCollector"):
         monkeypatch.setattr(main, name, local_collector)
     monkeypatch.setattr(main.model_watch, "collect", lambda _: local_collector())
