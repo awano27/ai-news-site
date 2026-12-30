@@ -106,7 +106,7 @@ def test_site_relative_feed_links_become_absolute():
 @pytest.mark.parametrize("text,matches", [
     ("生成AIで資料を作る", True), ("新型AIモデルが登場", True), ("ＯＳＳのLLMs比較", True), ("「GPT-5」を発表", True),
     ("ChatGPTの新機能", True), ("xAIが資金調達", True), ("画像生成の新手法", True),
-    ("遠隔操作ツール「TailRemote」が登場", False), ("airportの新ターミナル", False), ("Fairphoneの修理", False),
+    ("遠隔操作ツール「TailRemote」が登場", False), ("airportの新ターミナル", False), ("Mumbaiの新空港", False), ("Fairphoneの修理", False),
 ])
 def test_latin_keywords_match_whole_words_next_to_japanese(text, matches):
     assert bool(AI_KEYWORD.search(text)) is matches
