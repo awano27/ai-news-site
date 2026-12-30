@@ -70,6 +70,11 @@ def row(title, url, body=""):
      "A Blog post by NVIDIA Nemotron research and engineering on Hugging Face"),
     ("Mistral 5. Nano and Flash for enterprise agents", "https://mistral.ai/news/mistral-5/", MISTRAL_SLOGAN),
     ("Anthropic expands AI safety research", "https://www.anthropic.com/news/safety", ANTHROPIC_SLOGAN),
+    ("Anthropic ignores training opt-out if your account is flagged for safety review",
+     "https://web.archive.org/web/2026/https://www.anthropic.com/legal", ANTHROPIC_SLOGAN),
+    ("Anthropic ignores the opt-out", "https://claude.com/legal", ANTHROPIC_SLOGAN),
+    ("Fastboard adds offline mode", "https://web.archive.org/web/2026/https://fastboard.example/news",
+     "Fastboard gives busy teams one shared place for every note, every task and every single decision."),
     ("Show HN: Fastboard", "https://github.com/acme/fastboard",
      "Contribute to acme/fastboard development by creating an account on GitHub. https://fastboard.example/docs/start"),
 ])

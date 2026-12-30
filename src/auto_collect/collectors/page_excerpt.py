@@ -45,7 +45,8 @@ def _words(text: str) -> set:
     return latin | set(re.findall(r"[ァ-ヺー]{2,}|[一-鿿]{2,}", text))
 
 
-# Stop words, then the vocabulary that company slogans share with AI headlines.
+# Stop words, then the vocabulary that company slogans share with AI headlines,
+# then vendors, whose slogans name them on every domain they own.
 _COMMON = _words("""
     the and for from with that this these those into what when where which who why how are was were been
     has have had will would can could should may might not but you your our their its they them his her
@@ -56,6 +57,7 @@ _COMMON = _words("""
     safe system systems reliable company platform enterprise enterprises agent agents assistant assistants
     autonomous powerful build builds building built deploy customize tool tools developer developers world
     people future technology technologies learn learning machine language blog post news article team
+    anthropic openai google microsoft meta nvidia mistral
     発表 公開 開発 研究 提供 開始 技術 企業 人工知能 サービス モデル システム ニュース ブログ
 """)
 
@@ -63,7 +65,8 @@ _COMMON = _words("""
 class _Page(HTMLParser):
     def __init__(self, url: str, html: str):
         super().__init__()
-        self.host = urlsplit(url).hostname or ""
+        # An archive copy carries the original address inside its own.
+        self.hosts = " ".join(re.findall(r"https?://([^/]+)", url))
         self.meta: Dict[str, str] = {}
         self.paragraphs: List[str] = []
         self._content = self._skipped = 0
@@ -150,7 +153,7 @@ def read_page(session, url: str) -> Optional[_Page]:
 
 
 def _about(text: str, title: str, page: _Page) -> bool:
-    site = f"{page.host} {page.meta.get('og:site_name', '')}".casefold()
+    site = f"{page.hosts} {page.meta.get('og:site_name', '')}".casefold()
     distinctive = {word for word in _words(title) - _COMMON if word not in site}
     words = _words(text)
     return any(word in words if word.isascii() else word in text for word in distinctive)
