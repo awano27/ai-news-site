@@ -20,7 +20,7 @@ from typing import List, Dict
 
 from .config import PROJECT_ROOT, INPUT_DAY_DIR, LOG_DIR
 from .collectors import RSSAutoCollector, HNAutoCollector, JPCollector, XBookmarksCollector
-from .collectors.github_trending import GitHubTrendingCollector
+from .collectors.github_trending import GitHubTrendingCollector, MAX_REPOS
 from .collectors.benchmark_collector import BenchmarkCollector
 from .collectors.funding_collector import FundingCollector
 from .collectors.hf_papers_collector import HFPapersCollector
@@ -206,6 +206,7 @@ def main():
             [row for row in rows if not history.published(row)] for rows in (articles, github_raw, funding_raw))
         logger.info("[Main] Repeats: dropped %d news, %d GitHub, %d funding", collected[0] - len(articles),
                     collected[1] - len(github_raw), collected[2] - len(funding_raw))
+        github_raw = github_raw[:MAX_REPOS]
 
     if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",

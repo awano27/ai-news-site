@@ -488,11 +488,15 @@ def test_extended_edition_never_summarizes_a_repeat_and_retains_the_basic_ones(p
     pipeline.additions = ["capacity", "satellite"]
     pipeline.calls.clear()
     listed = []
-    monkeypatch.setattr(main, "GitHubTrendingCollector", lambda: SimpleNamespace(collect=lambda day: [sample]))
+    risers = [dict(sample, name=f"acme/{n}", url=f"https://github.com/acme/{n}") for n in range(9)]
+    monkeypatch.setattr(main, "GitHubTrendingCollector",
+                        lambda: SimpleNamespace(collect=lambda day: [sample, *risers]))
     monkeypatch.setattr(main.LLMProcessor, "process_github_repos", lambda self, rows: listed.extend(rows) or [])
     with caplog.at_level("INFO"):
         main.main()
-    assert pipeline.calls == ["capacity"] and listed == []
+    assert pipeline.calls == ["capacity"]
+    # A listed repository gives its place to the next one.
+    assert listed == risers[:8]
     after = {item["url"] for item in pipeline.source.json("daily-news/data.json")["items"]}
     assert after == basic_urls | {raw("capacity")["links"]["official"]}
     assert "Repeats: dropped 1 news, 1 GitHub, 0 funding" in caplog.text

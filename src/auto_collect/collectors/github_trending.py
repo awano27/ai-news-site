@@ -1,29 +1,40 @@
-"""GitHub Trending AI/ML repos collector."""
+"""Rising AI repositories: created recently, ranked by stars."""
 
 import hashlib
 import logging
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Dict, Optional
 
 from scripts.collectors.base import BaseCollector
 
 logger = logging.getLogger(__name__)
 
-# GitHub Trending page (no API needed, scrape HTML)
-GITHUB_TRENDING_URL = "https://github.com/trending"
 GITHUB_API_SEARCH = "https://api.github.com/search/repositories"
 
-AI_TOPICS = [
-    "machine-learning", "deep-learning", "artificial-intelligence",
-    "llm", "large-language-models", "generative-ai", "transformers",
-    "langchain", "rag", "agent", "diffusion", "computer-vision",
-    "natural-language-processing", "reinforcement-learning",
-]
+# One request each. An unauthenticated client may search 10 times a minute.
+AI_TOPICS = ["llm", "ai-agents", "mcp", "generative-ai", "machine-learning"]
+MAX_AGE_DAYS = 30
+MAX_REPOS = 8
+
+# The page tells readers to clone these repositories. Leave out kits that remove
+# safeguards or resell accounts.
+_UNSAFE = re.compile(
+    r"uncensor|jail-?break|abliterat|bypass|crack(?:ed|er)|resell|resale|account[ -]?(?:pool|shar|sell|generator)|shar(?:ed|ing) account|"
+    r"破甲|破限|破解|越狱|越獄|绕过|繞過|解锁|解鎖|无审查|無審查|中转|中轉|转售|代充|倒卖|拼车|合租|号池|接码", re.I)
+
+
+def _recommendable(repo: Dict) -> bool:
+    """New repositories attract bought stars, so require an accountable owner and a real license."""
+    description = repo.get("description")
+    return ((repo.get("owner") or {}).get("type") == "Organization"
+            and (repo.get("license") or {}).get("spdx_id") not in (None, "", "NOASSERTION")
+            and isinstance(description, str) and bool(description.strip())
+            and not _UNSAFE.search(repo["full_name"] + " " + description))
 
 
 class GitHubTrendingCollector(BaseCollector):
-    """Collect trending AI/ML repos from GitHub."""
+    """Collect rising AI/ML repos from GitHub."""
 
     REQUEST_DELAY = 1.0
 
@@ -32,33 +43,21 @@ class GitHubTrendingCollector(BaseCollector):
         return "github_trending"
 
     def collect(self, target_date: Optional[date] = None) -> List[Dict]:
-        """Collect trending AI/ML repos via GitHub Search API."""
+        """Every candidate, best first. The caller drops recent listings, then keeps MAX_REPOS."""
         if target_date is None:
             target_date = date.today()
 
         all_repos = []
 
-        # Search for recently updated AI repos with high stars
-        # Use 7-day window to catch trending repos
-        from datetime import timedelta
-        since_date = target_date - timedelta(days=7)
-        queries = [
-            "topic:llm stars:>50 pushed:>{since}",
-            "topic:ai-agent stars:>30 pushed:>{since}",
-            "topic:generative-ai stars:>50 pushed:>{since}",
-            "topic:machine-learning stars:>100 pushed:>{since}",
-            "(RAG OR retrieval-augmented) language:Python stars:>20 pushed:>{since}",
-        ]
+        since = (target_date - timedelta(days=MAX_AGE_DAYS)).isoformat()
 
-        since = since_date.strftime("%Y-%m-%d")
-
-        for query_template in queries:
-            query = query_template.format(since=since)
+        for topic in AI_TOPICS:
+            query = f"topic:{topic} stars:>=50 created:>={since}"
             try:
                 self._rate_limit()
                 resp = self.session.get(
                     GITHUB_API_SEARCH,
-                    params={"q": query, "sort": "stars", "order": "desc", "per_page": 10},
+                    params={"q": query, "sort": "stars", "order": "desc", "per_page": 50},
                     headers={"Accept": "application/vnd.github.v3+json"},
                     timeout=15,
                 )
@@ -71,13 +70,11 @@ class GitHubTrendingCollector(BaseCollector):
                 for repo in data.get("items", []):
                     if repo.get("private") or repo.get("visibility", "public") != "public":
                         continue
-                    description = repo.get("description") or ""
-                    if not isinstance(description, str):
+                    if not _recommendable(repo):
                         continue
+                    description = repo["description"]
                     repo_info = {
                         "name": repo["full_name"],
-                        # GitHub returns null for undescribed repositories. Keep
-                        # collecting the remaining rows from the same response.
                         "tagline": description[:300],
                         # Also invalidate reuse when a later, untranslated part changes.
                         "description_digest": hashlib.sha256(description.encode()).hexdigest(),
@@ -90,7 +87,7 @@ class GitHubTrendingCollector(BaseCollector):
                         "updated_at": repo.get("updated_at", ""),
                         "source": "github_trending",
                         "open_issues": repo.get("open_issues_count", 0),
-                        "license": (repo.get("license") or {}).get("spdx_id", ""),
+                        "license": repo["license"]["spdx_id"],
                     }
                     all_repos.append(repo_info)
 
@@ -108,5 +105,5 @@ class GitHubTrendingCollector(BaseCollector):
         # Sort by stars
         unique.sort(key=lambda x: x["stars"], reverse=True)
 
-        logger.info(f"[GitHub] Collected {len(unique)} trending AI repos")
-        return unique[:20]
+        logger.info(f"[GitHub] Collected {len(unique)} rising AI repos")
+        return unique
