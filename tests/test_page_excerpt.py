@@ -75,6 +75,15 @@ def row(title, url, body=""):
     ("Anthropic ignores the opt-out", "https://claude.com/legal", ANTHROPIC_SLOGAN),
     ("Fastboard adds offline mode", "https://web.archive.org/web/2026/https://fastboard.example/news",
      "Fastboard gives busy teams one shared place for every note, every task and every single decision."),
+    ("SmolSwarm: learning to collaborate through self-distillation", "https://huggingface.co/blog/smolswarm", HF_MISSION),
+    ("Rust support in the Linux kernel reaches a milestone", "https://lwn.example/a",
+     "A reader-supported news site dedicated to producing the best coverage from within the Linux and free software communities."),
+    ("Why we rewrote our Python inference server", "https://acme.example/a",
+     "The Acme engineering blog. Notes on Python, distributed infrastructure and running a growing company."),
+    ("Claude Code can now run in the browser", "https://techsite.example/a",
+     "TechSite covers Claude, ChatGPT, Gemini and every other chatbot with reviews, tips and opinion."),
+    ("Why Fastboard is a bad company", "https://rant.example/a",
+     "Fastboard: The Terrible, Horrible, No Good, Very Bad Company - It's time to leave"),
     ("Show HN: Fastboard", "https://github.com/acme/fastboard",
      "Contribute to acme/fastboard development by creating an account on GitHub. https://fastboard.example/docs/start"),
 ])
@@ -93,7 +102,7 @@ def test_site_wide_descriptions_are_not_a_body(title, url, slogan):
 ])
 def test_a_description_of_the_article_becomes_the_body(title, url, text):
     article = row(title, url)
-    fill_excerpts(Web({url: described(text)}), [article])
+    fill_excerpts(Web({url: described(text)}), [article], paragraphs=True)
     assert article["description"] == text and article["tagline"] == text[:200]
 
 
@@ -175,6 +184,20 @@ def test_feed_rows_can_use_the_opening_paragraphs():
         OPENING + " We trained two drafters and measured them on laptops and on phones with the same prompts.")
 
 
+def test_a_guest_post_names_the_organization_that_wrote_it():
+    base = "https://huggingface.co/blog/"
+    paths = ("acme-labs/drafters", "drafters", "huggingface/drafters")
+    feed = Page("<rss><channel>" + "".join(
+        f"<item><title>Faster drafters</title><link>{base}{path}</link>"
+        "<pubDate>Mon, 21 Dec 2026 18:12:39 GMT</pubDate></item>" for path in paths) + "</channel></rss>")
+    feed.content = feed.body
+    collector = RSSAutoCollector()
+    collector.REQUEST_DELAY = 0
+    collector.session = Web({HF_FEED: feed, **{base + path: described(HF_MISSION, ARTICLE) for path in paths}})
+    guest, own, team = (row["description"] for row in collector.collect(date(2026, 12, 22)))
+    assert guest == "Guest post by acme-labs. " + own and own == team and own.startswith(OPENING)
+
+
 def test_hn_rows_use_metadata_only_and_are_labelled(monkeypatch):
     class Now(datetime):
         @classmethod
@@ -183,7 +206,8 @@ def test_hn_rows_use_metadata_only_and_are_labelled(monkeypatch):
 
     monkeypatch.setattr(hn_collector, "datetime", Now)
     posted = Now(2026, 12, 21, 18, tzinfo=timezone.utc).timestamp()
-    description = "Small drafters let an LLM answer sooner on a laptop. We explain how the guesses are checked."
+    description = ("Small drafters let an LLM answer sooner on a laptop. We explain how the guesses are checked "
+                   "and what they cost.")
 
     def story(url):
         answer = Page()

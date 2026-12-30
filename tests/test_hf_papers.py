@@ -34,6 +34,6 @@ def test_a_paper_row_links_to_arxiv_and_carries_the_abstract():
     row, = collect([entry("2612.01234", 12)])
     assert row["links"]["official"] == "https://arxiv.org/abs/2612.01234"
     assert (row["name"], row["description"]) == ("Paper 2612.01234", "We study 2612.01234.")
-    assert row["rss_source"] == "Hugging Face Papers"
+    assert row["rss_source"] == "arXiv"
     # The arXiv date is older than the window and would drop the row later.
     assert row["published_at"].startswith("2026-12-29") and within_publication_window(row, DAY)

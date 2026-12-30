@@ -24,6 +24,8 @@ MAX_BYTES = 1_000_000
 MAX_REDIRECTS = 3
 MIN_BODY = 40
 MIN_EXCERPT = 60
+# Any site can be linked from HN. A shorter tagline does not say what happened.
+MIN_LINKED_EXCERPT = 100
 
 _PUBLIC_HOST = re.compile(r"(?:[\w-]+\.)+(?!local|internal)[a-z][a-z0-9-]*[a-z0-9]")
 _NO_METADATA = ("x.com", "twitter.com", "reddit.com")
@@ -51,7 +53,7 @@ _COMMON = _words("""
     the and for from with that this these those into what when where which who why how are was were been
     has have had will would can could should may might not but you your our their its they them his her
     all any more most than then there here about over under after before between out off just now only
-    also very one two new first get gets use used uses using make makes made making let via per show
+    also very through across without while every one two new first get gets use used uses using make makes made making let via per show
     introducing introduces announcing announces announced launches launch released release update updates
     artificial intelligence model models data open source science scientific research researcher safety
     safe system systems reliable company platform enterprise enterprises agent agents assistant assistants
@@ -156,14 +158,17 @@ def _about(text: str, title: str, page: _Page) -> bool:
     site = f"{page.hosts} {page.meta.get('og:site_name', '')}".casefold()
     distinctive = {word for word in _words(title) - _COMMON if word not in site}
     words = _words(text)
-    return any(word in words if word.isascii() else word in text for word in distinctive)
+    shared = sum(word in words if word.isascii() else word in text for word in distinctive)
+    # A slogan names the site's field, so one shared word proves nothing.
+    return shared >= min(2, max(1, len(distinctive)))
 
 
 def excerpt(page: _Page, title: str, *, paragraphs: bool = False) -> str:
     """The publisher's description of this article, or "" when the page has none."""
+    minimum = MIN_EXCERPT if paragraphs else MIN_LINKED_EXCERPT
     for key in ("og:description", "description", "twitter:description"):
         text = " ".join(_BOILERPLATE.sub(" ", page.meta.get(key, "")).split())
-        if len(text.replace(title, "")) >= MIN_EXCERPT and _about(text, title, page):
+        if len(text.replace(title, "")) >= minimum and _about(text, title, page):
             return text
     return " ".join(page.paragraphs[:2]) if paragraphs else ""
 

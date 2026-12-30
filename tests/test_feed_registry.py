@@ -90,10 +90,20 @@ def test_sitemap_uses_the_publication_date_and_not_the_modification_date():
     assert rows[0]["source_rank"] == 1
 
 
-def test_sitemap_opens_a_bounded_number_of_pages():
-    _, opened = fetch("Anthropic", sitemap(*((f"/news/{n}", f"2026-12-{n:02d}T00:00:00Z") for n in range(1, 21))),
-                      {f"{SITE}/news/{n}": Page(status=404) for n in range(1, 21)})
-    assert opened == [f"{SITE}/news/{n}" for n in range(20, 20 - MAX_SITEMAP_PAGES, -1)]
+def test_sitemap_opens_a_bounded_number_of_recently_changed_pages():
+    changed = [(f"/news/{n}", f"2026-12-22T00:{n:02d}:00Z") for n in range(MAX_SITEMAP_PAGES + 5)]
+    _, opened = fetch("Anthropic", sitemap(("/news/untouched", "2026-12-20T23:59:59Z"), *changed),
+                      {f"{SITE}{path}": Page(status=404) for path, _ in changed})
+    assert opened == [f"{SITE}{path}" for path, _ in reversed(changed[5:])]
+    _, opened = fetch("Anthropic", sitemap(("/news/untouched", "2026-12-20T23:59:59Z")))
+    assert opened == []
+
+
+def test_a_publisher_name_alone_is_not_an_ai_topic():
+    rows, _ = fetch("NVIDIA", rss(
+        ("Twelve new games join the cloud", "NVIDIA GeForce NOW members can stream this week's new releases."),
+        ("NVIDIA opens a robot simulator", "Developers can test AI agents in NVIDIA Isaac Sim before deployment.")))
+    assert [row["name"] for row in rows] == ["NVIDIA opens a robot simulator"]
 
 
 def test_site_relative_feed_links_become_absolute():

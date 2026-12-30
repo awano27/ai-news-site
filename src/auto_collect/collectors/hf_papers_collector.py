@@ -50,7 +50,8 @@ class HFPapersCollector(BaseCollector):
             except (KeyError, TypeError, AttributeError, ValueError) as error:
                 logger.debug("[Papers] Skipped an incomplete entry: %s", type(error).__name__)
                 continue
-            row["rss_source"] = "Hugging Face Papers"
+            # The model reads this label. Given "Hugging Face", it credits them with the paper.
+            row["rss_source"] = "arXiv"
             row["published_at"] = listed.isoformat()
             papers.append(row)
 
