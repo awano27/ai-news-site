@@ -17,6 +17,8 @@ from .quality import article_source, is_japanese, is_japanese_summary, narrative
 from .reviewed_summaries import INDIRECT_REVIEWS, apply_reviewed_summary, load_reviewed_summaries, normalize_source_url
 
 LOOKBACK = 7
+# GitHubTrendingCollector lists repositories up to this age, so each appears once.
+REPOSITORY_LOOKBACK = 30
 STATUS_LABELS = {"new": "新規", "followup": "続報", "repeat": "再掲", "related": "同日の関連記事", "unknown": ""}
 _DISCLOSURE = re.compile(
     r"(?:【|\[)(?:広告|PR|提供記事|Sponsored(?: Content)?)(?:】|\])"
@@ -109,7 +111,7 @@ class History:
 def load_history(root: Path, today: date) -> History:
     """Only preceding editions count. A gap cannot manufacture a NEW badge."""
     history = History(0, {}, {}, defaultdict(list))
-    for back in range(1, LOOKBACK + 1):
+    for back in range(1, REPOSITORY_LOOKBACK + 1):
         stamp = (today - timedelta(days=back)).isoformat()
         path = root / "public-pages/news/daily" / f"{stamp}.json"
         try:
@@ -118,13 +120,13 @@ def load_history(root: Path, today: date) -> History:
             continue
         if not isinstance(data, dict) or data.get("date") != stamp or not isinstance(data.get("items"), list):
             continue
-        history.days += 1
+        history.days += back <= LOOKBACK
         for item in data["items"]:
             if not isinstance(item, dict) or item.get("type") == "x":
                 continue
             if article_source(item) == "GitHub Trending" and valid_article_url(item.get("url")):
                 history.repositories.add(canonical_url(item["url"]))
-            if not narrative_title(item):
+            if back > LOOKBACK or not narrative_title(item):
                 continue
             if not valid_article_url(item.get("url")) or not isinstance(item.get("title"), str):
                 continue

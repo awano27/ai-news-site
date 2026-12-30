@@ -445,7 +445,7 @@ def _history(root, *keys):
 
 
 def test_basic_edition_uses_repeats_only_up_to_the_floor(tmp_path):
-    old = [f"old{n}" for n in range(8)]
+    old = [f"old{n}" for n in range(12)]
     history = _history(tmp_path, *old)
     repeats = [raw(key, 1) for key in old]
 
@@ -454,13 +454,32 @@ def test_basic_edition_uses_repeats_only_up_to_the_floor(tmp_path):
         return [row["name"] for row in basic_candidates(repeats + rows, DAY, history)]
 
     assert len(names(20)) == MAX_BASIC_ARTICLES and not any(name in old for name in names(20))
-    assert sorted(names(7)) == [f"new{n}" for n in range(7)]
+    assert sorted(names(11)) == sorted(f"new{n}" for n in range(11))
     quiet = names(2)
-    assert quiet[:2] == ["new0", "new1"] and len(quiet) == 6 and set(quiet[2:]) <= set(old)
-    assert len(names(0)) == 6
+    assert quiet[:2] == ["new0", "new1"] and len(quiet) == 10 and set(quiet[2:]) <= set(old)
+    assert len(names(0)) == 10
 
 
-@pytest.mark.parametrize("fresh", [6, 20])
+def test_a_repository_is_listed_once_while_news_repeats_expire_after_a_week(tmp_path):
+    from src.auto_collect.editorial import load_history
+
+    def published(back):
+        root = tmp_path / str(back)
+        path = root / f"public-pages/news/daily/{DAY - timedelta(days=back)}.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"date": path.stem, "items": [
+            {"url": "https://github.com/acme/seen", "title": "acme/seen", "source": "GitHub Trending", "type": "news"},
+            {"url": raw("voice")["links"]["official"], "title": STORIES["voice"], "source": "Official", "type": "news",
+             "summary": "開発元が新しい仕様の詳細を公開しました。"}]}, ensure_ascii=False), encoding="utf-8")
+        history = load_history(root, DAY)
+        return history.published({"url": "https://github.com/acme/seen"}), history.published(raw("voice")), history.days
+
+    assert published(7) == (True, True, 1)
+    assert published(8) == published(30) == (True, False, 0)
+    assert published(31) == (False, False, 0)
+
+
+@pytest.mark.parametrize("fresh", [10, 20])
 def test_one_busy_outlet_still_leaves_a_second_source_for_the_gate(tmp_path, fresh):
     history = _history(tmp_path, "same", "other")
     rows = [raw(f"new{n}", source="Busy") for n in range(fresh)]

@@ -17,9 +17,9 @@ from .quality import article_errors
 JST = timezone(timedelta(hours=9))
 BASIC_MODEL = "Qwen3-4B-Q4_K_M"
 MAX_BASIC_ARTICLES = 12
-# Repeats fill the basic edition only up to here, so a quiet holiday still
-# reaches the publication gate of 3 articles from 2 sources.
-MIN_BASIC_ARTICLES = 6
+# Repeats fill the basic edition only up to here. From 10 inputs the 30% exclusion
+# limit tolerates three rejected drafts, as with a full edition. At 6 it tolerates one.
+MIN_BASIC_ARTICLES = 10
 # Even the AI sections of broad technology publications can include unrelated
 # reviews or business stories. Require a signal in the actual source excerpt.
 _GENERAL_FEEDS = {"GIGAZINE", "MIT Tech Review", "TechCrunch AI", "The Verge AI"}
