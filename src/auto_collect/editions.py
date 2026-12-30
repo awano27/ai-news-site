@@ -9,6 +9,7 @@ from pathlib import Path
 from scripts.build_search_index import canonical_url, valid_publication_date
 from .claim_evidence import article_fingerprint
 from .config import AI_TOPIC
+from .editorial import History
 from .publication_priority import should_publish
 from .quality import article_errors
 
@@ -16,6 +17,9 @@ from .quality import article_errors
 JST = timezone(timedelta(hours=9))
 BASIC_MODEL = "Qwen3-4B-Q4_K_M"
 MAX_BASIC_ARTICLES = 12
+# Repeats fill the basic edition only up to here, so a quiet holiday still
+# reaches the publication gate of 3 articles from 2 sources.
+MIN_BASIC_ARTICLES = 6
 # Even the AI sections of broad technology publications can include unrelated
 # reviews or business stories. Require a signal in the actual source excerpt.
 _GENERAL_FEEDS = {"GIGAZINE", "MIT Tech Review", "TechCrunch AI", "The Verge AI"}
@@ -53,7 +57,20 @@ def _source_time(row: dict, day: date) -> datetime | None:
     return published
 
 
-def basic_candidates(articles: list[dict], day: date) -> list[dict]:
+def basic_candidates(articles: list[dict], day: date, history: History | None = None) -> list[dict]:
+    """Prefer stories that no recent edition has published."""
+    repeats = [row for row in articles if history and history.published(row)]
+    fresh = _select([row for row in articles if row not in repeats], day)
+    sources = {row["rss_source"] for row in fresh}
+    needed = max(MIN_BASIC_ARTICLES - len(fresh), 2 - len(sources), 0)
+    if not needed:
+        return fresh
+    # One busy outlet alone cannot pass the source gate. Start with the others.
+    fill = sorted(_select(repeats, day), key=lambda row: row["rss_source"] in sources)[:needed]
+    return fresh[:MAX_BASIC_ARTICLES - len(fill)] + fill
+
+
+def _select(articles: list[dict], day: date) -> list[dict]:
     """Select bounded, dated, attributable RSS excerpts before CPU inference.
 
     Rotate between sources so one high-volume outlet cannot fill all the slots.

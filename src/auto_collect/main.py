@@ -188,14 +188,24 @@ def main():
     articles = deduplicate(articles)
     logger.info(f"[Main] {len(articles)} after dedup")
 
+    history = load_history(PROJECT_ROOT, today)
     if basic:
-        articles = basic_candidates(articles, today)
+        repeats = sum(map(history.published, articles))
+        articles = basic_candidates(articles, today, history)
+        used = sum(map(history.published, articles))
         logger.info("[Main] %d eligible public feed articles selected", len(articles))
+        logger.info("[Main] Repeats: dropped %d, kept %d to fill the edition", repeats - used, used)
     if inherited:
         # Preserve the morning copy and avoid paying the local inference cost twice.
         inherited_urls = {canonical_url(item["url"]) for item in inherited}
         articles = [a for a in articles if canonical_url(a.get("links", {}).get("official")) not in inherited_urls]
         logger.info("[Main] Reusing %d verified basic headlines", len(inherited))
+    if not basic:
+        collected = len(articles), len(github_raw), len(funding_raw)
+        articles, github_raw, funding_raw = (
+            [row for row in rows if not history.published(row)] for rows in (articles, github_raw, funding_raw))
+        logger.info("[Main] Repeats: dropped %d news, %d GitHub, %d funding", collected[0] - len(articles),
+                    collected[1] - len(github_raw), collected[2] - len(funding_raw))
 
     if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
@@ -341,7 +351,6 @@ def main():
     benchmark_processed = [article for article in benchmark_processed if id(article) in kept_ids]
     funding_processed = [article for article in funding_processed if id(article) in kept_ids]
     x_processed = [article for article in x_processed if id(article) in kept_ids]
-    history = load_history(PROJECT_ROOT, today)
     occupied = set()
     processed = curate(processed, history, reviewed, occupied=occupied)
     funding_processed = curate(funding_processed, history, reviewed, occupied=occupied) if funding_processed else []

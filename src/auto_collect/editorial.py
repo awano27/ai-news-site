@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from .claim_evidence import article_fingerprint
 from .copy_quality import fingerprint, source_kind, text_issues
 from .dedup import canonical_url, merge_sources, same_release_subject, same_story, story_signals
-from .quality import is_japanese, is_japanese_summary, narrative_title, valid_article_url
+from .quality import article_source, is_japanese, is_japanese_summary, narrative_title, valid_article_url
 from .reviewed_summaries import INDIRECT_REVIEWS, apply_reviewed_summary, load_reviewed_summaries, normalize_source_url
 
 LOOKBACK = 7
@@ -94,6 +94,16 @@ class History:
     by_url: dict
     by_title: dict
     by_entity: dict
+    # Listings have no story to follow, so they stay out of by_url and only
+    # answer whether a repository was shown recently.
+    repositories: set = field(default_factory=set)
+
+    def published(self, row: dict) -> bool:
+        """Whether a recent edition carried this collected row or a source merged into it."""
+        urls = [row.get("url") or (row.get("links") or {}).get("official"),
+                *(ref["url"] for ref in row.get("related_sources") or [])]
+        keys = {canonical_url(url) for url in urls if url}
+        return any(key in self.by_url or key in self.repositories for key in keys)
 
 
 def load_history(root: Path, today: date) -> History:
@@ -110,7 +120,11 @@ def load_history(root: Path, today: date) -> History:
             continue
         history.days += 1
         for item in data["items"]:
-            if not isinstance(item, dict) or item.get("type") == "x" or not narrative_title(item):
+            if not isinstance(item, dict) or item.get("type") == "x":
+                continue
+            if article_source(item) == "GitHub Trending" and valid_article_url(item.get("url")):
+                history.repositories.add(canonical_url(item["url"]))
+            if not narrative_title(item):
                 continue
             if not valid_article_url(item.get("url")) or not isinstance(item.get("title"), str):
                 continue
