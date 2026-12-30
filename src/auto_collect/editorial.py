@@ -23,9 +23,12 @@ _DISCLOSURE = re.compile(
     r"|(?:％|%)オフ.{0,80}キャンペーン|タイアップ記事|協賛記事"
     r"|^(?:Sponsored(?: Content| Post)?|PR|広告)\s*[:：|｜]", re.I)
 PRIMARY = ("openai.com", "anthropic.com", "deepmind.google", "blog.google", "research.google",
-           "microsoft.com", "nvidia.com", "ai.meta.com", "mistral.ai", "arxiv.org")
+           "microsoft.com", "nvidia.com", "ai.meta.com", "mistral.ai", "arxiv.org",
+           # The github.blog feeds link to blog.github.com.
+           "github.blog", "blog.github.com", "sakana.ai")
 _MEDIA = ("itmedia.co.jp", "technologyreview.com", "theverge.com", "techcrunch.com", "gigazine.net",
-          "reuters.com", "wired.com", "nikkei.com", "impress.co.jp", "zdnet.com", "ascii.jp")
+          "reuters.com", "wired.com", "nikkei.com", "impress.co.jp", "zdnet.com", "ascii.jp",
+          "the-decoder.com", "arstechnica.com", "publickey1.jp")
 _CATEGORIES = [
     ("Business", r"買収|調達|出資|売上|訴訟|広告|法案|政府|規制|雇用|退社|退任|提携|投資|著作権|経営"),
     ("Hardware", r"半導体|チップ|GPU|CPU|データセンター|ロボット|プロセッサ"),

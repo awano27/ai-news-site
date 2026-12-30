@@ -1,6 +1,7 @@
 """Auto-collect configuration."""
 
 import os
+import re
 from pathlib import Path
 
 # Repo root resolution. Order:
@@ -50,27 +51,50 @@ OLLAMA_CHAT_URL = ollama_chat_url()
 OLLAMA_MODEL = "gemma3:4b"
 OLLAMA_TIMEOUT = 120
 
-# RSS feeds (English)
+# A signal that a story is about AI. Feeds with "ai_filter" and the basic
+# edition's general feeds must match it in the title or the excerpt.
+AI_TOPIC = re.compile(
+    r"(?<![a-z])(?:ai|llms?|gpu|ml|agi)(?![a-z])|artificial intelligence|machine learning|"
+    r"chatgpt|openai|claude|gemini|gpt[-‑\s]?\d|anthropic|deepseek|qwen|nvidia|"
+    r"deepmind|synthid|copilot|mistral|language model|neural network|deep learning|"
+    r"人工知能|機械学習|言語モデル|深層学習|生成モデル|ディープラーニング", re.I)
+
+# RSS feeds (English). Optional keys:
+#   ai_filter: keep only the rows that match AI_TOPIC.
+#   kind "sitemap": the site has no feed. Open its newest pages under `paths`.
 EN_RSS_FEEDS = [
     {"name": "OpenAI", "url": "https://openai.com/news/rss.xml", "category": "AI Research", "priority": 1},
     {"name": "Google AI", "url": "https://blog.google/technology/ai/rss/", "category": "AI Research", "priority": 1},
-    # Anthropic's /news/rss.xml returns 404. A replacement feed is a follow-up.
+    {"name": "Anthropic", "url": "https://www.anthropic.com/sitemap.xml", "category": "AI Research", "priority": 1,
+     "kind": "sitemap", "paths": ("/news/", "/engineering/", "/research/")},
+    {"name": "Google DeepMind", "url": "https://deepmind.google/blog/rss.xml", "category": "AI Research", "priority": 1},
+    {"name": "Google Research", "url": "https://research.google/blog/rss/", "category": "AI Research", "priority": 1},
+    {"name": "Mistral AI", "url": "https://mistral.ai/rss.xml", "category": "AI Research", "priority": 1},
+    {"name": "NVIDIA", "url": "https://blogs.nvidia.com/feed/", "category": "AI News", "priority": 1, "ai_filter": True},
+    {"name": "GitHub Blog", "url": "https://github.blog/ai-and-ml/feed/", "category": "Open Source", "priority": 1, "ai_filter": True},
+    {"name": "GitHub Changelog", "url": "https://github.blog/changelog/feed/", "category": "Open Source", "priority": 1, "ai_filter": True},
     {"name": "Hugging Face", "url": "https://huggingface.co/blog/feed.xml", "category": "Open Source", "priority": 2},
     {"name": "TechCrunch AI", "url": "https://techcrunch.com/category/artificial-intelligence/feed/", "category": "AI News", "priority": 2},
     {"name": "The Verge AI", "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", "category": "AI News", "priority": 2},
-    {"name": "MIT Tech Review", "url": "https://www.technologyreview.com/feed/", "category": "AI Research", "priority": 2},
+    {"name": "MIT Tech Review", "url": "https://www.technologyreview.com/feed/", "category": "AI Research", "priority": 2, "ai_filter": True},
+    {"name": "Simon Willison", "url": "https://simonwillison.net/atom/entries/", "category": "AI News", "priority": 2, "ai_filter": True},
+    {"name": "The Decoder", "url": "https://the-decoder.com/feed/", "category": "AI News", "priority": 2},
+    {"name": "Ars Technica AI", "url": "https://arstechnica.com/ai/feed/", "category": "AI News", "priority": 2},
 ]
 
 # Japanese RSS feeds
 JP_RSS_FEEDS = [
+    {"name": "Sakana AI", "url": "https://sakana.ai/feed.xml", "category": "AI Research", "priority": 1},
     {"name": "ITmedia AI+", "url": "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", "category": "AI News", "priority": 2},
+    {"name": "Publickey", "url": "https://www.publickey1.jp/atom.xml", "category": "Tech News", "priority": 2, "ai_filter": True},
     {"name": "GIGAZINE", "url": "https://gigazine.net/news/rss_2.0/", "category": "Tech News", "priority": 3},
 ]
 
-# Japanese AI keywords for filtering GIGAZINE
+# Japanese AI keywords for filtering GIGAZINE. jp_collector matches the Latin
+# ones as whole words, so names that only contain a keyword are listed outright.
 JP_AI_KEYWORDS = [
     "AI", "人工知能", "機械学習", "LLM", "ChatGPT", "OpenAI", "Google AI",
-    "GPU", "ディープラーニング", "Claude", "Gemini", "GPT", "生成AI",
+    "GPU", "xAI", "ディープラーニング", "Claude", "Gemini", "GPT", "生成AI",
     "大規模言語モデル", "ニューラル", "自動運転", "画像生成", "音声認識",
 ]
 

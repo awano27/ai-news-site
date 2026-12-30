@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from scripts.build_search_index import canonical_url, valid_publication_date
 from .claim_evidence import article_fingerprint
+from .config import AI_TOPIC
 from .publication_priority import should_publish
 from .quality import article_errors
 
@@ -19,11 +19,6 @@ MAX_BASIC_ARTICLES = 12
 # Even the AI sections of broad technology publications can include unrelated
 # reviews or business stories. Require a signal in the actual source excerpt.
 _GENERAL_FEEDS = {"GIGAZINE", "MIT Tech Review", "TechCrunch AI", "The Verge AI"}
-_AI_TOPIC = re.compile(
-    r"(?<![a-z])(?:ai|llms?|gpu|ml|agi)(?![a-z])|artificial intelligence|machine learning|"
-    r"chatgpt|openai|claude|gemini|gpt[-‑\s]?\d|anthropic|deepseek|qwen|nvidia|"
-    r"deepmind|synthid|copilot|mistral|language model|neural network|deep learning|"
-    r"人工知能|機械学習|言語モデル|深層学習|生成モデル|ディープラーニング", re.I)
 
 
 def edition_day() -> date:
@@ -74,7 +69,7 @@ def basic_candidates(articles: list[dict], day: date) -> list[dict]:
             continue
         if len(context) < 40 or context.casefold() == title.casefold():
             continue
-        if source in _GENERAL_FEEDS and not _AI_TOPIC.search(title + " " + context):
+        if source in _GENERAL_FEEDS and not AI_TOPIC.search(title + " " + context):
             continue
         sources[source].append((published, row))
     ordered = sorted(sources.values(), key=lambda group: min(r.get("source_rank", 99) for _, r in group))
