@@ -1,0 +1,307 @@
+<!doctype html>
+<!-- VisionHub day slide No.517 -->
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini 4の2モデル、コードが盗まれた　AI本体の「重み」が無事かは公表なし｜入口は試験環境と社員の認証情報｜VisionHub</title>
+<meta name="description" content="GoogleがGemini 4の2つのモデルのコードを盗まれたと公表しました。盗まれたのはどこまでで、何がまだ分からず、自分の職場では何を確かめればよいのでしょうか。">
+<meta name="theme-color" content="#11213f">
+<style>
+:root{--accent:#1d4f9e;--ink:#17233a;--sub:#4a5871;--line:#d3dced;--panel:#11213f;--lane:#1d3158;--soft:#d3e0f5;--hot:#ffcf78;--cool:#8be0c4;--tint:#eef4fc;--paper:#faf9f5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.84 "Noto Sans JP","Noto Sans CJK JP","Yu Gothic",Meiryo,system-ui,sans-serif;line-break:strict;overflow-wrap:anywhere;word-break:auto-phrase}
+a{color:var(--accent);text-underline-offset:4px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+button,summary{font:inherit;color:inherit;cursor:pointer}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+.panel :focus-visible,dialog :focus-visible{outline-color:var(--hot)}
+h1,h2,h3,p,figure,ol,dl,dd{margin:0}
+.nb{display:inline-block}
+.wrap{width:min(1120px,calc(100% - 64px));margin:auto}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:16px 0}
+header a{font-weight:850;text-decoration:none;font-size:22px;letter-spacing:-.045em}
+header time,.kicker,.eyebrow{font:700 13px/1.5 system-ui,sans-serif;letter-spacing:.06em}
+header time,.kicker{color:var(--sub)}
+header time{text-align:right}
+.hero{padding:31px 0 27px}
+.eyebrow{margin-bottom:12px;color:var(--accent)}
+h1{font-size:clamp(34px,5.2vw,66px);line-height:1.24;letter-spacing:-.045em;font-weight:850;text-wrap:balance}
+h1 .l{display:block}h1 .l span{display:inline-block}h1 .l:first-child{color:var(--accent)}
+.sub{margin-top:16px;font-size:clamp(18px,2vw,23px);font-weight:750;line-height:1.62;word-break:keep-all;text-wrap:balance}
+.lead{margin-top:10px;color:var(--sub);font-size:17px;max-width:59em}
+h2{font-size:clamp(22px,2.55vw,30px);line-height:1.5;letter-spacing:-.025em;text-wrap:balance}
+h3{font-size:18px;line-height:1.6}
+.kicker{margin-bottom:6px}
+.panel{background:var(--panel);color:#fff;border-radius:18px;padding:25px clamp(18px,3vw,32px)}
+.panel .kicker,.panel figcaption{color:var(--soft)}
+.panel a{color:#fff}
+.topline{display:flex;gap:14px;align-items:center;justify-content:space-between}
+.zoom{border:1px solid #8ba6d2;background:transparent;display:inline-flex;gap:8px;align-items:center;border-radius:9px;padding:8px 14px;font-size:14px;font-weight:700;white-space:nowrap;min-height:44px}
+.zoom[hidden]{display:none}
+.zoom:hover{background:#294170}
+.graphic{margin:16px 0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(245px,1fr);gap:clamp(24px,3.6vw,52px);align-items:center}
+.graphic svg{display:block;width:100%;height:auto;font-family:inherit}
+.reading{display:grid;gap:19px}
+.reading div{border-left:3px solid var(--hot);padding-left:16px}
+.reading div+div{border-color:var(--cool)}
+.reading dt{font-size:17px;color:var(--hot);font-weight:700;line-height:1.5}
+.reading div+div dt{color:var(--cool)}
+.reading dd{font-size:15px;line-height:1.7;margin-top:5px}
+.panel figcaption{font-size:14px;line-height:1.8;border-top:1px solid #415a88;padding-top:14px}
+dialog{width:min(1040px,calc(100% - 24px));max-width:100%;padding:18px;background:var(--panel);border:none;border-radius:14px;color:#fff;max-height:92dvh}
+dialog::backdrop{background:rgba(8,15,32,.78)}
+dialog h3{font-size:17px}
+.zoom-scroll{margin-top:16px;overflow:auto;overscroll-behavior-x:contain;border-radius:8px}
+.zoom-scroll svg{display:block;width:100%;min-width:675px;height:auto}
+.hint{font-size:14px;margin-top:8px;color:var(--soft);display:none}
+.card{margin:18px 0;padding:24px clamp(18px,2.65vw,30px);border:1px solid var(--line);background:#fff;border-radius:16px}
+.comparison,.trial{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:19px}
+.comparison>div{padding-top:14px;border-top:2px solid var(--line)}
+.comparison p,.intro{margin-top:7px}
+.take{background:var(--tint);border-left:4px solid var(--accent);padding:12px 16px;margin-top:18px;font-size:15px}
+.trial{grid-template-columns:minmax(0,1.25fr) minmax(250px,.9fr);align-items:start}
+table{border-collapse:collapse;width:100%;font-size:15px;text-align:left}
+.trial th:first-child{width:7.2em}.trial td:first-child{font-weight:700}code{font:600 .92em/1.5 ui-monospace,Consolas,monospace;background:var(--tint);padding:1px 5px;border-radius:4px}.qs{margin:8px 0 0;padding-left:1.4em;font-size:15px}.qs li+li{margin-top:6px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#e4edf9;color:var(--ink)}
+.flow{list-style:none;padding:0;margin-top:16px;border-top:2px solid var(--line)}
+.flow li{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:2px 18px;padding:11px 0;border-bottom:1px solid var(--line)}
+.flow b{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.after{margin-top:14px}
+.example{font-size:14px;color:var(--sub);margin-top:10px}
+.ask{font-size:17px;margin-top:4px}
+details{margin-top:12px;border-top:1px solid var(--line)}
+summary{padding:9px 0 4px;color:var(--accent);font-weight:750;min-height:44px}
+details p{font-size:15px;margin-top:6px}
+.sources{padding:10px 0 22px;color:var(--sub);font-size:14px}
+.sources h2{font-size:19px;color:var(--ink)}
+.sources ol{margin-top:8px;padding-left:1.5em}
+.sources li+li{margin-top:5px}
+.sources a{font-weight:700}
+.sources p{margin-top:10px}
+footer{border-top:1px solid var(--line);border-bottom:0;font-size:14px}
+@media(max-width:900px){
+ .graphic,.trial{grid-template-columns:1fr}
+ .graphic{gap:18px}
+ .reading{grid-template-columns:1fr 1fr}
+ .reading div{padding-left:12px}
+ .trial{gap:15px}
+}
+@media(max-width:740px){
+ .hint{display:block}.wrap{width:calc(100% - 32px)}
+ header time{font-size:12px;letter-spacing:0}
+ .comparison{grid-template-columns:1fr;gap:15px}
+ .sub{font-size:19px}
+}
+@media(max-width:580px){
+ header{padding:13px 0}header a{font-size:19px}header time{font-size:11px}
+ .hero{padding:23px 0 20px}.lead{font-size:16px}.sub{line-height:1.65;font-size:18px;margin-top:12px}
+ h1{font-size:clamp(28px,8.5vw,34px);line-height:1.36}.eyebrow{letter-spacing:.02em;font-size:12px}
+ .panel{padding:17px 14px}.panel .topline{display:block}.panel .zoom{margin-top:11px;font-size:13px;padding:7px 11px}
+ .graphic{gap:15px;margin-top:9px}.reading{grid-template-columns:1fr;gap:13px}
+ .reading dt{font-size:16px}.reading dd{margin-top:2px}
+ .card{padding:19px 16px}.take{padding:10px 12px}
+ .kicker{font-size:12px}.panel figcaption{font-size:13px}th,td{padding:7px 6px}.trial th:first-child{width:6.4em}.trial td:first-child{white-space:nowrap}.flow li{grid-template-columns:1fr}
+}
+@media(max-width:360px){header time{max-width:139px}.wrap{width:calc(100% - 24px)}.panel{padding:16px 10px}.kicker{letter-spacing:0}.card{padding:17px 13px}th,td{padding:6px 4px}table{font-size:14px}}
+@media(max-height:480px){
+ dialog[open]{display:flex;flex-direction:column;padding:12px;max-height:95dvh}
+ dialog .topline,dialog .hint{flex:none}.zoom-scroll{min-height:0;margin-top:8px}
+ .zoom-scroll svg{min-width:640px}.hint{font-size:13px;margin-top:5px;display:block}
+}
+@media print{body{background:white;font-size:11pt}.wrap{width:100%}.panel,.card{break-inside:avoid;print-color-adjust:exact}.zoom,dialog,nav,footer,[data-cta]{display:none}h1{font-size:33px}}
+.even{grid-template-columns:1fr 1fr}@media(max-width:900px){.trial.even{grid-template-columns:minmax(0,1fr)}}
+</style>
+<!-- SEO_META_INJECTED v1 -->
+<link rel="canonical" href="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_30.html" />
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="VisionHub" />
+<meta property="og:title" content="Gemini 4の2モデル、コードが盗まれた AI本体の「重み」が無事かは公表なし｜入口は試験環境と社員の認証情報｜VisionHub" />
+<meta property="og:description" content="VisionHub 2026.12.30 WED · DAILY AI INSIGHTS No.517 ・ Geminiを使う人、社内に試験環境を持つ人へ Gemini 4の2モデル、 コードが盗まれた AI本体の「重み」が 無事かは公表なし Googleは…" />
+<meta property="og:url" content="https://visionhub.jp/presentations/day_slides/day_slide_2026_12_30.html" />
+<meta property="og:image" content="https://visionhub.jp/presentations/day_slides/images/1230/cover.jpg" />
+<meta property="og:locale" content="ja_JP" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Gemini 4の2モデル、コードが盗まれた AI本体の「重み」が無事かは公表なし｜入口は試験環境と社員の認証情報｜VisionHub" />
+<meta name="twitter:description" content="VisionHub 2026.12.30 WED · DAILY AI INSIGHTS No.517 ・ Geminiを使う人、社内に試験環境を持つ人へ Gemini 4の2モデル、 コードが盗まれた AI本体の「重み」が 無事かは公表なし Googleは…" />
+<meta name="twitter:image" content="https://visionhub.jp/presentations/day_slides/images/1230/cover.jpg" />
+<meta name="robots" content="index,follow,max-image-preview:large" />
+<!-- JSONLD_INJECTED v1 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  "headline": "Gemini 4の2モデル、コードが盗まれた AI本体の「重み」が無事かは公表なし｜入口は試験環境と社員の認証情報｜VisionHub",
+  "datePublished": "2026-12-30T07:00:00+09:00",
+  "dateModified": "2026-12-30T07:00:00+09:00",
+  "author": {
+    "@type": "Person",
+    "name": "awano27",
+    "url": "https://visionhub.jp/about.html"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "VisionHub",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://visionhub.jp/assets/og-image.png"
+    }
+  },
+  "image": "https://visionhub.jp/presentations/day_slides/images/1230/cover.jpg",
+  "mainEntityOfPage": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_30.html",
+  "url": "https://visionhub.jp/presentations/day_slides/day_slide_2026_12_30.html",
+  "inLanguage": "ja",
+  "isAccessibleForFree": true,
+  "articleSection": "AI News"
+}
+</script>
+<!-- GA4_INJECTED v1 -->
+<script src="/assets/js/analytics.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<header><a href="/">VisionHub</a><time datetime="2026-12-30">2026.12.30 WED · DAILY AI INSIGHTS</time></header>
+<main id="top">
+<section class="hero" aria-labelledby="headline">
+<p class="eyebrow">No.517 ・ Geminiを使う人、社内に試験環境を持つ人へ</p>
+<h1 id="headline"><span class="l"><span>Gemini 4の2モデル、</span><span>コードが盗まれた</span></span> <span class="l"><span>AI本体の「重み」が</span><span>無事かは公表なし</span></span></h1>
+<p class="sub">Googleは、<wbr>利用者や<wbr>顧客の<wbr>データへの<wbr>不正アクセスの<wbr>形跡は<wbr>ないと<wbr>説明しています。</p>
+<p class="lead">Googleは12月29日（米国時間）、Geminiを動かすクラウドの試験環境に侵入されたと<a href="https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/">公式ブログ</a>で発表しました。侵入は12月24日と25日。攻撃者は「社員の認証情報に関わる脆弱性」を突き、Gemini 4 HydrogenとGemini 4 Carbonの「コードの複製」を手に入れました。Googleは侵入を遮断し、捜査機関と調べています。</p>
+<p class="lead">発表には「重み」という言葉が出てきません。重みは、学習でできた膨大な数値で、AIの答えを決める本体です。盗まれたのがプログラムだけか、重みも含むのかで、被害の大きさは変わります。</p>
+</section>
+<figure class="panel" aria-labelledby="brief-heading">
+<div class="topline">
+<div><p class="kicker">ONE-PAGE BRIEF　/　2026.12.29 公式発表</p><h2 id="brief-heading">公式発表で分かること、分からないこと</h2></div>
+<button type="button" class="zoom" id="enlarge" aria-haspopup="dialog" aria-controls="large-view" hidden><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8.5" cy="8.5" r="6.5"/><path d="M13 13L18 18M5 8.5H12M8.5 5V12"/></svg>図を拡大</button>
+</div>
+<div class="graphic">
+<svg viewBox="0 0 520 380" role="img" aria-label="社員の認証情報に関わる脆弱性から試験環境に侵入された。公表された内容は3つに分かれる。盗まれたのは、HydrogenとCarbonのコードの複製。公表がないのは、AI本体の重みを含むか、盗まれた量、詳しい手口。形跡なしとされるのは、利用者・顧客・学習データへの不正アクセス、ほかのモデルへの侵入、改ざん。">
+<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+<circle cx="40" cy="42" r="15" stroke="#ffcf78" stroke-width="4"/><path d="M55 42h36m-10 0v12m10-12v9" stroke="#ffcf78" stroke-width="4"/>
+<path d="M56 142v52m-8-9 8 9 8-9" stroke="#ffcf78" stroke-width="3"/>
+<rect x="14" y="208" width="84" height="32" rx="6" fill="#1d3158" stroke="#fff" stroke-width="3"/><rect x="14" y="246" width="84" height="32" rx="6" fill="#1d3158" stroke="#fff" stroke-width="3"/><path d="M28 224h.2m11 0h.2M28 262h.2m11 0h.2" stroke="#ffcf78" stroke-width="6"/><path d="M62 224h22M62 262h22" stroke="#fff" stroke-width="3"/>
+<path d="M110 262c24 0 8 -202 32 -202m-8-7 9 7-9 7" stroke="#ffcf78" stroke-width="3"/><path d="M110 262c24 0 8 -72 32 -72m-8-7 9 7-9 7" stroke="#d3e0f5" stroke-width="3"/><path d="M110 262c24 0 8 58 32 58m-8-7 9 7-9 7" stroke="#8be0c4" stroke-width="3"/>
+</g>
+<g fill="#fff" font-size="21" font-weight="700" text-anchor="middle"><text x="56" y="92">社員の</text><text x="56" y="120">認証情報</text><text x="56" y="308">試験環境</text></g>
+<rect x="150" y="2" width="366" height="116" rx="11" fill="#1d3158" stroke="#ffcf78" stroke-width="2.4"/><text x="170" y="39" fill="#ffcf78" font-size="26" font-weight="800">盗まれた</text><text x="170" y="72" fill="#fff" font-size="22">HydrogenとCarbonの</text><text x="170" y="101" fill="#fff" font-size="22">コードの複製</text>
+<rect x="150" y="132" width="366" height="116" rx="11" fill="#1d3158" stroke="#d3e0f5" stroke-width="2.4" stroke-dasharray="9 7"/><text x="170" y="169" fill="#d3e0f5" font-size="26" font-weight="800">公表なし</text><text x="170" y="202" fill="#fff" font-size="22">AI本体の「重み」を含むか</text><text x="170" y="231" fill="#fff" font-size="22">盗まれた量と、詳しい手口</text>
+<rect x="150" y="262" width="366" height="116" rx="11" fill="#1d3158" stroke="#8be0c4" stroke-width="2.4"/><text x="170" y="299" fill="#8be0c4" font-size="26" font-weight="800">形跡なし</text><text x="170" y="332" fill="#fff" font-size="22">利用者・顧客・学習のデータ</text><text x="170" y="361" fill="#fff" font-size="22">ほかのモデル、改ざん</text>
+</svg>
+<dl class="reading">
+<div><dt>コードが盗まれると</dt><dd>コードは、AIを動かしたり学習させたりするプログラムです。学習用のコードなら、最先端のAIの作り方が知られるおそれがあります。</dd></div>
+<div><dt>重みまで盗まれると</dt><dd>計算機があれば、Googleの外でモデルを動かし、改造もできます。Google DeepMindは2025年に、重みがあれば<a href="https://deepmind.google/blog/updating-the-frontier-safety-framework/">安全対策の大半を外せる</a>と書いています。</dd></div>
+</dl>
+</div>
+<figcaption><a href="https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/">Googleの公式発表</a>をもとに、VisionHubが作図しました。「形跡なし」は、調査を続けているGoogle自身の説明です。</figcaption>
+</figure>
+<dialog id="large-view" aria-labelledby="zoom-heading">
+<div class="topline"><h3 id="zoom-heading">盗まれたもの、公表がないもの、形跡がないもの</h3><button class="zoom" id="dismiss" type="button" autofocus>閉じる</button></div>
+<div class="zoom-scroll" tabindex="0" role="region" aria-describedby="zoom-help" aria-label="Googleの発表内容を、盗まれた、公表なし、形跡なしの3つに分けた図"></div>
+<p id="zoom-help" class="hint">図の端が見えないときは、上下左右に動かせます。</p>
+</dialog>
+
+<section class="card" aria-labelledby="new-heading">
+<p class="kicker">これまでの例と比べる</p>
+<h2 id="new-heading">新しいのは、大手AI企業が外部からの盗難を認めたこと</h2>
+<p class="intro">New York Timesは、大手のAI開発企業が、独自のコードを外部の者に盗まれたと認めたのは<a href="https://gvwire.com/2026/12/29/google-says-attacker-stole-code-from-two-of-its-ai-models/">初めて</a>だと報じました。これまでの例は、盗んだ人か、盗まれたものが違います。</p>
+<ol class="flow" aria-label="AI技術の盗難や侵入の例">
+<li><b>22〜23年</b><span><strong>社内の人：</strong>当時のGoogleの技術者が、AI向け計算設備の機密文書を2,000ページ以上持ち出しました。2026年1月に<a href="https://www.justice.gov/opa/pr/former-google-engineer-found-guilty-economic-espionage-and-theft-confidential-ai-technology">有罪の評決</a>が出ています。</span></li>
+<li><b>26年10月</b><span><strong>顧客のもの：</strong>AIを動かすクラウドのFireworks AIで、一部の顧客の<a href="https://thehackernews.com/2026/11/fireworks-ai-breach-widens-to-expose.html">未完成の重み</a>などに触れられました。入口は、開発用の環境でした。</span></li>
+<li><b>26年12月</b><span><strong>顧客のもの：</strong>Mistral AIが、コードを書くAI「Vibe」の<a href="https://thehackernews.com/2026/12/intruder-breached-mistral-ais-vibe.html">一部利用者の作業環境</a>に侵入されたと公表しました。</span></li>
+<li><b>26年12月</b><span><strong>自社のAI：</strong>Googleが、自社モデルのコードを外部から盗まれたと公表。親会社のAlphabetは、米証券取引委員会にも<a href="https://www.sec.gov/Archives/edgar/data/1652044/000165204426000091/goog-20261224.htm">「重要なサイバー事案」の項目</a>で届け出ました。</span></li>
+</ol>
+<p class="take"><strong>最初の発表が、被害の全体とは限りません。</strong>　Fireworks AIは10月10日に「顧客のモデルに触れられた形跡はない」と説明し、1か月後に、別の侵入で一部の重みに触れられていたと公表しました。Googleの「形跡なし」も、続報で変わる可能性があります。これはVisionHubの読みです。</p>
+</section>
+
+<section class="card" aria-labelledby="limit-heading">
+<p class="kicker">Xの反応と未確認</p>
+<h2 id="limit-heading">Xの関心は「重みも盗まれたのか」に集まった</h2>
+<div class="comparison">
+<div><h3>疑う声</h3>
+<p>AIの論評で知られるZvi Mowshowitz氏は「重みは絶対に盗まれていない、という声明がほしい」と投稿。「コード」という言葉があいまいだという指摘が、ほかにも相次ぎました。</p>
+<p><a href="https://www.techmeme.com/261229/p22">Techmeme</a>がこの件でまとめたXの投稿は約50件。Xのトレンド欄にも載りました。</p></div>
+<div><h3>決めつけられない理由</h3>
+<p>Financial Timesの取材では、事情を知る人が、盗まれた複製から<a href="https://www.techmeme.com/261229/p22">モデルを作り直すのは難しい</a>と話しています。米証券取引委員会への届け出にも、重みへの言及はありません。</p>
+<p>Googleは<a href="https://www.aol.com/articles/google-says-hackers-stole-code-161223000.html">The Guardian</a>に、捜査中のため、ブログ以上のことは話せないと答えました。</p></div>
+</div>
+<p class="take"><strong>「重みも流出した」と書く投稿や記事は、推測です。</strong>　犯人も公表されていません。国の関与を疑う声もありますが、Googleは名指ししていません。盗まれた量、侵入に気づいた日、突かれた弱点の中身も、まだ分かりません。</p>
+</section>
+
+<section class="card" aria-labelledby="level-heading">
+<p class="kicker">28日版とのつながり</p>
+<h2 id="level-heading">Googleは11月、守りを「5段階の2の上」と説明していた</h2>
+<p class="intro">Googleは<a href="https://storage.googleapis.com/deepmind-media/gemini/gemini_4_carbon_safety_report.pdf">Gemini 4 Carbonの安全報告書</a>で、自社の守りを、米シンクタンクRANDの5段階のうちレベル2に独自の対策を足した「SL2+」と書き、レベル3を目指すとしていました。今回の試験環境に、どの守りが使われていたかは公表されていません。</p>
+<p class="after">Carbonは、28日版で紹介した「<a href="day_slide_2026_12_28.html">暗号を破る依頼を断る</a>」対策が入ったモデルでもあります。こうした対策は、Googleが動かすGeminiでは働きます。もし重みが外に出ていれば、盗んだ側では外されるおそれがあります。</p>
+</section>
+
+<section class="card" aria-labelledby="trial-heading">
+<p class="kicker">手元で確かめる ・ VisionHubの提案</p>
+<h2 id="trial-heading">休みに入る前に、試験環境を本番と同じ目で見る</h2>
+<div class="trial">
+<div>
+<table aria-label="試験環境で確かめる4つの項目">
+<thead><tr><th scope="col">見るもの</th><th scope="col">確かめること</th></tr></thead>
+<tbody>
+<tr><td>中身</td><td>試験環境に、本番のコード、鍵、患者や顧客の実データを置いていないか。</td></tr>
+<tr><td>入口</td><td>1人の認証情報だけで、どこまで入れるか。使わない権限と、期限のない鍵が残っていないか。</td></tr>
+<tr><td>持ち出し</td><td>大量のダウンロードや複製に気づけるか。試験環境も記録しているか。</td></tr>
+<tr><td>休み中</td><td>警報は誰に届くか。その人が休みのとき、次は誰か。</td></tr>
+</tbody>
+</table>
+</div>
+<div><h3>今日できる1つ</h3>
+<p class="ask">年末年始の警報が、誰の電話に届くか試す。</p>
+<p class="example">Googleへの侵入は、クリスマスの2日間でした。</p>
+<details><summary>Geminiの利用者は、何かする必要があるか</summary>
+<p>公式発表は、利用者に作業を求めていません。製品は通常どおり動いているとしています。ただし調査は続いているので、公式ブログの続報は確かめてください。</p>
+</details>
+<details><summary>AIの提供元に聞くなら</summary>
+<ol class="qs">
+<li>試験環境に、本番のモデルや顧客のデータを置いていますか。</li>
+<li>侵入に気づいてから、何日以内に、どの方法で知らせますか。</li>
+<li>「コード」と「重み」のどちらに影響があったか、分けて知らせてもらえますか。</li>
+</ol>
+</details>
+</div>
+</div>
+</section>
+
+<section class="sources" aria-labelledby="sources-heading">
+<h2 id="sources-heading">出典と確認日</h2>
+<ol>
+<li><a href="https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/">Google「Unauthorized exfiltration from a testing environment」</a>（12月29日）。30日9時台の写しで、盗まれたもの、入口、「形跡なし」の範囲、重みへの言及がないことを確認しました。</li>
+<li><a href="https://www.sec.gov/Archives/edgar/data/1652044/000165204426000091/goog-20261224.htm">Alphabetの届け出（Form 8-K、項目1.05）</a>。項目名の「重要な」以外に、影響の大きさの説明はありません。</li>
+<li>初めての例という評価は<a href="https://gvwire.com/2026/12/29/google-says-attacker-stole-code-from-two-of-its-ai-models/">New York Timesの記事</a>（GV Wire掲載）、専門家の見方は<a href="https://www.abc.net.au/news/2026-12-30/google-gemini-hack-stolen-code/107544416">Reutersの記事</a>（ABC掲載）と<a href="https://www.aol.com/articles/google-says-hackers-stole-code-161223000.html">The Guardianの記事</a>（AOL掲載）で確認しました。</li>
+<li>Xの投稿とFinancial Timesの報道は、<a href="https://www.techmeme.com/261229/p22">Techmeme</a>の30日7時台の写しで確認しました。Xの投稿と元の記事は直接開けていません。</li>
+<li>過去の例は、<a href="https://www.justice.gov/opa/pr/former-google-engineer-found-guilty-economic-espionage-and-theft-confidential-ai-technology">米司法省の発表</a>と、The Hacker Newsの記事（<a href="https://thehackernews.com/2026/11/fireworks-ai-breach-widens-to-expose.html">Fireworks AI</a>、<a href="https://thehackernews.com/2026/12/intruder-breached-mistral-ais-vibe.html">Mistral AI</a>）で確認しました。</li>
+<li>守りの段階は<a href="https://storage.googleapis.com/deepmind-media/gemini/gemini_4_carbon_safety_report.pdf">Gemini 4 Carbonの安全報告書</a>の47ページ、重みと安全対策の関係は<a href="https://deepmind.google/blog/updating-the-frontier-safety-framework/">Google DeepMindの2025年2月の記事</a>で確認しました。Googleの<a href="https://saif.google/secure-ai-framework/risks">安全対策の解説</a>も、盗まれうるものとして、コードと重みを並べて挙げています。</li>
+</ol>
+<p>侵入の日付は、公式発表の表記です。「手元で確かめる」はVisionHubの提案です。このページの下書きには、Googleと競合するAnthropicのAI「Claude」を使っています。</p>
+</section>
+</main>
+<footer><a href="#top">先頭に戻る</a><a href="../day_slides_index.html">日次スライド一覧</a></footer>
+</div>
+<script>
+(() => {
+  const modal = document.getElementById('large-view');
+  const open = document.getElementById('enlarge');
+  if (typeof modal.showModal !== 'function') return;
+  const scroll = modal.querySelector('.zoom-scroll');
+  scroll.append(document.querySelector('.graphic svg').cloneNode(true));
+  open.hidden = false;
+  open.addEventListener('click', () => {
+    modal.showModal();
+    scroll.scrollTo(0, 0);
+    modal.scrollTop = 0;
+  });
+  document.getElementById('dismiss').addEventListener('click', () => modal.close());
+  modal.addEventListener('close', () => open.focus({preventScroll: true}));
+})();
+</script>
+<!-- slide-nav:start -->
+<aside aria-label="同じテーマの過去記事" style="box-sizing:border-box;width:min(100% - 28px,1100px);margin:24px auto;padding:18px 22px 8px;border:1px solid #ccdbd4;border-radius:14px;background:#fffdf8;color:#17392f;text-align:left;font:500 16px/1.6 system-ui,sans-serif"><h2 style="margin:0 0 10px;font:700 19px/1.5 system-ui,sans-serif;color:#17392f">同じテーマの過去記事</h2><ul style="margin:0;padding:0"><li style="margin:0;list-style:none;border-top:1px solid #ccdbd4"><a href="day_slide_2026_11_19.html" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;padding:12px 0;color:#164d40;text-decoration:underline;text-underline-offset:3px"><time datetime="2026-11-19" style="font-size:14px">2026/11/19</time><span style="flex:1 1 24em;overflow-wrap:anywhere">Gemini 4 Neon｜AI開発の速さは「レビューに出せるまで」で測る</span></a></li><li style="margin:0;list-style:none;border-top:1px solid #ccdbd4"><a href="day_slide_2026_11_14.html" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;padding:12px 0;color:#164d40;text-decoration:underline;text-underline-offset:3px"><time datetime="2026-11-14" style="font-size:14px">2026/11/14</time><span style="flex:1 1 24em;overflow-wrap:anywhere">計画するAIと、コードを直すAIが連携する。Gemini 4 Hydrogenを図解</span></a></li><li style="margin:0;list-style:none;border-top:1px solid #ccdbd4"><a href="day_slide_2026_11_11.html" style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;padding:12px 0;color:#164d40;text-decoration:underline;text-underline-offset:3px"><time datetime="2026-11-11" style="font-size:14px">2026/11/11</time><span style="flex:1 1 24em;overflow-wrap:anywhere">1つの指示を、AI開発チームに：Gemini 4 Carbon × Antigravity</span></a></li></ul></aside>
+<section aria-label="共有と購読" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto 0;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;color:#fff;display:flex;flex-wrap:wrap;justify-content:center;gap:12px 32px;overflow:hidden"><div role="group" aria-label="この1枚を共有" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px"><span style="padding:0 4px;font:700 14px/1.2 sans-serif">この1枚を共有</span><a href="https://x.com/intent/post?text=Gemini%204%E3%81%AE2%E3%83%A2%E3%83%87%E3%83%AB%E3%80%81%E3%82%B3%E3%83%BC%E3%83%89%E3%81%8C%E7%9B%97%E3%81%BE%E3%82%8C%E3%81%9F%20AI%E6%9C%AC%E4%BD%93%E3%81%AE%E3%80%8C%E9%87%8D%E3%81%BF%E3%80%8D%E3%81%8C%E7%84%A1%E4%BA%8B%E3%81%8B%E3%81%AF%E5%85%AC%E8%A1%A8%E3%81%AA%E3%81%97%EF%BD%9C%E5%85%A5%E5%8F%A3%E3%81%AF%E8%A9%A6%E9%A8%93%E7%92%B0%E5%A2%83%E3%81%A8%E7%A4%BE%E5%93%A1%E3%81%AE%E8%AA%8D%E8%A8%BC%E6%83%85%E5%A0%B1&amp;url=https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_30.html" data-cta="slide-share-x" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">X</a><a href="https://b.hatena.ne.jp/entry/s/visionhub.jp/presentations/day_slides/day_slide_2026_12_30.html" data-cta="slide-share-hatena" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">はてなブックマーク</a><a href="https://social-plugins.line.me/lineit/share?url=https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_30.html" data-cta="slide-share-line" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">LINE</a><a href="https://bsky.app/intent/compose?text=Gemini%204%E3%81%AE2%E3%83%A2%E3%83%87%E3%83%AB%E3%80%81%E3%82%B3%E3%83%BC%E3%83%89%E3%81%8C%E7%9B%97%E3%81%BE%E3%82%8C%E3%81%9F%20AI%E6%9C%AC%E4%BD%93%E3%81%AE%E3%80%8C%E9%87%8D%E3%81%BF%E3%80%8D%E3%81%8C%E7%84%A1%E4%BA%8B%E3%81%8B%E3%81%AF%E5%85%AC%E8%A1%A8%E3%81%AA%E3%81%97%EF%BD%9C%E5%85%A5%E5%8F%A3%E3%81%AF%E8%A9%A6%E9%A8%93%E7%92%B0%E5%A2%83%E3%81%A8%E7%A4%BE%E5%93%A1%E3%81%AE%E8%AA%8D%E8%A8%BC%E6%83%85%E5%A0%B1%20https%3A%2F%2Fvisionhub.jp%2Fpresentations%2Fday_slides%2Fday_slide_2026_12_30.html" data-cta="slide-share-bluesky" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">Bluesky</a></div><div role="group" aria-label="毎朝受け取る" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px"><span style="padding:0 4px;font:700 14px/1.2 sans-serif">毎朝受け取る</span><a href="https://feedly.com/i/subscription/feed%2Fhttps%3A%2F%2Fvisionhub.jp%2Ffeed.xml" data-cta="slide-subscribe-feedly" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">Feedly</a><a href="https://visionhub.jp/feed.xml" data-cta="slide-subscribe-rss" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 35%,transparent);border-radius:999px;color:inherit;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">RSS</a></div></section>
+<nav aria-label="スライド相互ナビゲーション" style="box-sizing:border-box;width:min(100% - 24px,1100px);margin:24px auto;padding:12px;background:rgba(5,12,25,.88);border:1px solid rgba(255,255,255,.22);border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;overflow:hidden"><a href="day_slide_2026_12_29.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">← 前日</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧</a><a href="/" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">ホーム</a><a href="../daily_reports/auto_daily_report_2026_12_30.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のレポート</a><a href="../../daily-news/archive/2026-12-30.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">同日のニュース</a><a href="../day_slides_index.html" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;text-decoration:none;font:600 14px/1.2 sans-serif;white-space:nowrap">一覧へ</a></nav>
+<!-- slide-nav:end -->
+</body>
+</html>
