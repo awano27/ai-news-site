@@ -1093,6 +1093,34 @@ def test_spans_keep_units(english, japanese):
     assert figures(english) and figures(english) == figures(japanese)
 
 
+# Correct translations that the check rejected on 2026-12-31, when 4 of 12 rejections held the edition.
+@pytest.mark.parametrize("english,japanese", [
+    ("Acme used it for more than a year.", "Acmeは1年以上利用しました。"),
+    ("Acme requires one outside review instead of two.", "Acmeは外部の査読者を2人から1人に減らしました。"),
+    ("From December 1st to 25th Acme published videos.", "Acmeは12月1日から25日まで動画を公開しました。"),
+    ("Acme was attacked on December 24 and 25, 2026.", "Acmeは2026年12月24日と25日に攻撃を受けました。"),
+    ("Acme removes it from Pixel 10 and Pixel 11 devices on January 31st.",
+     "AcmeはPixel 10と11から1月31日に機能を削除します。"),
+    ("In less than two months, Acme grew 50-fold.", "Acmeの利用は2か月足らずで50倍になりました。"),
+])
+def test_japanese_wording_of_a_figure_is_accepted(english, japanese):
+    assert "value_or_unit" not in check_copy("Acme", english, "Acmeが発表", japanese)
+
+
+@pytest.mark.parametrize("english,japanese", [
+    ("Acme requires two reviewers.", "Acmeは査読者を3人にしました。"),
+    ("Acme works with 5 companies.", "Acmeは5人と協力します。"),
+    ("Acme grew by 30%.", "Acmeは30件増えました。"),
+    ("Acme charges $5.", "Acmeは5件を請求します。"),
+    ("Acme was attacked on December 24.", "Acmeは12月25日に攻撃を受けました。"),
+    ("Acme met on December 24 and 3 people came.", "Acmeは12月3日に開催しました。"),
+    ("Acme may 10 times out of 12 fail.", "Acmeは5月10日に失敗しました。"),
+    ("Acme used it for more than a year.", "Acmeは2年以上利用しました。"),
+])
+def test_a_changed_figure_is_still_rejected(english, japanese):
+    assert "value_or_unit" in check_copy("Acme", english, "Acmeが発表", japanese)
+
+
 def test_range_and_count_do_not_become_a_point_estimate_or_a_date():
     assert figures("30〜40%") != figures("30〜40ドル")
     assert figures("2026 users") != figures("2026年")

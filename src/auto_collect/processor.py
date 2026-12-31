@@ -464,6 +464,8 @@ class LLMProcessor:
                 hint += "日付を書き写すなら「早ければ」「予定」など開始時期の条件もそのまま残します。"
             if "value_or_unit" in issues and re.search(r"\d[?？]\d", content):
                 hint += "期間の表記に欠損があります。年月日を一切書かず、記事が取り上げたテーマを紹介してください。"
+            if "broken_text" in issues:
+                hint += "カタカナと英字を1語に混ぜません。agentは「エージェント」と書いてください。"
             if "sample_size" in issues or "lost_negation" in issues:
                 hint += "何が否定されているかを原文から確認し、回答人数や割合は省きます。"
             if "license_restriction" in issues:

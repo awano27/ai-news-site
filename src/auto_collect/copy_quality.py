@@ -151,6 +151,15 @@ _NUMBER_WORDS = {name: str(i) for i, name in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
 _MONTHS = {name: str(i) for i, name in enumerate(
     "january february march april may june july august september october november december".split(), 1)}
+# "December 24 and 25, 2026" and "December 1st to 25th" name two days. A bare second
+# number does not: "December 24 and 3 people".
+_ORDINAL = r"(?:st|nd|rd|th)"
+_ENGLISH_DATE = re.compile(
+    r"\b(" + "|".join(rf"{name.title()}|{name[:3].title()}\.?" for name in _MONTHS) + r")\s+(\d{1,2})" + _ORDINAL
+    + r"?(?:\s*(?:to|and|through|[-–])\s*(\d{1,2})(?:" + _ORDINAL + r"\b|(?=,?\s+(?:19|20)\d\d\b)))?"
+    r"(?:,?\s+((?:19|20)\d\d))?(?![\d.]*\d|\s*(?:%|percent|[a-z]*illion))")
+# Japanese needs a counter where English writes "two reviewers" or "Pixel 10 and 11".
+_COUNTERS = {"人", "件", "回", "台", "社"}
 _JP_AMOUNT = re.compile(r"(?:\d+[兆億万])+\d*(?=[^0-9兆億万]|$)")
 
 
@@ -160,6 +169,19 @@ def _japanese_amount(m: re.Match) -> str:
     if len(chunks) == 1 or len(m[0]) > 40:
         return m[0]
     return str(sum(int(n) * 10 ** _SCALE.get(unit, 0) for n, unit in chunks))
+
+
+def _japanese_date(m: re.Match) -> str:
+    month = next(number for name, number in _MONTHS.items() if name.startswith(m[1][:3].lower()))
+    return " ".join(value + unit for value, unit in ((m[4], "年"), (month, "月"), (m[2], "日"), (m[3], "日")) if value)
+
+
+def _unsupported_figures(copy: set, source: set) -> set:
+    """Figures that the source does not give. A counter may be added or left out, but not exchanged."""
+    bare = {value for value, unit in source if not unit}
+    counted = {value for value, unit in source if unit in _COUNTERS}
+    return {(value, unit) for value, unit in copy - source
+            if not (unit in _COUNTERS and value in bare or not unit and value in counted)}
 
 
 def _number_notation(text: str) -> str:
@@ -173,6 +195,7 @@ def figures(text: str) -> set[tuple[str, str]]:
     text = _number_notation(text)
     text = re.sub(r"\b(" + "|".join(_MONTHS) + r")\s+((?:19|20)\d\d)\b",
                   lambda m: m[2] + "年" + _MONTHS[m[1].lower()] + "月", text, flags=re.I)
+    text = _ENGLISH_DATE.sub(_japanese_date, text)
     # Both endpoints inherit the shared unit, but never infer a new magnitude.
     text = re.sub(r"(\d+(?:\.\d+)?[兆億万千]?)\s*[〜~–]\s*(\d+(?:\.\d+)?[兆億万千]?)\s*"
                   r"(米ドル|ドル|ユーロ|円|%|ミリ秒|秒|時間|台|人|倍|社|トークン)", r"\1\3 〜 \2\3", text)
@@ -180,6 +203,9 @@ def figures(text: str) -> set[tuple[str, str]]:
                   r"\1\2 \4 to \1\3 \4", text, flags=re.I)
     text = re.sub(r"(?<=\d)-(?=(?:minute|hour|day|month|year)s?\b)", " ", text, flags=re.I)
     text = re.sub(r"\bover (?:the )?past year\b", "over 1 year", text, flags=re.I)
+    text = re.sub(r"\b(more than|less than|over|under|nearly|almost|about|around|within|for|in|after) an? "
+                  r"(?=(?:year|month|week|day|hour|minute|second)\b)", r"\1 1 ", text, flags=re.I)
+    text = re.sub(r"(?<=\d)-fold\b", " times", text, flags=re.I)
     text = re.sub(r"\b(\d+)\s+(?:[A-Z][A-Za-z.]+(?: and)?\s+){1,5}(users|devices|employees|investors)\b",
                   r"\1 \2", text)
     text = re.sub(r"\b(per|/)\s*(?:a\s+)?(million|thousand)\s+(?=tokens?\b)",
@@ -333,7 +359,7 @@ def _context_issues(source: str, copy: str) -> list[str]:
     issues = []
     nums = figures(copy)
     original_figures = figures(source)
-    if not nums.issubset(original_figures):
+    if _unsupported_figures(nums, original_figures):
         issues.append("value_or_unit")
     counts = _sample_counts(source)
     if counts and not _sample_counts(copy) <= counts:

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.auto_collect import llm_provider, processor
+from src.auto_collect.collectors import github_trending
 from src.auto_collect.collectors.github_trending import GitHubTrendingCollector
 from src.auto_collect.quality import article_errors
 
@@ -174,6 +175,23 @@ def test_repositories_are_recent_and_ranked_by_stars_within_the_search_limit(mon
     assert [row["name"] for row in rows] == ["sample/high", "sample/low"]
     assert len(queries) == 5
     assert all("created:>=2026-11-30" in query["q"] and query["sort"] == "stars" for query in queries)
+
+
+@pytest.mark.parametrize("refusals,listed,requests", [(1, 1, 6), (99, 0, 2)])
+def test_a_shared_search_limit_is_waited_out_once(monkeypatch, refusals, listed, requests):
+    collector = GitHubTrendingCollector()
+    monkeypatch.setattr(collector, "_rate_limit", lambda: None)
+    waits, calls = [], []
+    monkeypatch.setattr(github_trending.time, "sleep", waits.append)
+
+    def get(*_args, **_kwargs):
+        calls.append(1)
+        return SimpleNamespace(status_code=403 if len(calls) <= refusals else 200, headers={"Retry-After": "600"},
+                               raise_for_status=lambda: None, json=lambda: {"items": [found()]})
+
+    monkeypatch.setattr(collector.session, "get", get)
+    assert len(collector.collect(date(2026, 12, 30))) == listed
+    assert waits == [61] and len(calls) == requests
 
 
 def test_a_repository_without_a_language_does_not_claim_one():
