@@ -1,10 +1,13 @@
-"""Link-preview excerpts: which descriptions count, and what a failure leaves behind. No network."""
+"""Link-preview excerpts: which descriptions count, and what a failure leaves behind. Loopback only."""
+import socket
+import threading
+import time
 from datetime import date, datetime, timezone
 
 import pytest
 import requests
 
-from src.auto_collect.collectors import hn_collector
+from src.auto_collect.collectors import hn_collector, page_excerpt
 from src.auto_collect.collectors.hn_collector import HNAutoCollector
 from src.auto_collect.collectors.jp_collector import JPCollector
 from src.auto_collect.collectors.page_excerpt import MAX_BYTES, excerpt, fill_excerpts, read_page
@@ -135,6 +138,45 @@ def test_a_redirect_cannot_reach_a_private_host():
     assert read_page(web, start) is None and web.urls == [start]
     moved = Web({start: Page(headers={"Location": "/b"}), "https://lab.example/b": described(OPENING)})
     assert read_page(moved, start).meta["og:description"] == OPENING
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_a_public_name_that_resolves_to_this_machine_receives_nothing(monkeypatch, scheme):
+    received = []
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(5)
+
+        def serve():
+            connection, _ = server.accept()
+            with connection:
+                connection.settimeout(5)
+                received.append(connection.recv(1024))
+                connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 1\r\n\r\nx")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        port = server.getsockname()[1]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))])
+        assert read_page(HNAutoCollector().session, f"{scheme}://lab.example:{port}/admin") is None
+        thread.join(5)
+    assert received == [b""]
+
+
+def test_a_server_that_never_finishes_cannot_hold_the_run(monkeypatch):
+    release = threading.Event()
+
+    class Stalled:
+        def get(self, _url, **_kwargs):
+            release.wait(5)
+            return Page()
+
+    monkeypatch.setattr(page_excerpt, "TIMEOUT", 0.1)
+    started = time.monotonic()
+    page = read_page(Stalled(), "https://lab.example/a")
+    elapsed = time.monotonic() - started
+    release.set()
+    assert page is None and elapsed < 2
 
 
 @pytest.mark.parametrize("answer", [

@@ -7,13 +7,17 @@ the article.
 
 import logging
 import re
+import threading
 import time
 from contextlib import closing
 from html.parser import HTMLParser
+from ipaddress import ip_address
 from typing import Dict, List, Optional
 from urllib.parse import urljoin, urlsplit
 
 from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
 from ..quality import valid_article_url
 
@@ -108,12 +112,41 @@ class _Page(HTMLParser):
             self.paragraphs.append(text)
 
 
+class _PublicPeer:
+    """Drop a connection to a private address before any request byte is sent.
+
+    Checking the connected socket, not the name, leaves DNS no chance to change its answer.
+    """
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        peer = ip_address(sock.getpeername()[0])
+        if not (getattr(peer, "ipv4_mapped", None) or peer).is_global:
+            sock.close()
+            raise OSError(f"{self.host} resolves to a private address")
+        return sock
+
+
+class _PublicHTTPPool(HTTPConnectionPool):
+    ConnectionCls = type("_PublicHTTP", (_PublicPeer, HTTPConnection), {})
+
+
+class _PublicHTTPSPool(HTTPSConnectionPool):
+    ConnectionCls = type("_PublicHTTPS", (_PublicPeer, HTTPSConnection), {})
+
+
+class _PublicAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"http": _PublicHTTPPool, "https": _PublicHTTPSPool}
+
+
 def single_attempt_pages(session, retried_urls):
-    """Retry only our own feeds and APIs. An arbitrary article host gets one attempt."""
+    """Retry only our own feeds and APIs. An arbitrary article host gets one attempt and must be public."""
     for url in retried_urls:
         session.mount(url, session.get_adapter(url))
     for scheme in ("http://", "https://"):
-        session.mount(scheme, HTTPAdapter())
+        session.mount(scheme, _PublicAdapter())
     return session
 
 
@@ -126,7 +159,19 @@ def _readable(url: str) -> bool:
 
 
 def read_page(session, url: str) -> Optional[_Page]:
-    """The parsed page, or None. It never raises because an excerpt is optional."""
+    """The parsed page, or None. It never raises because an excerpt is optional.
+
+    Socket timeouts restart with every byte, so a server that trickles its answer
+    is abandoned on a daemon thread instead.
+    """
+    result: List[Optional[_Page]] = []
+    worker = threading.Thread(target=lambda: result.append(_fetch(session, url)), daemon=True)
+    worker.start()
+    worker.join(2 * TIMEOUT)
+    return result[0] if result else None
+
+
+def _fetch(session, url: str) -> Optional[_Page]:
     deadline = time.monotonic() + TIMEOUT
     try:
         # Follow redirects here so that every hop passes the host check.
