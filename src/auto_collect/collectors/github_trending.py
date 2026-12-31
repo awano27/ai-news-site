@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import time
 from datetime import date, timedelta
 from typing import List, Dict, Optional
 
@@ -42,12 +43,21 @@ class GitHubTrendingCollector(BaseCollector):
     def source_name(self) -> str:
         return "github_trending"
 
+    def _search(self, query: str):
+        return self.session.get(
+            GITHUB_API_SEARCH,
+            params={"q": query, "sort": "stars", "order": "desc", "per_page": 50},
+            headers={"Accept": "application/vnd.github.v3+json"},
+            timeout=15,
+        )
+
     def collect(self, target_date: Optional[date] = None) -> List[Dict]:
         """Every candidate, best first. The caller drops recent listings, then keeps MAX_REPOS."""
         if target_date is None:
             target_date = date.today()
 
         all_repos = []
+        waited = False
 
         since = (target_date - timedelta(days=MAX_AGE_DAYS)).isoformat()
 
@@ -55,12 +65,13 @@ class GitHubTrendingCollector(BaseCollector):
             query = f"topic:{topic} stars:>=50 created:>={since}"
             try:
                 self._rate_limit()
-                resp = self.session.get(
-                    GITHUB_API_SEARCH,
-                    params={"q": query, "sort": "stars", "order": "desc", "per_page": 50},
-                    headers={"Accept": "application/vnd.github.v3+json"},
-                    timeout=15,
-                )
+                resp = self._search(query)
+                if resp.status_code == 403 and not waited:
+                    # Other programs on this address share the limit, which resets every minute.
+                    waited = True
+                    reset = resp.headers.get("Retry-After") or float(resp.headers.get("X-RateLimit-Reset", 0)) - time.time()
+                    time.sleep(min(max(float(reset), 1), 60) + 1)
+                    resp = self._search(query)
                 if resp.status_code == 403:
                     logger.warning("[GitHub] Rate limited, skipping remaining queries")
                     break
