@@ -155,6 +155,16 @@ def test_rows_without_a_source_body_are_excluded_but_outside_the_ratio():
     assert all(listed[row['url']] for row in hn)
 
 
+def test_hn_rows_with_an_excerpt_stay_outside_the_ratio_whether_or_not_they_pass():
+    failed_hn = [dict(_failed(200 + i, 'missing_name'), source='Hacker News') for i in range(8)]
+    good_hn = [dict(_good(300 + i), source='Hacker News') for i in range(8)]
+    rows = [_good(i) for i in range(20)] + failed_hn + good_hn + [_failed(100 + i, 'invalid_japanese') for i in range(5)]
+    kept, quality = filter_publishable(rows, min_articles=3, min_sources=2)
+    assert quality['status'] == 'passed', quality['errors']
+    assert quality['excluded_ratio'] == round(5 / 25, 3)
+    assert len(kept) == 28 and not any(row.get('processing_error') for row in kept)
+
+
 def test_a_thin_day_is_not_held_by_body_less_rows_alone():
     rows = [_good(i) for i in range(4)] + _hn_rows(2)
     kept, quality = filter_publishable(rows, min_articles=3, min_sources=2)

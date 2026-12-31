@@ -18,11 +18,6 @@ FUNDING_RSS_FEEDS = [
         "url": "https://techcrunch.com/category/venture/feed/",
         "priority": 1,
     },
-    {
-        "name": "VentureBeat AI",
-        "url": "https://venturebeat.com/category/ai/feed/",
-        "priority": 2,
-    },
 ]
 
 AI_FUNDING_KEYWORDS = [

@@ -160,13 +160,16 @@ def filter_publishable(articles: list, *, min_articles: int = 1, min_sources: in
         else:
             kept.append(article)
     quality = validate_articles(kept, min_articles=min_articles, min_sources=min_sources)
-    # Headline-only items (HN supplies no body) are never sent to the model,
-    # so they are ineligible rather than failed. They stay unpublished but do
-    # not count toward the ratio, which measures processing failures.
-    ineligible = sum(1 for a in articles if isinstance(a, dict)
-                     and a.get('processing_error') == 'source_context_missing')
+    # The ratio measures processing failures. Headline-only items never reach the
+    # model, and HN rows carry a one-line excerpt of an arbitrary site, so neither
+    # says whether the model works. Rejected ones still stay unpublished.
+    def outside_ratio(article) -> bool:
+        return isinstance(article, dict) and (
+            article.get('processing_error') == 'source_context_missing' or article.get('source') == 'Hacker News')
+
+    ineligible = sum(map(outside_ratio, articles))
     eligible = total - ineligible
-    failed = len(excluded) - ineligible
+    failed = sum(not outside_ratio(articles[row['index'] - 1]) for row in excluded)
     ratio = (failed / eligible) if eligible else 1.0
     limit = excluded_ratio_limit(eligible, max_excluded_ratio)
     if ratio > limit:

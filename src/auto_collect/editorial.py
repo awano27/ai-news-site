@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,19 +13,24 @@ from urllib.parse import urlsplit
 from .claim_evidence import article_fingerprint
 from .copy_quality import fingerprint, source_kind, text_issues
 from .dedup import canonical_url, merge_sources, same_release_subject, same_story, story_signals
-from .quality import is_japanese, is_japanese_summary, narrative_title, valid_article_url
+from .quality import article_source, is_japanese, is_japanese_summary, narrative_title, valid_article_url
 from .reviewed_summaries import INDIRECT_REVIEWS, apply_reviewed_summary, load_reviewed_summaries, normalize_source_url
 
 LOOKBACK = 7
+# GitHubTrendingCollector lists repositories up to this age, so each appears once.
+REPOSITORY_LOOKBACK = 30
 STATUS_LABELS = {"new": "新規", "followup": "続報", "repeat": "再掲", "related": "同日の関連記事", "unknown": ""}
 _DISCLOSURE = re.compile(
     r"(?:【|\[)(?:広告|PR|提供記事|Sponsored(?: Content)?)(?:】|\])"
     r"|(?:％|%)オフ.{0,80}キャンペーン|タイアップ記事|協賛記事"
     r"|^(?:Sponsored(?: Content| Post)?|PR|広告)\s*[:：|｜]", re.I)
 PRIMARY = ("openai.com", "anthropic.com", "deepmind.google", "blog.google", "research.google",
-           "microsoft.com", "nvidia.com", "ai.meta.com", "mistral.ai", "arxiv.org")
+           "microsoft.com", "nvidia.com", "ai.meta.com", "mistral.ai", "arxiv.org",
+           # The github.blog feeds link to blog.github.com.
+           "github.blog", "blog.github.com", "sakana.ai")
 _MEDIA = ("itmedia.co.jp", "technologyreview.com", "theverge.com", "techcrunch.com", "gigazine.net",
-          "reuters.com", "wired.com", "nikkei.com", "impress.co.jp", "zdnet.com", "ascii.jp")
+          "reuters.com", "wired.com", "nikkei.com", "impress.co.jp", "zdnet.com", "ascii.jp",
+          "the-decoder.com", "arstechnica.com", "publickey1.jp")
 _CATEGORIES = [
     ("Business", r"買収|調達|出資|売上|訴訟|広告|法案|政府|規制|雇用|退社|退任|提携|投資|著作権|経営"),
     ("Hardware", r"半導体|チップ|GPU|CPU|データセンター|ロボット|プロセッサ"),
@@ -91,12 +96,22 @@ class History:
     by_url: dict
     by_title: dict
     by_entity: dict
+    # Listings have no story to follow, so they stay out of by_url and only
+    # answer whether a repository was shown recently.
+    repositories: set = field(default_factory=set)
+
+    def published(self, row: dict) -> bool:
+        """Whether a recent edition carried this collected row or a source merged into it."""
+        urls = [row.get("url") or (row.get("links") or {}).get("official"),
+                *(ref["url"] for ref in row.get("related_sources") or [])]
+        keys = {canonical_url(url) for url in urls if url}
+        return any(key in self.by_url or key in self.repositories for key in keys)
 
 
 def load_history(root: Path, today: date) -> History:
     """Only preceding editions count. A gap cannot manufacture a NEW badge."""
     history = History(0, {}, {}, defaultdict(list))
-    for back in range(1, LOOKBACK + 1):
+    for back in range(1, REPOSITORY_LOOKBACK + 1):
         stamp = (today - timedelta(days=back)).isoformat()
         path = root / "public-pages/news/daily" / f"{stamp}.json"
         try:
@@ -105,9 +120,13 @@ def load_history(root: Path, today: date) -> History:
             continue
         if not isinstance(data, dict) or data.get("date") != stamp or not isinstance(data.get("items"), list):
             continue
-        history.days += 1
+        history.days += back <= LOOKBACK
         for item in data["items"]:
-            if not isinstance(item, dict) or item.get("type") == "x" or not narrative_title(item):
+            if not isinstance(item, dict) or item.get("type") == "x":
+                continue
+            if article_source(item) == "GitHub Trending" and valid_article_url(item.get("url")):
+                history.repositories.add(canonical_url(item["url"]))
+            if back > LOOKBACK or not narrative_title(item):
                 continue
             if not valid_article_url(item.get("url")) or not isinstance(item.get("title"), str):
                 continue

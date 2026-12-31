@@ -172,7 +172,7 @@ def pipeline(tmp_path, monkeypatch):
             pytest.fail("basic edition attempted local/auxiliary collection")
         return SimpleNamespace(collect=lambda day: [])
 
-    for name in ("XBookmarksCollector", "ArxivCollector", "HNAutoCollector", "GitHubTrendingCollector",
+    for name in ("XBookmarksCollector", "HFPapersCollector", "HNAutoCollector", "GitHubTrendingCollector",
                  "BenchmarkCollector", "FundingCollector"):
         monkeypatch.setattr(main, name, local_collector)
     monkeypatch.setattr(main.model_watch, "collect", lambda _: local_collector())
@@ -426,3 +426,96 @@ def test_same_generic_headline_is_not_proof_of_the_same_feature_or_reviewed_even
     old["reviewed_summary"] = {"event": "earlier-event"}
     new.update(summary=old["summary"], reviewed_summary={"event": "another-event"})
     assert curate([new], _previous_feature(old), {})[0]["editorial"]["status"] == "new"
+
+
+def _published_yesterday(root, *rows):
+    folder = root / "public-pages/news/daily"
+    folder.mkdir(parents=True, exist_ok=True)
+    items = [{"type": "news", "title": f"前日に掲載した記事{n}", "source": "Feed", "summary": "", **row}
+             for n, row in enumerate(rows)]
+    (folder / f"{YESTERDAY}.json").write_text(
+        json.dumps({"date": str(YESTERDAY), "items": items}, ensure_ascii=False), encoding="utf-8")
+
+
+def _history(root, *keys):
+    from src.auto_collect.editorial import load_history
+
+    _published_yesterday(root, *({"url": raw(key)["links"]["official"] + "?utm_source=feed"} for key in keys))
+    return load_history(root, DAY)
+
+
+def test_basic_edition_uses_repeats_only_up_to_the_floor(tmp_path):
+    old = [f"old{n}" for n in range(12)]
+    history = _history(tmp_path, *old)
+    repeats = [raw(key, 1) for key in old]
+
+    def names(fresh):
+        rows = [raw(f"new{n}", 2 + n % 2) for n in range(fresh)]
+        return [row["name"] for row in basic_candidates(repeats + rows, DAY, history)]
+
+    assert len(names(20)) == MAX_BASIC_ARTICLES and not any(name in old for name in names(20))
+    assert sorted(names(11)) == sorted(f"new{n}" for n in range(11))
+    quiet = names(2)
+    assert quiet[:2] == ["new0", "new1"] and len(quiet) == 10 and set(quiet[2:]) <= set(old)
+    assert len(names(0)) == 10
+
+
+def test_a_repository_is_listed_once_while_news_repeats_expire_after_a_week(tmp_path):
+    from src.auto_collect.editorial import load_history
+
+    def published(back):
+        root = tmp_path / str(back)
+        path = root / f"public-pages/news/daily/{DAY - timedelta(days=back)}.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"date": path.stem, "items": [
+            {"url": "https://github.com/acme/seen", "title": "acme/seen", "source": "GitHub Trending", "type": "news"},
+            {"url": raw("voice")["links"]["official"], "title": STORIES["voice"], "source": "Official", "type": "news",
+             "summary": "開発元が新しい仕様の詳細を公開しました。"}]}, ensure_ascii=False), encoding="utf-8")
+        history = load_history(root, DAY)
+        return history.published({"url": "https://github.com/acme/seen"}), history.published(raw("voice")), history.days
+
+    assert published(7) == (True, True, 1)
+    assert published(8) == published(30) == (True, False, 0)
+    assert published(31) == (False, False, 0)
+
+
+@pytest.mark.parametrize("fresh", [10, 20])
+def test_one_busy_outlet_still_leaves_a_second_source_for_the_gate(tmp_path, fresh):
+    history = _history(tmp_path, "same", "other")
+    rows = [raw(f"new{n}", source="Busy") for n in range(fresh)]
+    selected = basic_candidates(rows + [raw("same", source="Busy"), raw("other", source="Quiet")], DAY, history)
+    assert {row["rss_source"] for row in selected} == {"Busy", "Quiet"}
+    assert len(selected) == min(fresh + 1, MAX_BASIC_ARTICLES)
+
+
+def test_a_merged_copy_of_a_published_story_is_a_repeat(tmp_path):
+    history = _history(tmp_path, "voice")
+    merged = dict(raw("capacity"), related_sources=[{"url": raw("voice")["links"]["official"], "source": "Other"}])
+    assert history.published(merged) and not history.published(raw("capacity"))
+
+
+def test_extended_edition_never_summarizes_a_repeat_and_retains_the_basic_ones(pipeline, monkeypatch, caplog):
+    sample = {"name": "acme/seen", "url": "https://github.com/acme/seen", "tagline": "Seen", "stars": 90}
+    _published_yesterday(
+        pipeline.root, {"url": raw("voice")["links"]["official"]}, {"url": raw("satellite")["links"]["official"]},
+        {"url": sample["url"], "title": "acme/seen", "source": "GitHub Trending"})
+    main.main()
+    # Three stories are below the floor, so the basic edition kept its repeat.
+    basic_urls = {item["url"] for item in pipeline.source.json("daily-news/data.json")["items"]}
+    assert raw("voice")["links"]["official"] in basic_urls and len(basic_urls) == 3
+    pipeline.mode = "extended"
+    pipeline.additions = ["capacity", "satellite"]
+    pipeline.calls.clear()
+    listed = []
+    risers = [dict(sample, name=f"acme/{n}", url=f"https://github.com/acme/{n}") for n in range(9)]
+    monkeypatch.setattr(main, "GitHubTrendingCollector",
+                        lambda: SimpleNamespace(collect=lambda day: [sample, *risers]))
+    monkeypatch.setattr(main.LLMProcessor, "process_github_repos", lambda self, rows: listed.extend(rows) or [])
+    with caplog.at_level("INFO"):
+        main.main()
+    assert pipeline.calls == ["capacity"]
+    # A listed repository gives its place to the next one.
+    assert listed == risers[:8]
+    after = {item["url"] for item in pipeline.source.json("daily-news/data.json")["items"]}
+    assert after == basic_urls | {raw("capacity")["links"]["official"]}
+    assert "Repeats: dropped 1 news, 1 GitHub, 0 funding" in caplog.text

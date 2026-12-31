@@ -197,7 +197,7 @@ class LLMProcessor:
                 "evidence": {
                     "metrics": [f"⭐ {stars:,} stars", f"🔀 {forks:,} forks"],
                     "competitors": [],
-                    "impact_ja": f"{lang}で実装。今すぐclone可能。",
+                    "impact_ja": (f"{lang}で実装。" if lang else "") + "今すぐclone可能。",
                     "actionable": f"git clone {repo.get('url', '')}",
                     "license": license_id,
                     "topics": topics[:5],

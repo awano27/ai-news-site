@@ -7,6 +7,7 @@ from typing import List, Dict, Optional
 
 from scripts.collectors.hn import HackerNewsCollector, HN_API_BASE, ITEM_URL, TOP_STORIES_URL
 from ..config import HN_MIN_SCORE, HN_MAX_STORIES, HN_AI_KEYWORDS
+from .page_excerpt import fill_excerpts, single_attempt_pages
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,9 @@ class HNAutoCollector(HackerNewsCollector):
 
     MAX_STORIES = HN_MAX_STORIES
     MIN_SCORE = HN_MIN_SCORE
+
+    def _create_session(self):
+        return single_attempt_pages(super()._create_session(), [HN_API_BASE])
 
     def collect(self, target_date: Optional[date] = None) -> List[Dict]:
         """Collect AI-related stories from HN top stories."""
@@ -88,6 +92,7 @@ class HNAutoCollector(HackerNewsCollector):
                         source_votes=score,
                         extra_links={"hn": hn_url}
                     )
+                    tool["rss_source"] = "Hacker News"
                     tool["hn_score"] = score
                     tool["published_at"] = datetime.fromtimestamp(item_time, timezone.utc).isoformat()
                     tools.append(tool)
@@ -96,6 +101,7 @@ class HNAutoCollector(HackerNewsCollector):
                     logger.debug(f"[HN] Error processing {story_id}: {e}")
 
             logger.info(f"[HN] Collected {len(tools)} AI stories")
+            fill_excerpts(self.session, tools)
 
         except Exception as e:
             logger.error(f"[HN] Error: {e}")

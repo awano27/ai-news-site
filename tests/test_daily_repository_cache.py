@@ -63,7 +63,8 @@ def test_shortened_text_only_reuses_when_the_full_description_matches(tmp_path, 
     src = GitHubTrendingCollector()
     monkeypatch.setattr(src, "_rate_limit", lambda: None)
     base = dict(full_name="demo/tool", html_url="https://github.com/demo/tool", stargazers_count=11,
-                forks_count=2, description="a" * 300 + "before")
+                forks_count=2, description="a" * 300 + "before",
+                owner={"type": "Organization"}, license={"spdx_id": "MIT"})
     feed = SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"items": [
         dict(base, full_name="demo/private", private=True), dict(base, full_name="demo/internal", visibility="internal"),
         base]})

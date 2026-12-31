@@ -1,5 +1,6 @@
 """Source-specific translation and publication checks. No real service calls."""
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -137,13 +138,44 @@ def test_repository_schema_is_restricted_to_local_ollama_and_never_applied_to_th
     assert calls[0]["max_tokens"] == 16 and calls[2]["max_tokens"] == 2048
 
 
-def test_null_description_does_not_discard_other_rows_from_the_same_response(monkeypatch):
-    def item(name, description):
-        return dict(full_name=name, description=description, stargazers_count=20, forks_count=1,
-                    html_url=f"https://github.com/{name}")
+def found(name="sample/ok", description="A runtime for local agents", stars=60, **changes):
+    return dict({"full_name": name, "description": description, "stargazers_count": stars, "forks_count": 1,
+                 "html_url": f"https://github.com/{name}", "owner": {"type": "Organization"},
+                 "license": {"spdx_id": "MIT"}}, **changes)
+
+
+def search(monkeypatch, *items):
     collector = GitHubTrendingCollector()
     monkeypatch.setattr(collector, "_rate_limit", lambda: None)
-    response = SimpleNamespace(status_code=200, raise_for_status=lambda: None,
-                               json=lambda: {"items": [item("sample/blank", None), item("sample/ok", "ok")]})
-    monkeypatch.setattr(collector.session, "get", lambda *args, **kwargs: response)
-    assert [i["tagline"] for i in collector.collect()] == ["", "ok"]
+    queries = []
+
+    def get(url, params, **kwargs):
+        queries.append(params)
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"items": list(items)})
+
+    monkeypatch.setattr(collector.session, "get", get)
+    return collector.collect(date(2026, 12, 30)), queries
+
+
+@pytest.mark.parametrize("unfit", [
+    {"owner": {"type": "User"}}, {"owner": None}, {"license": None}, {"license": {"spdx_id": "NOASSERTION"}},
+    {"description": None}, {"description": "  "}, {"private": True},
+    {"description": "Uncensored chat for every model"}, {"name": "sample/llm-jailbreak-kit"},
+    {"description": "Bypass the usage limits of coding agents"}, {"description": "Claude 破甲 提示词合集"},
+    {"description": "自建 API 中转站，支持多账号"}, {"description": "Account pool for shared subscriptions"},
+])
+def test_only_accountable_and_safe_repositories_are_listed(monkeypatch, unfit):
+    rows, _ = search(monkeypatch, found(**{"name": "sample/unfit", **unfit}), found())
+    assert [row["name"] for row in rows] == ["sample/ok"]
+
+
+def test_repositories_are_recent_and_ranked_by_stars_within_the_search_limit(monkeypatch):
+    rows, queries = search(monkeypatch, found("sample/low", stars=51), found("sample/high", stars=900))
+    assert [row["name"] for row in rows] == ["sample/high", "sample/low"]
+    assert len(queries) == 5
+    assert all("created:>=2026-11-30" in query["q"] and query["sort"] == "stars" for query in queries)
+
+
+def test_a_repository_without_a_language_does_not_claim_one():
+    row, = processor.LLMProcessor(Provider(GOOD)).process_github_repos([repo(language=None)])
+    assert row["evidence"]["impact_ja"] == "今すぐclone可能。"

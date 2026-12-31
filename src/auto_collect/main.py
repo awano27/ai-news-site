@@ -20,10 +20,10 @@ from typing import List, Dict
 
 from .config import PROJECT_ROOT, INPUT_DAY_DIR, LOG_DIR
 from .collectors import RSSAutoCollector, HNAutoCollector, JPCollector, XBookmarksCollector
-from .collectors.github_trending import GitHubTrendingCollector
+from .collectors.github_trending import GitHubTrendingCollector, MAX_REPOS
 from .collectors.benchmark_collector import BenchmarkCollector
 from .collectors.funding_collector import FundingCollector
-from .collectors.arxiv_collector import ArxivCollector
+from .collectors.hf_papers_collector import HFPapersCollector
 from .collectors import model_watch
 from .llm_provider import make_provider
 from .processor import LLMProcessor
@@ -124,11 +124,11 @@ def collect_public_sources(today: date, *, basic: bool):
         hn = pool.submit(collect, HNAutoCollector, "HN")
         rss = collect(RSSAutoCollector, "RSS")
         jp = collect(JPCollector, "JP")
-        arxiv = collect(ArxivCollector, "arXiv")
+        papers = collect(HFPapersCollector, "Papers")
         github = collect(GitHubTrendingCollector, "GitHub")
         models = collect(BenchmarkCollector, "Benchmark")
         funding = collect(FundingCollector, "Funding")
-        return rss + hn.result() + jp + arxiv, github, models, funding
+        return rss + hn.result() + jp + papers, github, models, funding
 
 
 def main():
@@ -188,14 +188,25 @@ def main():
     articles = deduplicate(articles)
     logger.info(f"[Main] {len(articles)} after dedup")
 
+    history = load_history(PROJECT_ROOT, today)
     if basic:
-        articles = basic_candidates(articles, today)
+        repeats = sum(map(history.published, articles))
+        articles = basic_candidates(articles, today, history)
+        used = sum(map(history.published, articles))
         logger.info("[Main] %d eligible public feed articles selected", len(articles))
+        logger.info("[Main] Repeats: dropped %d, kept %d to fill the edition", repeats - used, used)
     if inherited:
         # Preserve the morning copy and avoid paying the local inference cost twice.
         inherited_urls = {canonical_url(item["url"]) for item in inherited}
         articles = [a for a in articles if canonical_url(a.get("links", {}).get("official")) not in inherited_urls]
         logger.info("[Main] Reusing %d verified basic headlines", len(inherited))
+    if not basic:
+        collected = len(articles), len(github_raw), len(funding_raw)
+        articles, github_raw, funding_raw = (
+            [row for row in rows if not history.published(row)] for rows in (articles, github_raw, funding_raw))
+        logger.info("[Main] Repeats: dropped %d news, %d GitHub, %d funding", collected[0] - len(articles),
+                    collected[1] - len(github_raw), collected[2] - len(funding_raw))
+        github_raw = github_raw[:MAX_REPOS]
 
     if not (articles or github_raw or x_articles or (inherited and (benchmark_raw or funding_raw))):
         _quality_log(today, {"date": today.isoformat(), "status": "failed",
@@ -341,7 +352,6 @@ def main():
     benchmark_processed = [article for article in benchmark_processed if id(article) in kept_ids]
     funding_processed = [article for article in funding_processed if id(article) in kept_ids]
     x_processed = [article for article in x_processed if id(article) in kept_ids]
-    history = load_history(PROJECT_ROOT, today)
     occupied = set()
     processed = curate(processed, history, reviewed, occupied=occupied)
     funding_processed = curate(funding_processed, history, reviewed, occupied=occupied) if funding_processed else []
