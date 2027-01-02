@@ -35,7 +35,7 @@ DESC_RE = re.compile(
     r'<meta\s+name=["\']description["\']\s+content=["\']([^"\']*)["\']',
     re.I,
 )
-_DATE = r"(?:[|｜]\s*)?\d{4}-\d{2}-\d{2}"
+_DATE = r"(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2}"
 TRAILING_DATE_RE = re.compile(rf"\s*{_DATE}\s*$")
 SITE_TAIL_RE = re.compile(rf"(?:\s*{_DATE})?\s*[｜|·]\s*VisionHub(?:\s*{_DATE})?\s*$", re.I)
 

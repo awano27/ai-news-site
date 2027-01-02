@@ -60,7 +60,8 @@ def _plain_text(html_fragment: str) -> str:
 
 def _slide_heading(fragment: str) -> str:
     """Drop site branding from current and legacy slide metadata."""
-    text = re.sub(r"\s*[|｜]\s*(?:VisionHub|AI Intelligence Hub)\s*$", "", _plain_text(fragment), flags=re.I)
+    date = r"(?:\s*(?:[|｜]\s*)?\d{4}[-.]\d{2}[-.]\d{2})?"
+    text = re.sub(rf"{date}\s*[|｜·]\s*(?:VisionHub|AI Intelligence Hub){date}\s*$", "", _plain_text(fragment), flags=re.I)
     return re.sub(r"\s*(?:[|｜]\s*)?\d{4}-\d{2}-\d{2}\s*$", "", text).strip()
 
 

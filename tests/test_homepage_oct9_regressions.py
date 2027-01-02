@@ -6,12 +6,14 @@ import subprocess
 from pathlib import Path
 from bs4 import BeautifulSoup
 
+import pytest
+
 from src.auto_collect.claim_evidence import article_fingerprint
 from tests.node_clock import fixed_node_clock
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def build(tmp_path, headlines):
+def build(tmp_path, headlines, slide='<title>独立スライド</title><h1>独立スライド</h1>'):
     for row in headlines:
         if row.get('editorial'):
             row['editorial'].setdefault('copy_hash', article_fingerprint(row))
@@ -19,7 +21,7 @@ def build(tmp_path, headlines):
     shutil.copy2(ROOT/'scripts/build-homepage-latest.js', scripts)
     shutil.copy2(ROOT/'index.html', tmp_path/'index.html')
     slides = tmp_path/'presentations/day_slides'; slides.mkdir(parents=True)
-    (slides/'day_slide_2026_10_09.html').write_text('<title>独立スライド</title><h1>独立スライド</h1>')
+    (slides/'day_slide_2026_10_09.html').write_text(slide)
     api = tmp_path/'public-pages/api/auto_daily_report'; api.mkdir(parents=True)
     (api/'latest.json').write_text(json.dumps({'date':'2026-10-09','headlines':headlines}))
     env = {**os.environ, 'NODE_OPTIONS': fixed_node_clock(tmp_path, '2026-10-09T03:00:00Z')}
@@ -35,6 +37,13 @@ def test_unknown_english_data_does_not_promise_nonexistent_japanese_report(tmp_p
     assert '影響対象は未確認' not in brief
     assert 'English only headline' not in brief
     assert not BeautifulSoup(html, 'html.parser').select('#dailyHeadlines li')
+
+@pytest.mark.parametrize('suffix',['｜VisionHub','｜VisionHub 2026.11.19'])
+def test_slide_site_suffix_is_not_shown_in_homepage_titles(tmp_path,suffix):
+    html,data=build(tmp_path,[],slide=f'<title>5つの制御を読む{suffix}</title>')
+    today=re.search(r'class="week-card is-today"[^>]*>.*?<div class="week-title">(.*?)</div>',html,re.S).group(1)
+    assert today == '5つの制御を読む'
+    assert data['highlight']['title'] == '5つの制御を読む'
 
 def test_news_appears_once_without_fabricated_picks_or_monthly_top10(tmp_path):
     html,data=build(tmp_path,[{'title':'日本語ニュース','tldr':'確認済み内容','impact':'利用者','score':70,'url':'https://example.com/story'}])

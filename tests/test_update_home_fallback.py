@@ -14,7 +14,7 @@ from scripts import update_home_fallback as subject
         ("<h1>日付なしの見出し</h1>", "日付なしの見出し"),
         ("<title>GPT-6.3の提供条件｜VisionHub</title>", "GPT-6.3の提供条件"),
         ("<title>手順 | 2026-10-06 | AI Intelligence Hub</title>", "手順"),
-        ("<title>" + "長" * 121 + "</title>", None),
+        ("<title>レビューで測る｜VisionHub 2026.11.19</title>", "レビューで測る"),        ("<title>" + "長" * 121 + "</title>", None),
         ("<title><span> </span></title><h1> </h1>", None),
     ],
 )

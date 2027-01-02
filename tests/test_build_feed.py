@@ -38,6 +38,7 @@ def test_extract_title_strips_site_suffix():
         "Astra ships｜VisionHub 2026-10-05",
         "Astra ships｜VisionHub｜2026-10-09",
         "Astra ships | 2026-09-10 · VisionHub",
+        "Astra ships｜VisionHub 2026.11.19",
     ):
         title, _ = extract_slide_meta(f"<html><head><title>{raw}</title></head></html>")
         assert title == "Astra ships"

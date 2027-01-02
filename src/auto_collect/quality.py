@@ -8,6 +8,14 @@ from .model_facts import valid_model_facts
 
 KANA = re.compile(r'[ぁ-ゖァ-ヺー]')
 JAPANESE = re.compile(r'[ぁ-ゖァ-ヺー一-鿿]')
+# Models sometimes splice an English tail onto a katakana head ("アgentに").
+# Requiring Japanese or the end after the letters spares names glued to a
+# word ("ツールyomiyasu-min"), which were a third of the published matches.
+SPLICED_KATAKANA = re.compile(r'[ァ-ヺ][a-z]{2,}(?=[^\x00-\x7f]|$)')
+
+
+def spliced_katakana(value: object) -> bool:
+    return isinstance(value, str) and bool(SPLICED_KATAKANA.search(value))
 
 
 def is_japanese_summary(value: object) -> bool:
